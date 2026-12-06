@@ -1627,7 +1627,7 @@ function renderPopupSectionHTML(section){
 function openCatInfoPage(catVal){
   const cat=getCatByVal(catVal);
   // Include one-day tasks of the date currently being viewed.
-  const blocks=getDayItems(viewK,(viewK===todayK)?active:baseGroupForDate(viewK)).map(it=>it.b);
+  const blocks=getDayItems(viewK,baseGroupForDate(viewK)).map(it=>it.b);
   const mins=calcCatMinutes(blocks,catVal);
   const dur=fmtDuration(mins);
   const notes=(cat.notes||'').trim();
@@ -1678,9 +1678,12 @@ function renderLegend(){
 /* ═══ RENDER ═══ */
 function renderTabs(){
   const tabsEl=document.getElementById('tabs');
-  if(tabsEl) tabsEl.style.display=(viewK===todayK)?'flex':'none';
+  if(!tabsEl) return;
   const keys=getKeys();
-  if(tabsEl) tabsEl.innerHTML=keys.map(k=>`<button class="tab${k===active?' on':''}" onclick="sw('${k}')">${k}${k===todayDayType?' <span class="pulse"></span>':''}</button>`).join('');
+  // The highlighted tab is always the day-group of the date on screen, so the
+  // tabs and the date picker can never disagree.
+  const current=baseGroupForDate(viewK);
+  tabsEl.innerHTML=keys.map(k=>`<button class="tab${k===current?' on':''}" onclick="sw('${escapeAttr(k)}')">${escapeHtml(k)}${k===todayDayType?' <span class="pulse"></span>':''}</button>`).join('');
 }
 
 /* ═══ DATE NAVIGATION (history / upcoming days) ═══ */
@@ -1700,6 +1703,37 @@ function shiftViewDate(delta){
   setViewDate(todayKey(dt));
 }
 function goToday(){ setViewDate(todayK); }
+
+/* Sunday that starts the week containing `d` (the heatmap uses the same grid). */
+function weekStartOf(d){
+  const s=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  s.setDate(s.getDate()-s.getDay());
+  return s;
+}
+/* The date a day-tab stands for: the day of that group inside the week that is
+   currently on screen, closest to the date on screen (ties go forwards). */
+function dateForGroupTab(groupName,fromKey){
+  const days=(dayGroups[groupName]||[]).map(Number);
+  if(!days.length) return null;
+  const from=parseLocalDate(fromKey);
+  const start=weekStartOf(from);
+  let best=null;
+  days.forEach(wd=>{
+    const dt=new Date(start.getFullYear(),start.getMonth(),start.getDate()+wd);
+    const diff=Math.round((dt-from)/86400000);
+    if(best===null||Math.abs(diff)<Math.abs(best.diff)||(Math.abs(diff)===Math.abs(best.diff)&&diff>0)){
+      best={dt:dt,diff:diff};
+    }
+  });
+  return best?best.dt:null;
+}
+/* Tab = "show me that day". One-day tasks therefore only ever come from the
+   date actually on screen — never from another day. */
+function sw(k){
+  const dt=dateForGroupTab(k,viewK);
+  if(dt){ setViewDate(todayKey(dt)); return; }
+  active=k;renderTabs();render();renderDateBar();
+}
 
 function renderDateBar(){
   const lbl=document.getElementById('dbar-label');
@@ -1755,11 +1789,11 @@ function getStatus(idx,block){return statusFor(todayK,idx,block,active);}
 /* `key` is a recurring block index or a one-day task id. */
 function toggleTask(key){
   if(viewK!==todayK) return;              // past = history (read-only), future = plan only
-  if(active!==todayDayType) return;       // other day-groups aren't today
-  const it=getDayItems(todayK,active).find(x=>String(x.key)===String(key));
+  const group=todayDayType;               // today's group, whatever tab is highlighted
+  const it=getDayItems(todayK,group).find(x=>String(x.key)===String(key));
   if(!it) return;
   const block=it.b;
-  const status=statusFor(todayK,it.key,block,active);
+  const status=statusFor(todayK,it.key,block,group);
   if(status==='open'){if(!store[todayK]) store[todayK]={};store[todayK][it.key]=true;}
   else if(status==='done'){const endMin=toMinutes(block.e),startMin=toMinutes(block.s);if(nowMin>=startMin&&nowMin<=endMin){if(store[todayK]) delete store[todayK][it.key];}}
   else return;
@@ -1774,7 +1808,7 @@ function render(){
   // The main view can show any date; today is still the default and behaves
   // exactly as before. For other dates the weekday picks the day-group.
   const viewingToday=(viewK===todayK);
-  const groupName=viewingToday?active:baseGroupForDate(viewK);
+  const groupName=baseGroupForDate(viewK);   // tab + date can never disagree
   const s=(D[groupName]||{focus:'',tip:'',loopholes:[],subj:'',blocks:[]});
   const{quote}=getCurrentQuote();
   const shortQuote=quote.length>38?quote.slice(0,36)+'…':quote;
@@ -2060,7 +2094,6 @@ function confirmReset(yes){
   flushCloudWrites(); // explicit user action — don't wait on the debounce timer
   renderDateBar();renderLegend();renderTabs();render();renderStreak();
 }
-function sw(k){active=k;renderTabs();render();}
 
 /* ══════════════════════════════════════════
    SCHEDULE EDITOR (redesigned: sectioned tabs
