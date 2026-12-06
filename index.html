@@ -1879,27 +1879,39 @@ function emptyDayHTML(isToday){
 }
 
 /* ═══ SCORE HELPERS ═══ */
-/* Score of a date against the CURRENT schedule only (no frozen baseline). */
+/* Score of a date against the CURRENT schedule only (no frozen baseline).
+
+   Counting rule — identical for every task on the date, recurring or one-day:
+     • tracked category   ("Work streak" ON)  → +1 denominator, +1 numerator when ticked
+     • untracked category ("Work streak" OFF) → +1 denominator AND +1 numerator,
+       ticked or not. An excluded category is neutral, so it can never pull the
+       day's completion percentage down (breaks, sleep, personal time …).
+   A date with no tracked task at all is not a completion day: 0/0. */
 function liveDayScore(dateKey){
   const dt=parseLocalDate(dateKey);const groupName=DAY_TYPE[dt.getDay()];const sched=groupName&&D[groupName]?D[groupName]:null;
   if(!sched) return{ratio:0,done:0,total:0};
   const trackedCats=getTrackedCats();
   const day=store[dateKey]||{};
-  let done=0,total=0;
+  let done=0,total=0,tracked=0,trackedDone=0,neutral=0;
+  const acc=(b,key)=>{
+    total++;
+    if(trackedCats.has(b.c)){tracked++;if(day[key]===true){done++;trackedDone++;}}
+    else neutral++;       // excluded category → credited in both, see below
+  };
   if(!hasTempTasks(dateKey)){
-    // Fast path (unchanged): dates with no one-day tasks are scored exactly
-    // as before, so existing history and the heatmap stay identical.
-    const trackedBlocks=(sched.blocks||[]).filter(b=>trackedCats.has(b.c));total=trackedBlocks.length;
-    if(!total) return{ratio:0,done:0,total:0};
-    (sched.blocks||[]).forEach((b,idx)=>{if(trackedCats.has(b.c)&&day[idx]===true)done++;});
+    // Fast path: this date has no one-day tasks (the heatmap walks ~3000 dates).
+    (sched.blocks||[]).forEach((b,idx)=>acc(b,idx));
   }else{
-    getDayItems(dateKey,groupName).forEach(it=>{
-      if(!trackedCats.has(it.b.c)) return;
-      total++;
-      if(day[it.key]===true) done++;
-    });
-    if(!total) return{ratio:0,done:0,total:0};
+    // One-day tasks belong to the date's workload, so they are scored too —
+    // and the same tracked/untracked rule decides how.
+    getDayItems(dateKey,groupName).forEach(it=>acc(it.b,it.key));
   }
+  if(!tracked) return{ratio:0,done:0,total:0};
+  // Excluded categories are neutral: once the day has real progress they count
+  // in BOTH the numerator and the denominator, so a break can never lower the
+  // percentage (a fully ticked day reads 100%). A day with no tracked progress
+  // stays 0/total so the streak map never paints a day that was not worked.
+  if(trackedDone>0) done+=neutral;
   return{ratio:done/total,done,total};}
 
 /* What the streak + streak map use.
@@ -1911,8 +1923,12 @@ function getDayScore(dateKey){
   const arc=(typeof scoreArchive!=='undefined')?scoreArchive[dateKey]:null;
   if(!arc) return live;
   if(dateKey===todayK){
-    const done=arc.done+live.done, total=arc.total+live.total;
-    return{ratio:total?done/total:0,done,total};
+    // Today is scored from the schedule that is actually on screen. A frozen
+    // baseline is only used when today has no tasks at all (i.e. right after a
+    // reset) — otherwise it would add tasks from a schedule that no longer
+    // exists to today's denominator and quietly drag the percentage down.
+    if(live.total>0) return live;
+    return{ratio:arc.total?arc.done/arc.total:0,done:arc.done,total:arc.total};
   }
   return{ratio:arc.total?arc.done/arc.total:0,done:arc.done,total:arc.total};}
 
@@ -2403,7 +2419,7 @@ function renderCategoryEditPanel(i){
           <input type="checkbox" id="cat-track-chk"${catCountsForStreak(cat)?' checked':''} onchange="catMgrSetTrack(${i},this.checked)">
           <label class="cat-track-txt" for="cat-track-chk">
             <strong>Count this category in the streak &amp; streak map</strong>
-            <small>On — its tasks count toward daily completion, the streak and the heatmap.<br>Off — its tasks still show and can be ticked, but never count (like breaks).</small>
+            <small>On — its tasks count toward daily completion, the streak and the heatmap.<br>Off — its tasks still show and can be ticked, but are neutral: they add to both the done and the total of that day, so they can never lower its percentage (breaks, sleep, personal time).</small>
           </label>
         </div>
       </div>
