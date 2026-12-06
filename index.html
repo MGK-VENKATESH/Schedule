@@ -610,11 +610,9 @@ body{
 .dbar-label.today{border-color:rgba(42,170,142,0.35);color:#7fd8bd;box-shadow:0 0 16px rgba(42,170,142,0.10);}
 .dbar-label.past{border-color:rgba(201,137,58,0.30);color:#d8a95e;}
 .dbar-label.future{border-color:rgba(56,150,212,0.30);color:#8ec8e8;}
-.dbar-btn,.dbar-add{font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.3px;text-transform:uppercase;padding:9px 13px;border-radius:10px;cursor:pointer;transition:all .2s;display:inline-flex;align-items:center;gap:6px;line-height:1;}
+.dbar-btn{font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.3px;text-transform:uppercase;padding:9px 13px;border-radius:10px;cursor:pointer;transition:all .2s;display:inline-flex;align-items:center;gap:6px;line-height:1;}
 .dbar-btn{border:1px solid rgba(56,150,212,0.28);background:rgba(56,150,212,0.07);color:#8ec8e8;}
 .dbar-btn:hover{border-color:var(--cyan);background:rgba(56,150,212,0.14);}
-.dbar-add{border:1px dashed rgba(201,137,58,0.45);background:rgba(201,137,58,0.08);color:var(--amber);margin-left:auto;}
-.dbar-add:hover{border-style:solid;border-color:var(--amber);background:rgba(201,137,58,0.16);box-shadow:0 0 14px rgba(201,137,58,0.15);}
 .dbar-date-wrap{display:inline-flex;}
 .dbar-date{font-family:'JetBrains Mono',monospace;font-size:11px;color:#a8d4f0;background:rgba(8,20,50,0.5);border:1px solid rgba(255,255,255,0.10);border-radius:10px;padding:8px 10px;outline:none;cursor:pointer;color-scheme:dark;transition:all .2s;}
 .dbar-date:hover{border-color:rgba(60,120,210,0.40);}
@@ -627,10 +625,16 @@ body{
 .hist-banner.future b{color:var(--cyan);}
 .bl.oneoff{border-color:rgba(201,137,58,0.24)!important;box-shadow:0 1px 0 rgba(255,255,255,0.06) inset,0 6px 28px rgba(0,0,0,0.38),0 0 0 1px rgba(201,137,58,0.06)!important;}
 .bdg.once{border-color:rgba(201,137,58,0.55);color:var(--amber);background:rgba(201,137,58,0.10);}
-.once-del{width:24px;height:24px;flex-shrink:0;border-radius:8px;border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.03);color:var(--text-dim);font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;}
-.once-del:hover{border-color:var(--red);color:var(--red);background:rgba(180,60,80,0.12);}
 .ed-scope-note{font-size:11.5px;color:var(--text-dim);line-height:1.55;padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);}
 .ed-scope-note b{color:var(--text);}
+.ed-group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+.ed-group-title{display:flex;align-items:center;gap:8px;font-family:'Orbitron',sans-serif;font-size:10.5px;letter-spacing:1.6px;text-transform:uppercase;color:#8ec8e8;}
+.ed-group-dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px rgba(56,182,212,0.55);flex-shrink:0;}
+.ed-group-dot.once{background:var(--amber);box-shadow:0 0 8px rgba(201,137,58,0.55);}
+.ed-group-date{font-family:'JetBrains Mono',monospace;font-size:11px;color:#a8d4f0;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);border-radius:8px;padding:7px 9px;outline:none;cursor:pointer;color-scheme:dark;}
+.ed-group-date:focus{border-color:rgba(201,137,58,0.45);}
+.ed-add-btn.once{border-color:rgba(201,137,58,0.35);background:rgba(201,137,58,0.07);color:var(--amber);}
+.ed-add-btn.once:hover{border-color:var(--amber);background:rgba(201,137,58,0.14);}
 .ed-edit-panel .cat-track-row{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);transition:all .2s;}
 .ed-edit-panel .cat-track-row.on{border-color:rgba(42,170,142,0.32);background:rgba(42,170,142,0.07);box-shadow:0 0 14px rgba(42,170,142,0.07);}
 .ed-edit-panel .cat-track-row input[type=checkbox]{width:16px;height:16px;margin-top:1px;flex-shrink:0;accent-color:#2aaa8e;cursor:pointer;}
@@ -641,7 +645,7 @@ body{
 .empty-state .empty-t{font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#8ec8e8;margin-bottom:8px;}
 .empty-state .empty-s{font-size:12.5px;line-height:1.6;color:var(--text-dim);}
 .empty-state .empty-s b{color:var(--text);}
-@media(max-width:480px){.dbar-add{margin-left:0;}.dbar-label{font-size:10px;}}
+@media(max-width:480px){.dbar-label{font-size:10px;}}
 </style>
 
 <!-- ══ FIREBASE (Cloud Sync) ══
@@ -727,7 +731,6 @@ body{
     <button class="dbar-nav" onclick="shiftViewDate(1)" aria-label="Next day">&#8250;</button>
     <button class="dbar-btn" id="dbar-today" onclick="goToday()">Today</button>
     <label class="dbar-date-wrap"><input type="date" class="dbar-date" id="dbar-date" onchange="setViewDate(this.value)" aria-label="Jump to date"></label>
-    <button class="dbar-add" id="dbar-add" onclick="openTempTaskForm()">+ One-day task</button>
   </div>
   <div class="hist-banner" id="hist-banner" style="display:none;"></div>
 
@@ -1474,6 +1477,9 @@ function loadDayTasks(){
 }
 let dayTasks=loadDayTasks();
 function saveDayTasks(){
+  Object.keys(dayTasks).forEach(k=>{
+    if(!Array.isArray(dayTasks[k])||!dayTasks[k].length) delete dayTasks[k];
+  });
   try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
   cloudSyncField('dayTasks',dayTasks);
 }
@@ -1682,7 +1688,6 @@ function fmtDateLabel(dateKey){
   const dt=parseLocalDate(dateKey);
   return dt.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
 }
-function isViewingToday(){return viewK===todayK;}
 function setViewDate(k){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(k||''))) return;
   viewK=k;
@@ -1709,8 +1714,6 @@ function renderDateBar(){
   if(inp) inp.value=viewK;
   const todayBtn=document.getElementById('dbar-today');
   if(todayBtn) todayBtn.style.display=isToday?'none':'inline-flex';
-  const addBtn=document.getElementById('dbar-add');
-  if(addBtn) addBtn.style.display=(viewK<todayK)?'none':'inline-flex';
 
   const banner=document.getElementById('hist-banner');
   if(!banner) return;
@@ -1731,94 +1734,9 @@ function renderDateBar(){
       +`${onceCount?` · <b>${onceCount}</b> one-day task${onceCount===1?'':'s'}`:''}`
       +`<br><span style="opacity:0.8">Read-only: past days can’t be changed.</span>`
     : `<b>Upcoming · ${escapeHtml(fmtDateLabel(viewK))}</b> — ${items.length} task${items.length===1?'':'s'} planned`
-      +`${onceCount?` (<b>${onceCount}</b> one-day)`:''}. You can add one-day tasks here; they won’t repeat next week.`;
+      +`${onceCount?` (<b>${onceCount}</b> one-day)`:''}.`;
 }
 
-/* Small helpers used by the one-day task form */
-function pad2(n){return String(n).padStart(2,'0');}
-function minutesToHHMM(m){
-  m=Math.max(0,Math.min(24*60-1,m));
-  return pad2(Math.floor(m/60))+':'+pad2(m%60);
-}
-function roundToNextSlot(){
-  if(!isViewingToday()) return '12:00';
-  const d=new Date();
-  let m=d.getHours()*60+d.getMinutes();
-  m=Math.min(Math.ceil((m+1)/15)*15, 23*60+45);
-  return minutesToHHMM(m);
-}
-
-/* ═══ ONE-DAY TASK FORM (add / delete) ═══ */
-function openTempTaskForm(){
-  const dateKey=viewK;
-  if(dateKey<todayK) return;                 // past days are read-only history
-  if(!categories.length){
-    alert('Create at least one category first (EDIT \u2192 Categories), then add your one-day task.');
-    return;
-  }
-  const start=roundToNextSlot();
-  const end=minutesToHHMM(toMinutes(start)+60);
-  const defCat=(categories.find(catCountsForStreak)||categories[0]||{v:'brk'}).v;
-  const html=`
-    <div class="ed-section-intro">This task will exist <b>only on ${escapeHtml(fmtDateLabel(dateKey))}</b>. It will not repeat on that weekday next week — but it stays saved for this date, so coming back to it later still shows its history.</div>
-    <div class="ed-edit-panel">
-      <div class="ed-field"><label>Task title</label><input type="text" id="tt-title" placeholder="What do you want to do on this day?" autocomplete="off"></div>
-      <div class="editor-row-fields">
-        <div class="ed-field"><label>Start time</label><input type="time" id="tt-start" value="${start}"></div>
-        <div class="ed-field"><label>End time</label><input type="time" id="tt-end" value="${end}"></div>
-      </div>
-      <div class="ed-field"><label>Category</label><select id="tt-cat">${catOptionsHTML(defCat)}</select></div>
-      <div class="ed-field"><label>Description (optional)</label><textarea id="tt-desc" placeholder="Notes, links, anything"></textarea></div>
-      <div class="ed-actions-bar">
-        <button class="ed-save-btn" onclick="saveTempTask()">Add task to this day</button>
-      </div>
-    </div>`;
-  openModal('One-day task \u00b7 '+fmtDateLabel(dateKey), html, 'var(--amber)');
-  requestAnimationFrame(()=>{const t=document.getElementById('tt-title');if(t) t.focus();});
-}
-
-function saveTempTask(){
-  const val=id=>{const el=document.getElementById(id);return el?el.value:'';};
-  const ti=String(val('tt-title')||'').trim();
-  if(!ti){
-    const t=document.getElementById('tt-title');
-    if(t){t.style.borderColor='rgba(217,79,110,0.65)';t.focus();}
-    return;
-  }
-  let s=val('tt-start')||'12:00', e=val('tt-end')||'13:00';
-  if(toMinutes(e)<=toMinutes(s)) e=minutesToHHMM(toMinutes(s)+30);
-  const task={id:newTempId(),s:s,e:e,ti:ti,d:String(val('tt-desc')||''),c:val('tt-cat')||'brk'};
-  const dateKey=viewK;
-  if(!Array.isArray(dayTasks[dateKey])) dayTasks[dateKey]=[];
-  dayTasks[dateKey].push(task);
-  saveDayTasks();
-  flushCloudWrites();      // explicit user action — don't wait on the debounce
-  closeModal();
-  render();renderDateBar();
-}
-
-function deleteTempTask(id){
-  const dateKey=viewK;
-  if(dateKey<todayK) return;
-  const arr=tempTasksFor(dateKey);
-  const i=arr.findIndex(t=>String(t.id)===String(id));
-  if(i<0) return;
-  if(!confirm('Remove this one-day task?')) return;
-  arr.splice(i,1);
-  if(!arr.length) delete dayTasks[dateKey];
-  if(store[dateKey]&&store[dateKey][id]!==undefined){
-    delete store[dateKey][id];
-    saveStore(store);
-    cloudSyncField('completion',store);
-  }
-  saveDayTasks();
-  render();renderDateBar();renderStreak();
-}
-
-/* Completion state of one task on one date.
-   • today      → original live behaviour (open / done / missed / locked)
-   • past date  → purely from history: done-locked, or missed (= pending)
-   • future     → locked, unless it was already ticked                    */
 function statusFor(dateKey,key,block,groupName){
   const trackedCats=getTrackedCats();
   if(!trackedCats.has(block.c)) return 'untracked';
@@ -1913,8 +1831,7 @@ function render(){
     const canToggle=(checkCls==='open'||checkCls==='done');
     const toggleCall=canToggle?("toggleTask('"+it.key+"')"):'';
     const onceBadge=it.recur?'':'<span class="bdg once" title="Exists only on this date">One-day</span>';
-    const delBtn=(!it.recur&&viewK>=todayK)?`<button class="once-del" title="Remove this one-day task" aria-label="Remove one-day task" onclick="deleteTempTask('${it.key}')">&#x2715;</button>`:'';
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" aria-label="${escapeAttr(b.ti)} status">${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div><div class="bcontent"><div class="bt">${b.ti}${onceBadge}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}</div>${delBtn}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" aria-label="${escapeAttr(b.ti)} status">${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div><div class="bcontent"><div class="bt">${b.ti}${onceBadge}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}</div></div>`;
   }).join(''):emptyDayHTML(viewingToday);
 
   document.getElementById('extra').innerHTML=`${s.tip?`<div class="tip glass">${s.tip}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${l}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${s.subj}</div></div>`:''}`;}
@@ -1922,7 +1839,7 @@ function render(){
 function emptyDayHTML(isToday){
   const hasCats=categories.length>0;
   let sub='';
-  if(hasCats&&isToday) sub='Open <b>EDIT &rarr; Tasks</b> to build this day, or tap <b>+ One-day task</b> for something that happens only once.';
+  if(hasCats&&isToday) sub='Open <b>EDIT &rarr; Tasks</b> to add tasks — repeating or one-day only.';
   else if(hasCats) sub='No tasks were planned for this day.';
   return `<div class="empty-state"><div class="empty-t">Nothing scheduled for this day</div>${sub?`<div class="empty-s">${sub}</div>`:''}</div>`;
 }
@@ -2154,7 +2071,7 @@ let editorActiveTab=null;         // which schedule bucket (real dayGroups key) 
 let editorSection='groups';       // 'groups' | 'categories' | 'tasks' | 'settings'
 let editorGroupEditing=null;      // draft group key currently open in the day-selector panel, or null
 let editorCategoryEditingIdx=null;// index into editorCategories currently open, or null
-let editorTaskEditingIdx=null;    // index into D[editorActiveTab].blocks currently open, or null
+// (task-editing state lives with the Tasks section: editorTaskEditing / editorOnceDate)
 let editorPopupCatIdx=null;       // index into editorCategories whose info-page popup is being built, or null
 let editorPopupSectionIdx=null;   // index into that category's popup.sections currently open, or null
 
@@ -2290,7 +2207,7 @@ function openEditor(){
   editorSection='groups';
   editorGroupEditing=null;
   editorCategoryEditingIdx=null;
-  editorTaskEditingIdx=null;
+  editorTaskEditing=null;editorOnceDate=null;
   editorPopupCatIdx=null;
   editorPopupSectionIdx=null;
   catMgrStart();
@@ -2316,7 +2233,7 @@ function renderEditorSectionTabs(){
 }
 function switchEditorSection(id){
   editorSection=id;
-  editorGroupEditing=null;editorCategoryEditingIdx=null;editorTaskEditingIdx=null;
+  editorGroupEditing=null;editorCategoryEditingIdx=null;editorTaskEditing=null;
   editorPopupCatIdx=null;editorPopupSectionIdx=null;
   renderEditorSectionTabs();
   renderEditorSection();
@@ -2535,112 +2452,193 @@ function renderPopupSectionEditPanel(si){
     </div>`;
 }
 
-/* ── TASKS SECTION ── */
+/* ── TASKS SECTION ──
+   Two kinds of tasks are created here (and only here):
+   • "Repeats every <group>" → D[group].blocks, the weekly template
+   • "One day only"          → dayTasks[<date>], a task for one exact date
+   The type is chosen in the task panel itself, so every task creation starts
+   with that choice. The dashboard only displays one-day tasks — it cannot
+   create or delete them. */
+let editorTaskEditing=null;      // {scope:'repeat'|'once', idx} currently open, or null
+let editorOnceDate=null;         // date whose one-day tasks are listed here
+
+function editorOnceDateInit(){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(editorOnceDate||''))){
+    editorOnceDate=(viewK&&/^\d{4}-\d{2}-\d{2}$/.test(viewK))?viewK:todayK;
+  }
+  return editorOnceDate;
+}
+function editorTaskArray(scope){
+  if(scope==='once'){
+    const k=editorOnceDateInit();
+    return Array.isArray(dayTasks[k])?dayTasks[k]:[];
+  }
+  if(!D[editorActiveTab]) D[editorActiveTab]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
+  if(!Array.isArray(D[editorActiveTab].blocks)) D[editorActiveTab].blocks=[];
+  return D[editorActiveTab].blocks;
+}
+function editorEnsureOnceBucket(dateKey){
+  const k=dateKey||editorOnceDateInit();
+  if(!Array.isArray(dayTasks[k])) dayTasks[k]=[];
+  return dayTasks[k];
+}
+function editorTaskCard(b,scope,idx){
+  const cat=editorCategories.find(ec=>ec.v===b.c)||getCatByVal(b.c);
+  return `<div class="ed-task-card" style="--accent:${cat.color}">
+    <div class="ed-task-time">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div>
+    <div class="ed-task-main">
+      <div class="ed-task-title">${escapeHtml(b.ti)}</div>
+      ${scope==='once'?'<span class="bdg once">One-day</span>':''}
+      <span class="bdg" style="border-color:${cat.color};color:${cat.color}">${escapeHtml(cat.label)}</span>
+    </div>
+    <div class="ed-list-actions">
+      <button class="ed-mini-btn" onclick="editorEditTask('${scope}',${idx})">Edit</button>
+      <button class="ed-mini-btn danger" onclick="editorDeleteTask('${scope}',${idx})">Delete</button>
+    </div>
+  </div>`;
+}
 function renderTasksSection(){
   const keys=getKeys();
   if(!keys.includes(editorActiveTab)) editorActiveTab=keys[0];
+  editorOnceDateInit();
   const tabsHTML=keys.map(k=>`<button class="tab${k===editorActiveTab?' on':''}" onclick="switchEditorTaskTab('${escapeAttr(k)}')">${escapeHtml(k)}</button>`).join('');
-  if(editorTaskEditingIdx!==null && D[editorActiveTab] && D[editorActiveTab].blocks[editorTaskEditingIdx]!==undefined){
-    return `<div class="tabs" style="margin-bottom:14px;">${tabsHTML}</div>`+renderTaskEditPanel(editorTaskEditingIdx);
+
+  if(editorTaskEditing){
+    const arr=editorTaskArray(editorTaskEditing.scope);
+    if(arr[editorTaskEditing.idx]===undefined) editorTaskEditing=null;
+    else return `<div class="tabs" style="margin-bottom:14px;">${tabsHTML}</div>`+renderTaskEditPanel(editorTaskEditing);
   }
-  editorTaskEditingIdx=null;
+  editorTaskEditing=null;
+
   const blocks=(D[editorActiveTab]&&D[editorActiveTab].blocks)||[];
-  const cards=blocks.map((b,i)=>{
-    const cat=editorCategories.find(ec=>ec.v===b.c)||getCatByVal(b.c);
-    return `<div class="ed-task-card" style="--accent:${cat.color}">
-      <div class="ed-task-time">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div>
-      <div class="ed-task-main">
-        <div class="ed-task-title">${escapeHtml(b.ti)}</div>
-        <span class="bdg" style="border-color:${cat.color};color:${cat.color}">${escapeHtml(cat.label)}</span>
-      </div>
-      <div class="ed-list-actions">
-        <button class="ed-mini-btn" onclick="editorEditTask(${i})">Edit</button>
-        <button class="ed-mini-btn danger" onclick="editorDeleteTask(${i})">Delete</button>
-      </div>
-    </div>`;
-  }).join('');
+  const onceBlocks=tempTasksFor(editorOnceDate);
+  const onceCards=onceBlocks.map((b,i)=>editorTaskCard(b,'once',i)).join('');
+  const repeatCards=blocks.map((b,i)=>editorTaskCard(b,'repeat',i)).join('');
+
   return `<div class="tabs" style="margin-bottom:14px;">${tabsHTML}</div>
-    <div class="ed-task-list">${cards||'<div class="ed-list-empty">No tasks yet.</div>'}</div>
-    <button class="ed-add-btn" onclick="editorAddTask()">+ Add Task</button>`;
+    <div class="ed-group-head">
+      <span class="ed-group-title"><span class="ed-group-dot once"></span>One-day tasks</span>
+      <input type="date" class="ed-group-date" value="${escapeAttr(editorOnceDate)}" onchange="editorSetOnceDate(this.value)" aria-label="Date for one-day tasks">
+    </div>
+    <div class="ed-task-list">${onceCards||'<div class="ed-list-empty">No one-day tasks on this date.</div>'}</div>
+    <button class="ed-add-btn once" onclick="editorAddTask('once')">+ Add one-day task (this date only)</button>
+    <div class="ed-group-head" style="margin-top:20px;">
+      <span class="ed-group-title"><span class="ed-group-dot"></span>Repeats every ${escapeHtml(editorActiveTab)}</span>
+    </div>
+    <div class="ed-task-list">${repeatCards||'<div class="ed-list-empty">No tasks yet.</div>'}</div>
+    <button class="ed-add-btn" onclick="editorAddTask('repeat')">+ Add Task</button>`;
 }
-function switchEditorTaskTab(k){ editorActiveTab=k; editorTaskEditingIdx=null; renderEditorSection(); }
-function editorEditTask(i){ editorTaskEditingIdx=i; renderEditorSection(); }
-function editorAddTask(){
-  if(!D[editorActiveTab]) return;
+function switchEditorTaskTab(k){ editorActiveTab=k; editorTaskEditing=null; renderEditorSection(); }
+function editorSetOnceDate(v){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))) return;
+  editorOnceDate=v;
+  editorTaskEditing=null;
+  renderEditorSection();
+}
+function editorEditTask(scope,idx){ editorTaskEditing={scope:scope,idx:idx}; renderEditorSection(); }
+function editorAddTask(scope){
   if(!editorCategories.length){ alert('Add a category first (Categories tab) \u2014 every task needs one.'); return; }
   // Use the editor's draft categories (not the saved ones) so a category you
   // just created in this editing session can be picked up straight away.
   const defC=editorCategories[0]||categories[0];
-  D[editorActiveTab].blocks.push({s:"12:00",e:"13:00",ti:"New Task",d:"",c:defC?defC.v:'brk'});
-  editorTaskEditingIdx=D[editorActiveTab].blocks.length-1;
+  const task={s:"12:00",e:"13:00",ti:"New Task",d:"",c:defC?defC.v:'brk'};
+  const arr=(scope==='once')?editorEnsureOnceBucket():editorTaskArray('repeat');
+  if(scope==='once') task.id=newTempId();
+  arr.push(task);
+  editorTaskEditing={scope:(scope==='once'?'once':'repeat'),idx:arr.length-1};
   renderEditorSection();
 }
-function editorDeleteTask(i){
+function editorDeleteTask(scope,idx){
   if(!confirm('Delete this task?')) return;
-  D[editorActiveTab].blocks.splice(i,1);
-  editorTaskEditingIdx=null;
+  const arr=editorTaskArray(scope);
+  arr.splice(idx,1);
+  if(scope==='once'&&!arr.length) delete dayTasks[editorOnceDateInit()];
+  editorTaskEditing=null;
   renderEditorSection();
 }
-function editorCloseTaskPanel(){ editorTaskEditingIdx=null; renderEditorSection(); }
-function editorMoveTask(i,dir){
-  const arr=D[editorActiveTab].blocks;
-  const ni=i+dir;
+function editorCloseTaskPanel(){ editorTaskEditing=null; renderEditorSection(); }
+function editorMoveTask(scope,idx,dir){
+  const arr=editorTaskArray(scope);
+  const ni=idx+dir;
   if(ni<0||ni>=arr.length) return;
-  [arr[i],arr[ni]]=[arr[ni],arr[i]];
-  editorTaskEditingIdx=ni;
+  [arr[idx],arr[ni]]=[arr[ni],arr[idx]];
+  editorTaskEditing={scope:scope,idx:ni};
   renderEditorSection();
 }
-function renderTaskEditPanel(i){
-  const b=D[editorActiveTab].blocks[i];
+function editorUpdateField(scope,idx,field,value){
+  const arr=editorTaskArray(scope);
+  if(!arr[idx]) return;
+  arr[idx][field]=value;
+}
+/* Switch a task between "repeats every <group>" and "one day only".
+   The task object moves between D[group].blocks and dayTasks[<date>]. */
+function editorSetTaskScope(scope,idx,next){
+  if(next===scope) return;
+  const from=editorTaskArray(scope);
+  const b=from[idx];
+  if(!b) return;
+  from.splice(idx,1);
+  if(next==='once'){
+    const d=editorOnceDateInit();
+    editorEnsureOnceBucket(d).push({id:newTempId(),s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c});
+    editorTaskEditing={scope:'once',idx:dayTasks[d].length-1};
+  }else{
+    const target=editorTaskArray('repeat');
+    target.push({s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c});
+    editorTaskEditing={scope:'repeat',idx:target.length-1};
+    const d=editorOnceDateInit();
+    if(Array.isArray(dayTasks[d])&&!dayTasks[d].length) delete dayTasks[d];
+  }
+  renderEditorSection();
+}
+/* Change the date of a one-day task (moves it to that date's bucket). */
+function editorMoveOnceTaskDate(idx,newDate){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(newDate||''))) return;
+  const from=editorOnceDateInit();
+  if(newDate===from) return;
+  const arr=dayTasks[from];
+  if(!Array.isArray(arr)||!arr[idx]) return;
+  const moved=arr.splice(idx,1)[0];
+  if(!arr.length) delete dayTasks[from];
+  if(!Array.isArray(dayTasks[newDate])) dayTasks[newDate]=[];
+  dayTasks[newDate].push(moved);
+  editorOnceDate=newDate;
+  editorTaskEditing={scope:'once',idx:dayTasks[newDate].length-1};
+  renderEditorSection();
+}
+function renderTaskEditPanel(ref){
+  const scope=ref.scope, i=ref.idx;
+  const arr=editorTaskArray(scope);
+  const b=arr[i];
+  if(!b) return '';
+  const isOnce=(scope==='once');
   const opts=editorCategories.map(o=>`<option value="${o.v}"${o.v===b.c?' selected':''}>${o.label}</option>`).join('');
+  const typeNote=isOnce
+    ? `Saved for <b>${escapeHtml(fmtDateLabel(editorOnceDate))}</b> only \u2014 it will not repeat on that weekday next week.`
+    : `Part of the weekly template \u2014 appears on <b>every ${escapeHtml(editorActiveTab)}</b>. Pick \u201cOne day only\u201d to keep it on a single date.`;
   return `<button class="ed-back-btn" onclick="editorCloseTaskPanel()">&#8592; Back to Tasks</button>
     <div class="ed-edit-panel">
-      <div class="editor-row-fields">
-        <div class="ed-field"><label>Start Time</label><input type="time" value="${b.s}" onchange="updateField('${escapeAttr(editorActiveTab)}',${i},'s',this.value)"></div>
-        <div class="ed-field"><label>End Time</label><input type="time" value="${b.e}" onchange="updateField('${escapeAttr(editorActiveTab)}',${i},'e',this.value)"></div>
-      </div>
-      <div class="ed-field"><label>Task Title</label><input type="text" value="${escapeAttr(b.ti)}" onchange="updateField('${escapeAttr(editorActiveTab)}',${i},'ti',this.value)"></div>
-      <div class="ed-field"><label>Description</label><textarea onchange="updateField('${escapeAttr(editorActiveTab)}',${i},'d',this.value)">${escapeHtml(b.d)}</textarea></div>
-      <div class="ed-field"><label>Category</label><select onchange="updateField('${escapeAttr(editorActiveTab)}',${i},'c',this.value)">${opts}</select></div>
-      <div class="ed-move-row">
-        <button class="ed-mini-btn" onclick="editorMoveTask(${i},-1)">&#8593; Move Up</button>
-        <button class="ed-mini-btn" onclick="editorMoveTask(${i},1)">&#8595; Move Down</button>
-      </div>
       <div class="ed-field">
-        <label>Repeats</label>
-        <div class="ed-scope-note">Right now this task repeats on <b>every ${escapeHtml(editorActiveTab)}</b>. To make it a temporary task for one day only, pick the date and tap <b>Make one-day task</b> — it will then appear on that date only and will never show up again on that weekday.</div>
-        <div class="editor-row-fields">
-          <input type="date" id="ed-once-date" value="${escapeAttr(editorOnceDateDefault())}">
-          <button class="ed-mini-btn" onclick="editorMakeOneOff(${i})">Make one-day task</button>
-        </div>
+        <label>Task type</label>
+        <select onchange="editorSetTaskScope('${scope}',${i},this.value)">
+          <option value="repeat"${isOnce?'':' selected'}>Repeats every ${escapeHtml(editorActiveTab)}</option>
+          <option value="once"${isOnce?' selected':''}>One day only (this date only)</option>
+        </select>
+        ${isOnce?`<div class="editor-row-fields" style="margin-top:6px;"><input type="date" value="${escapeAttr(editorOnceDate)}" onchange="editorMoveOnceTaskDate(${i},this.value)" aria-label="Date for this one-day task"></div>`:''}
+        <div class="ed-scope-note" style="margin-top:6px;">${typeNote}</div>
       </div>
+      <div class="editor-row-fields">
+        <div class="ed-field"><label>Start Time</label><input type="time" value="${b.s}" onchange="editorUpdateField('${scope}',${i},'s',this.value)"></div>
+        <div class="ed-field"><label>End Time</label><input type="time" value="${b.e}" onchange="editorUpdateField('${scope}',${i},'e',this.value)"></div>
+      </div>
+      <div class="ed-field"><label>Task Title</label><input type="text" value="${escapeAttr(b.ti)}" onchange="editorUpdateField('${scope}',${i},'ti',this.value)"></div>
+      <div class="ed-field"><label>Description</label><textarea onchange="editorUpdateField('${scope}',${i},'d',this.value)">${escapeHtml(b.d)}</textarea></div>
+      <div class="ed-field"><label>Category</label><select onchange="editorUpdateField('${scope}',${i},'c',this.value)">${opts}</select></div>
+      ${isOnce?'':`<div class="ed-move-row">
+        <button class="ed-mini-btn" onclick="editorMoveTask('${scope}',${i},-1)">&#8593; Move Up</button>
+        <button class="ed-mini-btn" onclick="editorMoveTask('${scope}',${i},1)">&#8595; Move Down</button>
+      </div>`}
     </div>`;
-}
-function updateField(dayKey,idx,field,value){ D[dayKey].blocks[idx][field]=value; }
-
-/* Move a recurring task out of the weekly template and into one exact date.
-   The task keeps its time/title/category, no longer repeats, and stays
-   visible (with its history) whenever that date is opened again. */
-function editorOnceDateDefault(){ return (viewK&&viewK>=todayK)?viewK:todayK; }
-function editorMakeOneOff(i){
-  const blocks=(D[editorActiveTab]&&D[editorActiveTab].blocks)||[];
-  const base=blocks[i];
-  if(!base) return;
-  const inp=document.getElementById('ed-once-date');
-  let dateKey=(inp&&inp.value)||todayK;
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) dateKey=todayK;
-  if(!confirm('Make "'+base.ti+'" a one-day task for '+fmtDateLabel(dateKey)+'?\nIt will no longer repeat every week.')) return;
-  if(!Array.isArray(dayTasks[dateKey])) dayTasks[dateKey]=[];
-  dayTasks[dateKey].push({id:newTempId(),s:base.s,e:base.e,ti:base.ti,d:base.d||'',c:base.c});
-  blocks.splice(i,1);
-  editorTaskEditingIdx=null;
-  // Persist both sides right away so the task can never exist twice if the
-  // editor is closed without pressing Save Changes.
-  saveDayTasks();
-  saveSchedule();
-  flushCloudWrites();
-  renderEditorSection();
-  render();renderDateBar();renderStreak();
 }
 
 /* ── SETTINGS SECTION ── */
@@ -2671,6 +2669,7 @@ function saveEditor(){
     if(Array.isArray(D[k].blocks)) D[k].blocks.sort((a,b)=>toMinutes(a.s)-toMinutes(b.s));
   });
   saveSchedule();
+  saveDayTasks();
   if(!D[active]||!dayGroups[active]) active=todayDayType;
   // This is an explicit, deliberate user action — flush to Firestore right
   // now instead of relying on the 700ms debounce, so closing the modal /
@@ -2710,7 +2709,7 @@ function editorResetConfirm(){
   flushCloudWrites(); // explicit user action — flush immediately
   editorActiveTab=active;
   dgmStartEdit();
-  editorSection='groups';editorGroupEditing=null;editorCategoryEditingIdx=null;editorTaskEditingIdx=null;
+  editorSection='groups';editorGroupEditing=null;editorCategoryEditingIdx=null;editorTaskEditing=null;
   editorPopupCatIdx=null;editorPopupSectionIdx=null;
   renderEditorSectionTabs();renderEditorSection();
   renderLegend();renderTabs();render();renderStreak();
