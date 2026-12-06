@@ -697,7 +697,7 @@ body{
 
 <div class="wrap">
   <div class="header">
-    <div class="title">SCHEDULE<small>Job hunt &amp; SSC CGL ops tracker</small></div>
+    <div class="title">SCHEDULER</div>
     <div class="clock"><div id="analog-clock"><canvas id="analog-canvas" width="26" height="26"></canvas></div><div class="clock-live" id="clock-display"></div></div>
   </div>
 
@@ -733,7 +733,6 @@ body{
     <div class="streak-head">
       <div>
         <div id="streak-display">0 days</div>
-        <div class="streak-label">Tap a block during its window to mark complete. Completed tasks lock after their time window closes. 80%+ daily completion keeps the streak alive.</div>
       </div>
     </div>
     <div class="heatmap-outer" id="heatmap-outer">
@@ -1906,11 +1905,10 @@ function render(){
 
 function emptyDayHTML(isToday){
   const hasCats=categories.length>0;
-  let sub;
-  if(!hasCats) sub='The slate is blank. Open <b>EDIT &rarr; Categories</b> to create your first category, then <b>EDIT &rarr; Tasks</b> to add tasks.';
-  else if(isToday) sub='Open <b>EDIT &rarr; Tasks</b> to build this day, or tap <b>+ One-day task</b> for something that happens only once.';
-  else sub='No tasks were planned for this day.';
-  return `<div class="empty-state"><div class="empty-t">Nothing scheduled for this day</div><div class="empty-s">${sub}</div></div>`;
+  let sub='';
+  if(hasCats&&isToday) sub='Open <b>EDIT &rarr; Tasks</b> to build this day, or tap <b>+ One-day task</b> for something that happens only once.';
+  else if(hasCats) sub='No tasks were planned for this day.';
+  return `<div class="empty-state"><div class="empty-t">Nothing scheduled for this day</div>${sub?`<div class="empty-s">${sub}</div>`:''}</div>`;
 }
 
 /* ═══ SCORE HELPERS ═══ */
@@ -2331,8 +2329,7 @@ function renderGroupsSection(){
       </div>
     </div>`;
   }).join('');
-  return `<div class="ed-section-intro">Assign each weekday to a schedule group. Every day must belong to exactly <b>one</b> group — assigning a day to a new group automatically removes it from its previous one.</div>
-    <div class="ed-list">${rows||'<div class="ed-list-empty">No groups yet.</div>'}</div>
+  return `<div class="ed-list">${rows||'<div class="ed-list-empty">No groups yet.</div>'}</div>
     <div class="dgm-validation-msg" id="dgm-validation"></div>
     <button class="ed-add-btn" onclick="editorAddGroup()">+ Add Group</button>`;
 }
@@ -2402,8 +2399,7 @@ function renderCategoriesSection(){
       </div>
     </div>`;
   }).join('');
-  return `<div class="ed-section-intro">Categories control color-coding, the dashboard legend, and the info page shown when you tap a stat card. Every category — SSC CGL, Job Hunt, or any category you create — can have its own info page.</div>
-    <div class="ed-list">${rows||'<div class="ed-list-empty">No categories yet.</div>'}</div>
+  return `<div class="ed-list">${rows||'<div class="ed-list-empty">No categories yet.</div>'}</div>
     <button class="ed-add-btn" onclick="editorAddCategory()">+ Add Category</button>`;
 }
 function editorEditCategory(i){ editorCategoryEditingIdx=i; renderEditorSection(); }
@@ -2533,7 +2529,6 @@ function renderTasksSection(){
     </div>`;
   }).join('');
   return `<div class="tabs" style="margin-bottom:14px;">${tabsHTML}</div>
-    <div class="ed-section-intro">Tasks for <b>${escapeHtml(editorActiveTab)}</b> repeat on <b>every</b> ${escapeHtml(editorActiveTab)} day. Tap Edit to change time, title, description or category — or use <b>Make one-day task</b> inside a task to keep it on a single date only (like Google Calendar).</div>
     <div class="ed-task-list">${cards||'<div class="ed-list-empty">No tasks yet.</div>'}</div>
     <button class="ed-add-btn" onclick="editorAddTask()">+ Add Task</button>`;
 }
@@ -2619,8 +2614,7 @@ function editorMakeOneOff(i){
 
 /* ── SETTINGS SECTION ── */
 function renderSettingsSection(){
-  return `<div class="ed-section-intro">Danger zone.</div>
-    <div class="ed-edit-panel">
+  return `<div class="ed-edit-panel">
       <div class="ed-list-title" style="margin-bottom:6px;">Reset schedule to defaults</div>
       <div class="ed-list-sub" style="margin-bottom:14px;">Restores the original tasks, groups and categories.<br><span style="color:rgba(42,170,142,0.8);">Your streak and completion history are NOT affected.</span></div>
       <button class="ed-reset-sched-btn" style="width:100%;" onclick="resetSchedule()">Reset to Default</button>
