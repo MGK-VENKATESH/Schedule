@@ -631,6 +631,10 @@ body{
 .once-del:hover{border-color:var(--red);color:var(--red);background:rgba(180,60,80,0.12);}
 .ed-scope-note{font-size:11.5px;color:var(--text-dim);line-height:1.55;padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);}
 .ed-scope-note b{color:var(--text);}
+.empty-state{padding:26px 22px;border-radius:18px;text-align:center;background:rgba(8,22,52,0.42);border:1px dashed rgba(255,255,255,0.12);}
+.empty-state .empty-t{font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#8ec8e8;margin-bottom:8px;}
+.empty-state .empty-s{font-size:12.5px;line-height:1.6;color:var(--text-dim);}
+.empty-state .empty-s b{color:var(--text);}
 @media(max-width:480px){.dbar-add{margin-left:0;}.dbar-label{font-size:10px;}}
 </style>
 
@@ -953,6 +957,10 @@ function applyCloudData(data){
     dayTasks=normalizeDayTasks(data.dayTasks);
     try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
   }
+  if(data.scoreArchive){
+    scoreArchive=normalizeScoreArchive(data.scoreArchive);
+    try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
+  }
   if(data.quote){
     try{localStorage.setItem(QUOTE_STORE_KEY,JSON.stringify(data.quote));}catch(e){}
   }
@@ -985,6 +993,7 @@ async function startAppForUser(user){
         schedule:D,
         completion:store,
         dayTasks:dayTasks,
+        scoreArchive:scoreArchive,
         quote:getQuoteState(),
         createdAt:firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt:firebase.firestore.FieldValue.serverTimestamp()
@@ -1224,7 +1233,9 @@ function normalizeCategory(cat){
 function loadCategories(){
   try{
     const r=localStorage.getItem(CAT_STORE_KEY);
-    if(r){const p=JSON.parse(r);if(Array.isArray(p)&&p.length>0)return p.map(normalizeCategory);}
+    // An explicitly saved EMPTY list is respected (that is the state after
+    // "Reset all data"); only a missing value falls back to the defaults.
+    if(r){const p=JSON.parse(r);if(Array.isArray(p))return p.map(normalizeCategory);}
   }catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
 }
@@ -1453,6 +1464,45 @@ function saveDayTasks(){
 }
 function tempTasksFor(dateKey){const a=dayTasks[dateKey];return Array.isArray(a)?a:[];}
 function hasTempTasks(dateKey){return tempTasksFor(dateKey).length>0;}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCORE ARCHIVE (frozen history)
+   ---------------------------------------------------------------
+   Streaks and the streak map are DERIVED from the schedule + ticks,
+   so wiping every task would otherwise erase them too. When "Reset
+   all data" is used, the final score of every day that had any
+   progress is frozen here first:
+
+       scoreArchive = { "2026-12-05": {done:5, total:7}, ... }
+
+   getDayScore() prefers an archived day over the live schedule, so
+   the streak counter and the heatmap stay exactly as they were even
+   though the tasks behind them are gone. Today is the one exception:
+   if today has tasks again, today is scored live.
+   ═══════════════════════════════════════════════════════════════ */
+const SCORE_ARCHIVE_KEY='sched_score_archive_v1';
+function normalizeScoreArchive(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(k=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+    const v=raw[k];
+    if(!v||typeof v!=='object') return;
+    const done=Math.max(0,Math.floor(Number(v.done)||0));
+    const total=Math.max(done,Math.floor(Number(v.total)||0));
+    if(done>0&&total>0) out[k]={done:done,total:total};
+  });
+  return out;
+}
+function loadScoreArchive(){
+  try{const r=localStorage.getItem(SCORE_ARCHIVE_KEY);if(r) return normalizeScoreArchive(JSON.parse(r));}catch(e){}
+  return {};
+}
+let scoreArchive=loadScoreArchive();
+function saveScoreArchive(){
+  try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
+  cloudSyncField('scoreArchive',scoreArchive);
+}
 
 /* Merged, ordered task list for ONE date: recurring blocks of that
    weekday's group + the one-day tasks stored for that exact date.
@@ -1687,6 +1737,10 @@ function roundToNextSlot(){
 function openTempTaskForm(){
   const dateKey=viewK;
   if(dateKey<todayK) return;                 // past days are read-only history
+  if(!categories.length){
+    alert('Create at least one category first (EDIT \u2192 Categories), then add your one-day task.');
+    return;
+  }
   const start=roundToNextSlot();
   const end=minutesToHHMM(toMinutes(start)+60);
   const defCat=(categories.find(c=>c.v!=='brk')||categories[0]||{v:'brk'}).v;
@@ -1825,7 +1879,7 @@ function render(){
   statsHTML+=`<div class="stat" onclick="openQuotePanel()" style="--accent:var(--amber)"><div class="stat-l">Today's Fuel</div><div class="stat-v small"><span style="color:var(--amber)">"</span>${shortQuote}<span style="color:var(--amber)">"</span></div></div>`;
   document.getElementById('stats').innerHTML=statsHTML;
 
-  document.getElementById('blocks').innerHTML=items.map(it=>{
+  document.getElementById('blocks').innerHTML=items.length?items.map(it=>{
     const b=it.b;
     const status=statusFor(viewK,it.key,b,groupName);
     const trackedCats=getTrackedCats();
@@ -1846,12 +1900,22 @@ function render(){
     const onceBadge=it.recur?'':'<span class="bdg once" title="Exists only on this date">One-day</span>';
     const delBtn=(!it.recur&&viewK>=todayK)?`<button class="once-del" title="Remove this one-day task" aria-label="Remove one-day task" onclick="deleteTempTask('${it.key}')">&#x2715;</button>`:'';
     return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" aria-label="${escapeAttr(b.ti)} status">${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div><div class="bcontent"><div class="bt">${b.ti}${onceBadge}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}</div>${delBtn}</div>`;
-  }).join('');
+  }).join(''):emptyDayHTML(viewingToday);
 
   document.getElementById('extra').innerHTML=`${s.tip?`<div class="tip glass">${s.tip}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${l}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${s.subj}</div></div>`:''}`;}
 
+function emptyDayHTML(isToday){
+  const hasCats=categories.length>0;
+  let sub;
+  if(!hasCats) sub='The slate is blank. Open <b>EDIT &rarr; Categories</b> to create your first category, then <b>EDIT &rarr; Tasks</b> to add tasks.';
+  else if(isToday) sub='Open <b>EDIT &rarr; Tasks</b> to build this day, or tap <b>+ One-day task</b> for something that happens only once.';
+  else sub='No tasks were planned for this day.';
+  return `<div class="empty-state"><div class="empty-t">Nothing scheduled for this day</div><div class="empty-s">${sub}</div></div>`;
+}
+
 /* ═══ SCORE HELPERS ═══ */
-function getDayScore(dateKey){
+/* Score of a date against the CURRENT schedule only (no frozen baseline). */
+function liveDayScore(dateKey){
   const dt=parseLocalDate(dateKey);const groupName=DAY_TYPE[dt.getDay()];const sched=groupName&&D[groupName]?D[groupName]:null;
   if(!sched) return{ratio:0,done:0,total:0};
   const trackedCats=getTrackedCats();
@@ -1872,6 +1936,32 @@ function getDayScore(dateKey){
     if(!total) return{ratio:0,done:0,total:0};
   }
   return{ratio:done/total,done,total};}
+
+/* What the streak + streak map use.
+   • past day with a frozen baseline → the baseline (its tasks are gone)
+   • today with a frozen baseline    → baseline + today's live work
+   • anything else                   → plain live score                  */
+function getDayScore(dateKey){
+  const live=liveDayScore(dateKey);
+  const arc=(typeof scoreArchive!=='undefined')?scoreArchive[dateKey]:null;
+  if(!arc) return live;
+  if(dateKey===todayK){
+    const done=arc.done+live.done, total=arc.total+live.total;
+    return{ratio:total?done/total:0,done,total};
+  }
+  return{ratio:arc.total?arc.done/arc.total:0,done:arc.done,total:arc.total};}
+
+/* When a frozen day ends, fold the work done on top of its baseline into it,
+   so the day stays consistent once it becomes history. */
+function foldLiveIntoArchive(dateKey){
+  const arc=scoreArchive[dateKey];
+  if(!arc) return;
+  const live=liveDayScore(dateKey);
+  if(live.total>0){
+    scoreArchive[dateKey]={done:arc.done+live.done,total:arc.total+live.total};
+    saveScoreArchive();
+  }
+}
 
 function computeStreak(){
   let streak=0;const cursor=new Date(now);
@@ -1976,24 +2066,68 @@ function scheduleQuoteCheck(){
   setTimeout(()=>{render();scheduleQuoteCheck();},mins*60*1000+1000);}
 
 function resetData(){
-  document.getElementById('confirm-text').innerHTML='Reset ALL data?<br>This restores the original schedule, day groups, and categories, and clears all completion history and one-day tasks.<br>This cannot be undone.';
+  document.getElementById('confirm-text').innerHTML=
+    '<b style="color:#ddeeff;font-size:13px;">Reset everything to a blank slate?</b><br><br>'
+    +'This permanently deletes:<br>'
+    +'&bull; every task on every day<br>'
+    +'&bull; every one-day task<br>'
+    +'&bull; every category and its info pages<br><br>'
+    +'<span style="color:#3cb874;">Your streak and streak map are kept.</span><br><br>'
+    +'<span style="color:#d94f6e;">All of the above is lost and cannot be undone.</span>';
   document.getElementById('confirm-overlay').style.display='flex';
 }
+/* Before the wipe, freeze the final score of every day that had progress.
+   Streaks / the heatmap are derived from tasks + ticks, so without this the
+   reset would silently zero the streak map as well. */
+function archiveScoresBeforeReset(){
+  const keys=new Set(Object.keys(store).concat(Object.keys(scoreArchive)));
+  keys.forEach(dateKey=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+    const sc=getDayScore(dateKey);                  // scored against the OLD tasks
+    if(sc.done>0&&sc.total>0) scoreArchive[dateKey]={done:sc.done,total:sc.total};
+  });
+  saveScoreArchive();
+}
+
 function confirmReset(yes){
   document.getElementById('confirm-overlay').style.display='none';
   if(!yes) return;
-  store={};saveStore(store);cloudSyncField('completion',{});
+
+  // 1. Keep the streak + streak map: freeze today's/per-day scores first.
+  archiveScoresBeforeReset();
+
+  // 2. Blank slate: no tasks, no one-day tasks, no categories.
+  const blankGroup=()=>({focus:'',tip:'',loopholes:[],subj:'',blocks:[]});
+  const blankD={};
+  getKeys().forEach(g=>{blankD[g]=blankGroup();});
+  // Seed the stock group names too (empty), so the loader can never refill them
+  // with the original default tasks after a reload.
+  Object.keys(DEFAULT_D).forEach(g=>{if(!blankD[g]) blankD[g]=blankGroup();});
+  D=blankD;
+  saveSchedule();
+
   dayTasks={};
   try{localStorage.removeItem(DAY_TASKS_KEY);}catch(e){}
   cloudSyncField('dayTasks',{});
-  D=deepClone(DEFAULT_D);saveSchedule();
-  dayGroups=deepCloneGroups(DEFAULT_DAY_GROUPS);saveDayGroups();
-  categories=JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));saveCategories();
+
+  categories=[];
+  saveCategories();
+
+  // 3. Raw tick marks belong to the deleted tasks — the archive above already
+  //    keeps their result on the streak map, so they are cleared too.
+  store={};
+  saveStore(store);
+  cloudSyncField('completion',{});
+
+  // Day groups (Mon/Wed/Fri …) are structure, not content: they are kept so
+  // every weekday still has a place for new tasks.
   DAY_TYPE=buildDayTypeMap(dayGroups);
   todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
   if(!D[active]) active=todayDayType;
+  if(typeof editorCategories!=='undefined') editorCategories=[];
+
   flushCloudWrites(); // explicit user action — don't wait on the debounce timer
-  renderLegend();renderTabs();render();renderStreak();
+  renderDateBar();renderLegend();renderTabs();render();renderStreak();
 }
 function sw(k){active=k;renderTabs();render();}
 
@@ -2407,7 +2541,11 @@ function switchEditorTaskTab(k){ editorActiveTab=k; editorTaskEditingIdx=null; r
 function editorEditTask(i){ editorTaskEditingIdx=i; renderEditorSection(); }
 function editorAddTask(){
   if(!D[editorActiveTab]) return;
-  D[editorActiveTab].blocks.push({s:"12:00",e:"13:00",ti:"New Task",d:"",c:categories[0]?categories[0].v:'brk'});
+  if(!editorCategories.length){ alert('Add a category first (Categories tab) \u2014 every task needs one.'); return; }
+  // Use the editor's draft categories (not the saved ones) so a category you
+  // just created in this editing session can be picked up straight away.
+  const defC=editorCategories[0]||categories[0];
+  D[editorActiveTab].blocks.push({s:"12:00",e:"13:00",ti:"New Task",d:"",c:defC?defC.v:'brk'});
   editorTaskEditingIdx=D[editorActiveTab].blocks.length-1;
   renderEditorSection();
 }
@@ -2560,6 +2698,7 @@ function tick(){
     // If the user was sitting on "today", follow the date rollover. If they
     // were browsing another date, keep them there.
     const wasFollowingToday=(viewK===todayK);
+    foldLiveIntoArchive(todayK);   // the day that just ended keeps its frozen part
     todayK=newTodayK;
     if(wasFollowingToday) viewK=todayK;
     DAY_TYPE=buildDayTypeMap(dayGroups);
