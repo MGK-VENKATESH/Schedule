@@ -600,6 +600,38 @@ body{
 .ed-task-time{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-dim);min-width:78px;flex-shrink:0;line-height:1.5;}
 .ed-task-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .ed-task-title{font-size:13.5px;font-weight:600;color:var(--text);}
+
+/* ══ DATE BAR + ONE-DAY (TEMPORARY) TASKS ══ */
+.datebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
+.dbar-nav{width:34px;height:34px;flex-shrink:0;border-radius:11px;border:1px solid rgba(255,255,255,0.10);background:rgba(8,20,50,0.5);color:var(--text-dim);cursor:pointer;font-size:16px;line-height:1;display:flex;align-items:center;justify-content:center;transition:all .2s;}
+.dbar-nav:hover{border-color:rgba(60,120,210,0.40);color:var(--text);background:rgba(15,35,80,0.55);}
+.dbar-label{font-family:'Orbitron',sans-serif;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;padding:7px 14px;border-radius:11px;border:1px solid rgba(255,255,255,0.10);background:rgba(8,20,50,0.5);color:#8ec8e8;line-height:1.25;transition:all .2s;}
+.dbar-label .dbar-sub{display:block;font-family:'Rajdhani',sans-serif;font-size:9.5px;letter-spacing:1.2px;color:var(--text-dim);margin-top:2px;}
+.dbar-label.today{border-color:rgba(42,170,142,0.35);color:#7fd8bd;box-shadow:0 0 16px rgba(42,170,142,0.10);}
+.dbar-label.past{border-color:rgba(201,137,58,0.30);color:#d8a95e;}
+.dbar-label.future{border-color:rgba(56,150,212,0.30);color:#8ec8e8;}
+.dbar-btn,.dbar-add{font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.3px;text-transform:uppercase;padding:9px 13px;border-radius:10px;cursor:pointer;transition:all .2s;display:inline-flex;align-items:center;gap:6px;line-height:1;}
+.dbar-btn{border:1px solid rgba(56,150,212,0.28);background:rgba(56,150,212,0.07);color:#8ec8e8;}
+.dbar-btn:hover{border-color:var(--cyan);background:rgba(56,150,212,0.14);}
+.dbar-add{border:1px dashed rgba(201,137,58,0.45);background:rgba(201,137,58,0.08);color:var(--amber);margin-left:auto;}
+.dbar-add:hover{border-style:solid;border-color:var(--amber);background:rgba(201,137,58,0.16);box-shadow:0 0 14px rgba(201,137,58,0.15);}
+.dbar-date-wrap{display:inline-flex;}
+.dbar-date{font-family:'JetBrains Mono',monospace;font-size:11px;color:#a8d4f0;background:rgba(8,20,50,0.5);border:1px solid rgba(255,255,255,0.10);border-radius:10px;padding:8px 10px;outline:none;cursor:pointer;color-scheme:dark;transition:all .2s;}
+.dbar-date:hover{border-color:rgba(60,120,210,0.40);}
+.dbar-date::-webkit-calendar-picker-indicator{filter:invert(0.72) sepia(0.45) saturate(3) hue-rotate(165deg);cursor:pointer;}
+.hist-banner{font-size:11.5px;line-height:1.55;letter-spacing:0.3px;padding:10px 14px;border-radius:12px;margin-bottom:14px;color:var(--text-dim);}
+.hist-banner b{color:var(--text);font-weight:600;}
+.hist-banner.past{background:rgba(201,137,58,0.07);border:1px solid rgba(201,137,58,0.22);color:#b9945e;}
+.hist-banner.past b{color:var(--amber);}
+.hist-banner.future{background:rgba(56,150,212,0.06);border:1px solid rgba(56,150,212,0.20);color:#7fa8c4;}
+.hist-banner.future b{color:var(--cyan);}
+.bl.oneoff{border-color:rgba(201,137,58,0.24)!important;box-shadow:0 1px 0 rgba(255,255,255,0.06) inset,0 6px 28px rgba(0,0,0,0.38),0 0 0 1px rgba(201,137,58,0.06)!important;}
+.bdg.once{border-color:rgba(201,137,58,0.55);color:var(--amber);background:rgba(201,137,58,0.10);}
+.once-del{width:24px;height:24px;flex-shrink:0;border-radius:8px;border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.03);color:var(--text-dim);font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;}
+.once-del:hover{border-color:var(--red);color:var(--red);background:rgba(180,60,80,0.12);}
+.ed-scope-note{font-size:11.5px;color:var(--text-dim);line-height:1.55;padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);}
+.ed-scope-note b{color:var(--text);}
+@media(max-width:480px){.dbar-add{margin-left:0;}.dbar-label{font-size:10px;}}
 </style>
 
 <!-- ══ FIREBASE (Cloud Sync) ══
@@ -678,6 +710,16 @@ body{
       <button class="signout-btn" id="signout-btn" onclick="signOutUser()" style="display:none;">Sign out</button>
     </div>
   </div>
+
+  <div class="datebar" id="datebar">
+    <button class="dbar-nav" onclick="shiftViewDate(-1)" aria-label="Previous day">&#8249;</button>
+    <div class="dbar-label" id="dbar-label"></div>
+    <button class="dbar-nav" onclick="shiftViewDate(1)" aria-label="Next day">&#8250;</button>
+    <button class="dbar-btn" id="dbar-today" onclick="goToday()">Today</button>
+    <label class="dbar-date-wrap"><input type="date" class="dbar-date" id="dbar-date" onchange="setViewDate(this.value)" aria-label="Jump to date"></label>
+    <button class="dbar-add" id="dbar-add" onclick="openTempTaskForm()">+ One-day task</button>
+  </div>
+  <div class="hist-banner" id="hist-banner" style="display:none;"></div>
 
   <div class="tabs" id="tabs"></div>
   <div class="stats" id="stats"></div>
@@ -907,9 +949,14 @@ function applyCloudData(data){
     store=data.completion;
     try{localStorage.setItem(STORE_KEY,JSON.stringify(store));}catch(e){}
   }
+  if(data.dayTasks){
+    dayTasks=normalizeDayTasks(data.dayTasks);
+    try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
+  }
   if(data.quote){
     try{localStorage.setItem(QUOTE_STORE_KEY,JSON.stringify(data.quote));}catch(e){}
   }
+  if(typeof viewK!=='undefined' && viewK!==todayK) active=baseGroupForDate(viewK);
   if(!D[active]||!dayGroups[active]) active=todayDayType;
 }
 
@@ -937,6 +984,7 @@ async function startAppForUser(user){
         dayGroups:dayGroups,
         schedule:D,
         completion:store,
+        dayTasks:dayTasks,
         quote:getQuoteState(),
         createdAt:firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt:firebase.firestore.FieldValue.serverTimestamp()
@@ -957,7 +1005,7 @@ async function startAppForUser(user){
     if(doc.metadata.hasPendingWrites) return; // this is our own optimistic write echoing back — already applied
     applyCloudData(doc.data());
     setSyncStatus('synced');
-    if(appStarted){renderLegend();renderTabs();render();renderStreak();}
+    if(appStarted){renderLegend();renderTabs();renderDateBar();render();renderStreak();}
   },err=>{
     console.error('Cloud sync listener error:',err);
     setSyncStatus('err','Listener error');
@@ -1349,6 +1397,84 @@ function saveStore(s){try{localStorage.setItem(STORE_KEY,JSON.stringify(s))}catc
    instead of nesting under completion. */
 let store=loadStore();
 
+/* ═══════════════════════════════════════════════════════════════
+   ONE-DAY (TEMPORARY) TASKS
+   ---------------------------------------------------------------
+   The recurring schedule lives in D[groupName].blocks — it repeats
+   every week because a group maps to weekdays. That is the "permanent"
+   behaviour and it is untouched.
+
+   Anything the user only wants on ONE date lives here instead, keyed
+   by the exact date (YYYY-MM-DD):
+
+       dayTasks = { "2026-12-06": [ {id,s,e,ti,d,c}, ... ] }
+
+   Because it is stored per calendar date, a task created today does
+   NOT show up next Sunday, but the date itself keeps its own history:
+   navigating back to that date shows every task of that day plus the
+   completion state already recorded in `store[dateKey]` (keyed by the
+   same task id). Nothing is thrown away.
+   ═══════════════════════════════════════════════════════════════ */
+const DAY_TASKS_KEY='sched_day_tasks_v1';
+function newTempId(){return 'o'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function normalizeDayTasks(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(k=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+    const arr=Array.isArray(raw[k])?raw[k]:[];
+    const list=[];
+    arr.forEach(t=>{
+      if(!t||typeof t!=='object') return;
+      const ti=String(t.ti||'').trim();
+      if(!ti) return;
+      const id=String(t.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,40);
+      list.push({
+        id:id||newTempId(),
+        s:String(t.s||'12:00'),
+        e:String(t.e||'13:00'),
+        ti:ti,
+        d:String(t.d||''),
+        c:String(t.c||'brk')
+      });
+    });
+    if(list.length) out[k]=list;
+  });
+  return out;
+}
+function loadDayTasks(){
+  try{const r=localStorage.getItem(DAY_TASKS_KEY);if(r) return normalizeDayTasks(JSON.parse(r));}catch(e){}
+  return {};
+}
+let dayTasks=loadDayTasks();
+function saveDayTasks(){
+  try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
+  cloudSyncField('dayTasks',dayTasks);
+}
+function tempTasksFor(dateKey){const a=dayTasks[dateKey];return Array.isArray(a)?a:[];}
+function hasTempTasks(dateKey){return tempTasksFor(dateKey).length>0;}
+
+/* Merged, ordered task list for ONE date: recurring blocks of that
+   weekday's group + the one-day tasks stored for that exact date.
+   `key` is what completion is recorded against — the block index for
+   recurring tasks (exactly as before) or the task id for one-day ones. */
+function getDayItems(dateKey, groupName){
+  const g=groupName||baseGroupForDate(dateKey);
+  const base=(g&&D[g]&&Array.isArray(D[g].blocks))?D[g].blocks:[];
+  const items=base.map((b,i)=>({b:b,key:i,recur:true}));
+  tempTasksFor(dateKey).forEach(t=>{items.push({b:t,key:t.id,recur:false});});
+  items.sort((x,y)=>{
+    const d=toMinutes(x.b.s)-toMinutes(y.b.s);
+    if(d!==0) return d;
+    return x.recur===y.recur?0:(x.recur?-1:1);
+  });
+  return items;
+}
+function baseGroupForDate(dateKey){
+  const dt=parseLocalDate(dateKey);
+  return DAY_TYPE[dt.getDay()]||getKeys()[0];
+}
+
 function todayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function parseLocalDate(key){const[y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d);}
 function toMinutes(hhmm){const[h,m]=hhmm.split(':').map(Number);return h*60+m;}
@@ -1385,6 +1511,11 @@ function getKeys(){
   });
 }
 let active=todayDayType;
+
+/* The date the main view is currently showing. It starts as today, so the
+   app behaves exactly as before; the ‹ › arrows and the date picker only
+   ever move this pointer (and let you look back at any day's history). */
+let viewK=todayK;
 
 /* ═══ MODAL ═══ */
 function openModal(titleText,bodyHTML,accentColor){
@@ -1424,7 +1555,8 @@ function renderPopupSectionHTML(section){
 }
 function openCatInfoPage(catVal){
   const cat=getCatByVal(catVal);
-  const blocks=D[active]?D[active].blocks||[]:[];
+  // Include one-day tasks of the date currently being viewed.
+  const blocks=getDayItems(viewK,(viewK===todayK)?active:baseGroupForDate(viewK)).map(it=>it.b);
   const mins=calcCatMinutes(blocks,catVal);
   const dur=fmtDuration(mins);
   const notes=(cat.notes||'').trim();
@@ -1473,38 +1605,195 @@ function renderLegend(){
 }
 
 /* ═══ RENDER ═══ */
-function renderTabs(){const keys=getKeys();document.getElementById('tabs').innerHTML=keys.map(k=>`<button class="tab${k===active?' on':''}" onclick="sw('${k}')">${k}${k===todayDayType?' <span class="pulse"></span>':''}</button>`).join('');}
+function renderTabs(){
+  const tabsEl=document.getElementById('tabs');
+  if(tabsEl) tabsEl.style.display=(viewK===todayK)?'flex':'none';
+  const keys=getKeys();
+  if(tabsEl) tabsEl.innerHTML=keys.map(k=>`<button class="tab${k===active?' on':''}" onclick="sw('${k}')">${k}${k===todayDayType?' <span class="pulse"></span>':''}</button>`).join('');
+}
 
-function getStatus(idx,block){
-  if(active!==todayDayType) return 'other';
+/* ═══ DATE NAVIGATION (history / upcoming days) ═══ */
+function fmtDateLabel(dateKey){
+  const dt=parseLocalDate(dateKey);
+  return dt.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+}
+function isViewingToday(){return viewK===todayK;}
+function setViewDate(k){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(k||''))) return;
+  viewK=k;
+  active=(viewK===todayK)?todayDayType:(DAY_TYPE[parseLocalDate(viewK).getDay()]||getKeys()[0]);
+  renderTabs();render();renderDateBar();renderStreakCounter();
+}
+function shiftViewDate(delta){
+  const dt=parseLocalDate(viewK);
+  dt.setDate(dt.getDate()+delta);
+  setViewDate(todayKey(dt));
+}
+function goToday(){ setViewDate(todayK); }
+
+function renderDateBar(){
+  const lbl=document.getElementById('dbar-label');
+  if(!lbl) return;
+  const dt=parseLocalDate(viewK);
+  const grp=DAY_TYPE[dt.getDay()]||'';
+  const isToday=viewK===todayK;
+  lbl.className='dbar-label '+(isToday?'today':(viewK<todayK?'past':'future'));
+  lbl.innerHTML=`${escapeHtml(fmtDateLabel(viewK))}<span class="dbar-sub">${isToday?'Today':(viewK<todayK?'Past day':'Upcoming')}${grp?' · '+escapeHtml(grp):''}</span>`;
+
+  const inp=document.getElementById('dbar-date');
+  if(inp) inp.value=viewK;
+  const todayBtn=document.getElementById('dbar-today');
+  if(todayBtn) todayBtn.style.display=isToday?'none':'inline-flex';
+  const addBtn=document.getElementById('dbar-add');
+  if(addBtn) addBtn.style.display=(viewK<todayK)?'none':'inline-flex';
+
+  const banner=document.getElementById('hist-banner');
+  if(!banner) return;
+  if(isToday){
+    banner.style.display='none';
+    banner.innerHTML='';
+    return;
+  }
+  const isPast=viewK<todayK;
+  const sc=getDayScore(viewK);
+  const items=getDayItems(viewK,grp);
+  const onceCount=tempTasksFor(viewK).length;
+  const pct=Math.round(sc.ratio*100);
+  banner.className='hist-banner '+(isPast?'past':'future');
+  banner.innerHTML=isPast
+    ? `<b>History · ${escapeHtml(fmtDateLabel(viewK))}</b> — showing what actually happened on that day. `
+      +`Completed <b>${sc.done}</b> · Pending <b>${Math.max(0,sc.total-sc.done)}</b> · ${pct}%`
+      +`${onceCount?` · <b>${onceCount}</b> one-day task${onceCount===1?'':'s'}`:''}`
+      +`<br><span style="opacity:0.8">Read-only: past days can’t be changed.</span>`
+    : `<b>Upcoming · ${escapeHtml(fmtDateLabel(viewK))}</b> — ${items.length} task${items.length===1?'':'s'} planned`
+      +`${onceCount?` (<b>${onceCount}</b> one-day)`:''}. You can add one-day tasks here; they won’t repeat next week.`;
+}
+
+/* Small helpers used by the one-day task form */
+function pad2(n){return String(n).padStart(2,'0');}
+function minutesToHHMM(m){
+  m=Math.max(0,Math.min(24*60-1,m));
+  return pad2(Math.floor(m/60))+':'+pad2(m%60);
+}
+function roundToNextSlot(){
+  if(!isViewingToday()) return '12:00';
+  const d=new Date();
+  let m=d.getHours()*60+d.getMinutes();
+  m=Math.min(Math.ceil((m+1)/15)*15, 23*60+45);
+  return minutesToHHMM(m);
+}
+
+/* ═══ ONE-DAY TASK FORM (add / delete) ═══ */
+function openTempTaskForm(){
+  const dateKey=viewK;
+  if(dateKey<todayK) return;                 // past days are read-only history
+  const start=roundToNextSlot();
+  const end=minutesToHHMM(toMinutes(start)+60);
+  const defCat=(categories.find(c=>c.v!=='brk')||categories[0]||{v:'brk'}).v;
+  const html=`
+    <div class="ed-section-intro">This task will exist <b>only on ${escapeHtml(fmtDateLabel(dateKey))}</b>. It will not repeat on that weekday next week — but it stays saved for this date, so coming back to it later still shows its history.</div>
+    <div class="ed-edit-panel">
+      <div class="ed-field"><label>Task title</label><input type="text" id="tt-title" placeholder="What do you want to do on this day?" autocomplete="off"></div>
+      <div class="editor-row-fields">
+        <div class="ed-field"><label>Start time</label><input type="time" id="tt-start" value="${start}"></div>
+        <div class="ed-field"><label>End time</label><input type="time" id="tt-end" value="${end}"></div>
+      </div>
+      <div class="ed-field"><label>Category</label><select id="tt-cat">${catOptionsHTML(defCat)}</select></div>
+      <div class="ed-field"><label>Description (optional)</label><textarea id="tt-desc" placeholder="Notes, links, anything"></textarea></div>
+      <div class="ed-actions-bar">
+        <button class="ed-save-btn" onclick="saveTempTask()">Add task to this day</button>
+      </div>
+    </div>`;
+  openModal('One-day task \u00b7 '+fmtDateLabel(dateKey), html, 'var(--amber)');
+  requestAnimationFrame(()=>{const t=document.getElementById('tt-title');if(t) t.focus();});
+}
+
+function saveTempTask(){
+  const val=id=>{const el=document.getElementById(id);return el?el.value:'';};
+  const ti=String(val('tt-title')||'').trim();
+  if(!ti){
+    const t=document.getElementById('tt-title');
+    if(t){t.style.borderColor='rgba(217,79,110,0.65)';t.focus();}
+    return;
+  }
+  let s=val('tt-start')||'12:00', e=val('tt-end')||'13:00';
+  if(toMinutes(e)<=toMinutes(s)) e=minutesToHHMM(toMinutes(s)+30);
+  const task={id:newTempId(),s:s,e:e,ti:ti,d:String(val('tt-desc')||''),c:val('tt-cat')||'brk'};
+  const dateKey=viewK;
+  if(!Array.isArray(dayTasks[dateKey])) dayTasks[dateKey]=[];
+  dayTasks[dateKey].push(task);
+  saveDayTasks();
+  flushCloudWrites();      // explicit user action — don't wait on the debounce
+  closeModal();
+  render();renderDateBar();
+}
+
+function deleteTempTask(id){
+  const dateKey=viewK;
+  if(dateKey<todayK) return;
+  const arr=tempTasksFor(dateKey);
+  const i=arr.findIndex(t=>String(t.id)===String(id));
+  if(i<0) return;
+  if(!confirm('Remove this one-day task?')) return;
+  arr.splice(i,1);
+  if(!arr.length) delete dayTasks[dateKey];
+  if(store[dateKey]&&store[dateKey][id]!==undefined){
+    delete store[dateKey][id];
+    saveStore(store);
+    cloudSyncField('completion',store);
+  }
+  saveDayTasks();
+  render();renderDateBar();renderStreak();
+}
+
+/* Completion state of one task on one date.
+   • today      → original live behaviour (open / done / missed / locked)
+   • past date  → purely from history: done-locked, or missed (= pending)
+   • future     → locked, unless it was already ticked                    */
+function statusFor(dateKey,key,block,groupName){
   const trackedCats=getTrackedCats();
   if(!trackedCats.has(block.c)) return 'untracked';
-  const day=store[todayK]||{};
-  const isDone=day[idx]===true;
+  const day=store[dateKey]||{};
+  const isDone=day[key]===true;
+  if(dateKey<todayK) return isDone?'done-locked':'missed';
+  if(dateKey>todayK) return isDone?'done-locked':'locked';
+  if(groupName!==todayDayType) return 'other';
   if(isDone){const endMin=toMinutes(block.e);return nowMin>endMin?'done-locked':'done';}
   const endMin=toMinutes(block.e),startMin=toMinutes(block.s);
   if(nowMin>endMin) return 'missed';
   if(nowMin>=startMin) return 'open';
   return 'locked';}
+function getStatus(idx,block){return statusFor(todayK,idx,block,active);}
 
-function toggle(idx){
-  const block=D[active].blocks[idx];
-  if(active!==todayDayType) return;
-  const trackedCats=getTrackedCats();
-  const status=getStatus(idx,block);
-  if(status==='open'){if(!store[todayK]) store[todayK]={};store[todayK][idx]=true;}
-  else if(status==='done'){const endMin=toMinutes(block.e),startMin=toMinutes(block.s);if(nowMin>=startMin&&nowMin<=endMin){if(store[todayK]) delete store[todayK][idx];}}
+/* `key` is a recurring block index or a one-day task id. */
+function toggleTask(key){
+  if(viewK!==todayK) return;              // past = history (read-only), future = plan only
+  if(active!==todayDayType) return;       // other day-groups aren't today
+  const it=getDayItems(todayK,active).find(x=>String(x.key)===String(key));
+  if(!it) return;
+  const block=it.b;
+  const status=statusFor(todayK,it.key,block,active);
+  if(status==='open'){if(!store[todayK]) store[todayK]={};store[todayK][it.key]=true;}
+  else if(status==='done'){const endMin=toMinutes(block.e),startMin=toMinutes(block.s);if(nowMin>=startMin&&nowMin<=endMin){if(store[todayK]) delete store[todayK][it.key];}}
+  else return;
   saveStore(store);
   // Sync the whole completion map (not a dotted per-day path — see note above
   // loadStore()) so Firestore's set({...},{merge:true}) actually nests it.
   cloudSyncField('completion',store);
-  render();renderStreakCounter();}
+  render();renderStreakCounter();renderDateBar();}
+function toggle(idx){toggleTask(idx);}
 
 function render(){
-  const s=D[active];
+  // The main view can show any date; today is still the default and behaves
+  // exactly as before. For other dates the weekday picks the day-group.
+  const viewingToday=(viewK===todayK);
+  const groupName=viewingToday?active:baseGroupForDate(viewK);
+  const s=(D[groupName]||{focus:'',tip:'',loopholes:[],subj:'',blocks:[]});
   const{quote}=getCurrentQuote();
   const shortQuote=quote.length>38?quote.slice(0,36)+'…':quote;
-  const blocks=s.blocks||[];
+  // recurring blocks + one-day tasks of THIS date
+  const items=getDayItems(viewK,groupName);
+  const blocks=items.map(it=>it.b);
 
   const trackedCats=getTrackedCats();
   let statsHTML='';
@@ -1536,8 +1825,9 @@ function render(){
   statsHTML+=`<div class="stat" onclick="openQuotePanel()" style="--accent:var(--amber)"><div class="stat-l">Today's Fuel</div><div class="stat-v small"><span style="color:var(--amber)">"</span>${shortQuote}<span style="color:var(--amber)">"</span></div></div>`;
   document.getElementById('stats').innerHTML=statsHTML;
 
-  document.getElementById('blocks').innerHTML=blocks.map((b,i)=>{
-    const status=getStatus(i,b);
+  document.getElementById('blocks').innerHTML=items.map(it=>{
+    const b=it.b;
+    const status=statusFor(viewK,it.key,b,groupName);
     const trackedCats=getTrackedCats();
     const isTracked=trackedCats.has(b.c);
     const cat=getCatByVal(b.c);
@@ -1550,7 +1840,12 @@ function render(){
       else if(status==='open')       {checkCls='open';        ringHTML=ringOpen();      blCls='tracked-open';}
       else                           {checkCls='locked';      ringHTML=ringLocked();}
     }
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${(checkCls==='open'||checkCls==='done')?'toggle('+i+')':''}" role="button" aria-label="${b.ti} status">${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div><div class="bcontent"><div class="bt">${b.ti}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}</div></div>`;
+    if(!it.recur) blCls+=' oneoff';
+    const canToggle=(checkCls==='open'||checkCls==='done');
+    const toggleCall=canToggle?("toggleTask('"+it.key+"')"):'';
+    const onceBadge=it.recur?'':'<span class="bdg once" title="Exists only on this date">One-day</span>';
+    const delBtn=(!it.recur&&viewK>=todayK)?`<button class="once-del" title="Remove this one-day task" aria-label="Remove one-day task" onclick="deleteTempTask('${it.key}')">&#x2715;</button>`:'';
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" aria-label="${escapeAttr(b.ti)} status">${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div><div class="bcontent"><div class="bt">${b.ti}${onceBadge}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}</div>${delBtn}</div>`;
   }).join('');
 
   document.getElementById('extra').innerHTML=`${s.tip?`<div class="tip glass">${s.tip}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${l}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${s.subj}</div></div>`:''}`;}
@@ -1560,10 +1855,22 @@ function getDayScore(dateKey){
   const dt=parseLocalDate(dateKey);const groupName=DAY_TYPE[dt.getDay()];const sched=groupName&&D[groupName]?D[groupName]:null;
   if(!sched) return{ratio:0,done:0,total:0};
   const trackedCats=getTrackedCats();
-  const trackedBlocks=(sched.blocks||[]).filter(b=>trackedCats.has(b.c));const total=trackedBlocks.length;
-  if(!total) return{ratio:0,done:0,total:0};
-  const day=store[dateKey]||{};let done=0;
-  (sched.blocks||[]).forEach((b,idx)=>{if(trackedCats.has(b.c)&&day[idx]===true)done++;});
+  const day=store[dateKey]||{};
+  let done=0,total=0;
+  if(!hasTempTasks(dateKey)){
+    // Fast path (unchanged): dates with no one-day tasks are scored exactly
+    // as before, so existing history and the heatmap stay identical.
+    const trackedBlocks=(sched.blocks||[]).filter(b=>trackedCats.has(b.c));total=trackedBlocks.length;
+    if(!total) return{ratio:0,done:0,total:0};
+    (sched.blocks||[]).forEach((b,idx)=>{if(trackedCats.has(b.c)&&day[idx]===true)done++;});
+  }else{
+    getDayItems(dateKey,groupName).forEach(it=>{
+      if(!trackedCats.has(it.b.c)) return;
+      total++;
+      if(day[it.key]===true) done++;
+    });
+    if(!total) return{ratio:0,done:0,total:0};
+  }
   return{ratio:done/total,done,total};}
 
 function computeStreak(){
@@ -1669,13 +1976,16 @@ function scheduleQuoteCheck(){
   setTimeout(()=>{render();scheduleQuoteCheck();},mins*60*1000+1000);}
 
 function resetData(){
-  document.getElementById('confirm-text').innerHTML='Reset ALL data?<br>This restores the original schedule, day groups, and categories, and clears all completion history.<br>This cannot be undone.';
+  document.getElementById('confirm-text').innerHTML='Reset ALL data?<br>This restores the original schedule, day groups, and categories, and clears all completion history and one-day tasks.<br>This cannot be undone.';
   document.getElementById('confirm-overlay').style.display='flex';
 }
 function confirmReset(yes){
   document.getElementById('confirm-overlay').style.display='none';
   if(!yes) return;
   store={};saveStore(store);cloudSyncField('completion',{});
+  dayTasks={};
+  try{localStorage.removeItem(DAY_TASKS_KEY);}catch(e){}
+  cloudSyncField('dayTasks',{});
   D=deepClone(DEFAULT_D);saveSchedule();
   dayGroups=deepCloneGroups(DEFAULT_DAY_GROUPS);saveDayGroups();
   categories=JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));saveCategories();
@@ -2089,7 +2399,7 @@ function renderTasksSection(){
     </div>`;
   }).join('');
   return `<div class="tabs" style="margin-bottom:14px;">${tabsHTML}</div>
-    <div class="ed-section-intro">Tasks for <b>${escapeHtml(editorActiveTab)}</b>. Tap Edit to change time, title, description or category.</div>
+    <div class="ed-section-intro">Tasks for <b>${escapeHtml(editorActiveTab)}</b> repeat on <b>every</b> ${escapeHtml(editorActiveTab)} day. Tap Edit to change time, title, description or category — or use <b>Make one-day task</b> inside a task to keep it on a single date only (like Google Calendar).</div>
     <div class="ed-task-list">${cards||'<div class="ed-list-empty">No tasks yet.</div>'}</div>
     <button class="ed-add-btn" onclick="editorAddTask()">+ Add Task</button>`;
 }
@@ -2132,9 +2442,42 @@ function renderTaskEditPanel(i){
         <button class="ed-mini-btn" onclick="editorMoveTask(${i},-1)">&#8593; Move Up</button>
         <button class="ed-mini-btn" onclick="editorMoveTask(${i},1)">&#8595; Move Down</button>
       </div>
+      <div class="ed-field">
+        <label>Repeats</label>
+        <div class="ed-scope-note">Right now this task repeats on <b>every ${escapeHtml(editorActiveTab)}</b>. To make it a temporary task for one day only, pick the date and tap <b>Make one-day task</b> — it will then appear on that date only and will never show up again on that weekday.</div>
+        <div class="editor-row-fields">
+          <input type="date" id="ed-once-date" value="${escapeAttr(editorOnceDateDefault())}">
+          <button class="ed-mini-btn" onclick="editorMakeOneOff(${i})">Make one-day task</button>
+        </div>
+      </div>
     </div>`;
 }
 function updateField(dayKey,idx,field,value){ D[dayKey].blocks[idx][field]=value; }
+
+/* Move a recurring task out of the weekly template and into one exact date.
+   The task keeps its time/title/category, no longer repeats, and stays
+   visible (with its history) whenever that date is opened again. */
+function editorOnceDateDefault(){ return (viewK&&viewK>=todayK)?viewK:todayK; }
+function editorMakeOneOff(i){
+  const blocks=(D[editorActiveTab]&&D[editorActiveTab].blocks)||[];
+  const base=blocks[i];
+  if(!base) return;
+  const inp=document.getElementById('ed-once-date');
+  let dateKey=(inp&&inp.value)||todayK;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) dateKey=todayK;
+  if(!confirm('Make "'+base.ti+'" a one-day task for '+fmtDateLabel(dateKey)+'?\nIt will no longer repeat every week.')) return;
+  if(!Array.isArray(dayTasks[dateKey])) dayTasks[dateKey]=[];
+  dayTasks[dateKey].push({id:newTempId(),s:base.s,e:base.e,ti:base.ti,d:base.d||'',c:base.c});
+  blocks.splice(i,1);
+  editorTaskEditingIdx=null;
+  // Persist both sides right away so the task can never exist twice if the
+  // editor is closed without pressing Save Changes.
+  saveDayTasks();
+  saveSchedule();
+  flushCloudWrites();
+  renderEditorSection();
+  render();renderDateBar();renderStreak();
+}
 
 /* ── SETTINGS SECTION ── */
 function renderSettingsSection(){
@@ -2214,15 +2557,20 @@ function tick(){
   now=new Date();
   const newTodayK=todayKey(now);
   if(newTodayK!==todayK){
+    // If the user was sitting on "today", follow the date rollover. If they
+    // were browsing another date, keep them there.
+    const wasFollowingToday=(viewK===todayK);
     todayK=newTodayK;
+    if(wasFollowingToday) viewK=todayK;
     DAY_TYPE=buildDayTypeMap(dayGroups);
     todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
-    renderLegend();renderTabs();render();renderStreak();}
+    if(viewK===todayK) active=todayDayType;
+    renderLegend();renderTabs();renderDateBar();render();renderStreak();}
   nowMin=now.getHours()*60+now.getMinutes();
   updateClock();}
 
 function init(){
-  buildClock();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
+  buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
   scheduleQuoteCheck();
   setInterval(tick,1000);
   setInterval(()=>{render();renderStreakCounter();},30000);}
