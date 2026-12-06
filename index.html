@@ -631,6 +631,12 @@ body{
 .once-del:hover{border-color:var(--red);color:var(--red);background:rgba(180,60,80,0.12);}
 .ed-scope-note{font-size:11.5px;color:var(--text-dim);line-height:1.55;padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);}
 .ed-scope-note b{color:var(--text);}
+.ed-edit-panel .cat-track-row{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);transition:all .2s;}
+.ed-edit-panel .cat-track-row.on{border-color:rgba(42,170,142,0.32);background:rgba(42,170,142,0.07);box-shadow:0 0 14px rgba(42,170,142,0.07);}
+.ed-edit-panel .cat-track-row input[type=checkbox]{width:16px;height:16px;margin-top:1px;flex-shrink:0;accent-color:#2aaa8e;cursor:pointer;}
+.ed-edit-panel .cat-track-row .cat-track-txt{display:block;font-size:12px;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--text-dim);cursor:pointer;}
+.ed-edit-panel .cat-track-txt strong{display:block;font-size:12.5px;line-height:1.4;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text);}
+.ed-edit-panel .cat-track-txt small{display:block;font-size:11px;line-height:1.5;letter-spacing:0.1px;text-transform:none;font-weight:400;color:var(--text-dim);margin-top:3px;}
 .empty-state{padding:26px 22px;border-radius:18px;text-align:center;background:rgba(8,22,52,0.42);border:1px dashed rgba(255,255,255,0.12);}
 .empty-state .empty-t{font-family:'Orbitron',sans-serif;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#8ec8e8;margin-bottom:8px;}
 .empty-state .empty-s{font-size:12.5px;line-height:1.6;color:var(--text-dim);}
@@ -1198,11 +1204,11 @@ const CODE_DEFAULT_SECTIONS=[
   {title:'Interview Preparation',color:'#3a7ecf',tags:['InterviewBit','GeeksforGeeks','LeetCode Explore','Coding Ninjas Studio'].map(t=>({label:t,url:''}))},
 ];
 const DEFAULT_CATEGORIES=[
-  {v:'ssc',  label:'SSC CGL',   color:'#2aaa8e', notes:'', popup:{sections:SSC_DEFAULT_SECTIONS}},
-  {v:'job',  label:'JOB HUNT',  color:'#3a7ecf', notes:'Check company career pages daily and apply directly whenever possible. Direct applications bypass ATS filters and are seen by hiring managers faster.', popup:{sections:JOB_DEFAULT_SECTIONS}},
-  {v:'code', label:'CODING',    color:'#7c6ec7', notes:'', popup:{sections:CODE_DEFAULT_SECTIONS}},
-  {v:'loop', label:'LOOPHOLE',  color:'#c9893a', notes:'', popup:{sections:[]}},
-  {v:'brk',  label:'BREAK',     color:'#3a4a5c', notes:'', popup:{sections:[]}},
+  {v:'ssc',  label:'SSC CGL',   color:'#2aaa8e', notes:'', trackStreak:true,  popup:{sections:SSC_DEFAULT_SECTIONS}},
+  {v:'job',  label:'JOB HUNT',  color:'#3a7ecf', notes:'Check company career pages daily and apply directly whenever possible. Direct applications bypass ATS filters and are seen by hiring managers faster.', trackStreak:true, popup:{sections:JOB_DEFAULT_SECTIONS}},
+  {v:'code', label:'CODING',    color:'#7c6ec7', notes:'', trackStreak:true,  popup:{sections:CODE_DEFAULT_SECTIONS}},
+  {v:'loop', label:'LOOPHOLE',  color:'#c9893a', notes:'', trackStreak:true,  popup:{sections:[]}},
+  {v:'brk',  label:'BREAK',     color:'#3a4a5c', notes:'', trackStreak:false, popup:{sections:[]}},
 ];
 
 function normalizeTag(t){
@@ -1220,11 +1226,15 @@ function normalizePopup(p){
   return {sections:(p&&Array.isArray(p.sections))?p.sections.map(normalizeSection):[]};
 }
 function normalizeCategory(cat){
+  const v=String(cat&&cat.v||('cat_'+Date.now()));
   return {
-    v:String(cat&&cat.v||('cat_'+Date.now())),
+    v:v,
     label:String(cat&&cat.label||'NEW CATEGORY'),
     color:String(cat&&cat.color||'#4a7acf'),
     notes:String(cat&&cat.notes||''),
+    // Counted in daily completion / streak / streak map? Explicit choice wins;
+    // otherwise keep the historical default (everything except 'brk').
+    trackStreak:(cat&&typeof cat.trackStreak==='boolean')?cat.trackStreak:(v!=='brk'),
     popup:normalizePopup(cat&&cat.popup)
   };
 }
@@ -1250,8 +1260,14 @@ function catColor(v){return getCatByVal(v).color;}
 function catLabel(v){return getCatByVal(v).label;}
 function catOptionsHTML(selected){return categories.map(o=>`<option value="${o.v}"${o.v===selected?' selected':''}>${o.label}</option>`).join('');}
 
+/* Categories whose tasks count toward work completion, the daily score, the
+   streak and the streak map. Set per category in the category editor. */
+function catCountsForStreak(cat){
+  if(!cat) return false;
+  return typeof cat.trackStreak==='boolean'?cat.trackStreak:(cat.v!=='brk');
+}
 function getTrackedCats(){
-  return new Set(categories.filter(c=>c.v!=='brk').map(c=>c.v));
+  return new Set(categories.filter(catCountsForStreak).map(c=>c.v));
 }
 
 /* ═══ COLOR HELPER ═══ */
@@ -1742,7 +1758,7 @@ function openTempTaskForm(){
   }
   const start=roundToNextSlot();
   const end=minutesToHHMM(toMinutes(start)+60);
-  const defCat=(categories.find(c=>c.v!=='brk')||categories[0]||{v:'brk'}).v;
+  const defCat=(categories.find(catCountsForStreak)||categories[0]||{v:'brk'}).v;
   const html=`
     <div class="ed-section-intro">This task will exist <b>only on ${escapeHtml(fmtDateLabel(dateKey))}</b>. It will not repeat on that weekday next week — but it stays saved for this date, so coming back to it later still shows its history.</div>
     <div class="ed-edit-panel">
@@ -1853,13 +1869,13 @@ function render(){
 
   const catMins={};
   categories.forEach(cat=>{
-    if(cat.v==='brk') return;
+    if(!catCountsForStreak(cat)) return;
     const m=calcCatMinutes(blocks,cat.v);
     if(m>0) catMins[cat.v]=m;
   });
 
   categories.forEach(cat=>{
-    if(cat.v==='brk') return;
+    if(!catCountsForStreak(cat)) return;
     const m=catMins[cat.v];
     if(!m) return;
     const dur=fmtDuration(m);
@@ -2241,6 +2257,12 @@ function catMgrStart(){
   editorCategories=JSON.parse(JSON.stringify(categories));
 }
 function catMgrSetColor(i,v){ if(editorCategories[i]) editorCategories[i].color=v; }
+function catMgrSetTrack(i,v){
+  if(!editorCategories[i]) return;
+  editorCategories[i].trackStreak=!!v;
+  const row=document.getElementById('cat-track-row');
+  if(row) row.className='cat-track-row'+(v?' on':'');
+}
 function catMgrSetName(i,v){ if(editorCategories[i]) editorCategories[i].label=v.trim()||editorCategories[i].label; }
 
 function catMgrDelete(i){
@@ -2257,7 +2279,7 @@ function catMgrDelete(i){
   renderEditorSection();
 }
 function editorAddCategory(){
-  editorCategories.push({v:'cat_'+Date.now(),label:'NEW CATEGORY',color:'#4a7acf',notes:'',popup:{sections:[]}});
+  editorCategories.push({v:'cat_'+Date.now(),label:'NEW CATEGORY',color:'#4a7acf',notes:'',trackStreak:true,popup:{sections:[]}});
   editorCategoryEditingIdx=editorCategories.length-1;
   renderEditorSection();
 }
@@ -2416,6 +2438,15 @@ function renderCategoryEditPanel(i){
         </div>
       </div>
       <div class="ed-field"><label>Name</label><input type="text" value="${escapeAttr(cat.label)}" oninput="catMgrSetName(${i},this.value)"></div>
+      <div class="ed-field"><label>Work streak</label>
+        <div class="cat-track-row${catCountsForStreak(cat)?' on':''}" id="cat-track-row">
+          <input type="checkbox" id="cat-track-chk"${catCountsForStreak(cat)?' checked':''} onchange="catMgrSetTrack(${i},this.checked)">
+          <label class="cat-track-txt" for="cat-track-chk">
+            <strong>Count this category in the streak &amp; streak map</strong>
+            <small>On — its tasks count toward daily completion, the streak and the heatmap.<br>Off — its tasks still show and can be ticked, but never count (like breaks).</small>
+          </label>
+        </div>
+      </div>
       <div class="ed-field"><label>Notes</label><textarea class="cat-notes-area" placeholder="Short freeform text shown above the sections in the popup..." oninput="editorCategories[${i}].notes=this.value">${escapeHtml(cat.notes||'')}</textarea></div>
       <div class="ed-field"><label>Info Page</label>
         <button class="ed-mini-btn" style="align-self:flex-start" onclick="openPopupEditor(${i})">Manage Info Page${secCount?' ('+secCount+' section'+(secCount===1?'':'s')+')':''}</button>
