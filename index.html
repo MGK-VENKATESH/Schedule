@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Time Management</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23071b34'/%3E%3Crect x='13' y='15' width='38' height='36' rx='7' fill='none' stroke='%235ce8ff' stroke-width='3'/%3E%3Cpath d='M13 26h38' stroke='%235ce8ff' stroke-width='3'/%3E%3Cpath d='M22 11v8M42 11v8' stroke='%232aaa8e' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M25 39l5 5 10-12' fill='none' stroke='%232adc9e' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#041226">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -646,6 +648,131 @@ body{
 .empty-state .empty-s{font-size:12.5px;line-height:1.6;color:var(--text-dim);}
 .empty-state .empty-s b{color:var(--text);}
 @media(max-width:480px){.dbar-label{font-size:10px;}}
+/* ══════════════════════════════════════════════════════════════
+   ROUND 7 — insights, filter, now/late cues, sticky editor footer,
+   responsive width, accessibility
+   ══════════════════════════════════════════════════════════════ */
+.brand-icon{width:24px;height:24px;flex-shrink:0;color:#5ce8ff;filter:drop-shadow(0 0 7px rgba(56,182,212,0.45));}
+.title{display:inline-flex;align-items:center;gap:10px;}
+
+/* flexible content width: 760px on phones, roomy on desktop */
+.wrap{max-width:min(1120px,94vw);width:100%;}
+@media(min-width:900px){ .wrap{padding-left:28px;padding-right:28px;} }
+
+/* focus visibility for every keyboard user */
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[role="button"]:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--cyan);outline-offset:2px;}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+
+/* ── category filter bar ── */
+.filter-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 16px;padding:10px 14px;
+  border-radius:14px;background:rgba(12,34,74,0.55);border:1px solid rgba(56,150,212,0.28);font-size:12.5px;color:var(--text);}
+.filter-bar .fb-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+.filter-bar .clear-filter{margin-left:auto;font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:1.4px;
+  padding:7px 12px;border-radius:9px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.05);
+  color:#8ec8e8;cursor:pointer;}
+.filter-bar .clear-filter:hover{background:rgba(255,255,255,0.10);color:#fff;}
+
+/* ── stat cards (planned vs done) ── */
+.stat .stat-sub{position:relative;z-index:1;font-size:11px;color:#7fa3c4;margin-top:4px;letter-spacing:0.2px;}
+.stat.is-active{box-shadow:0 0 0 2px var(--accent),0 12px 40px rgba(0,0,0,0.5)!important;transform:translateY(-2px);}
+.stat:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;}
+
+/* ── current task + overnight + late cues ── */
+.bl.now{border-color:rgba(92,232,255,0.42)!important;box-shadow:0 0 0 1px rgba(92,232,255,0.25),0 0 26px rgba(40,160,220,0.14),0 6px 28px rgba(0,0,0,0.38)!important;}
+.bl.now::after{background:var(--cyan);box-shadow:0 0 12px rgba(92,232,255,0.55);}
+.now-badge{font-family:'Orbitron',sans-serif;font-size:8.5px;letter-spacing:1.6px;padding:3px 7px;border-radius:6px;
+  color:#06182c;background:linear-gradient(135deg,#5ce8ff,#2adc9e);font-weight:700;animation:nowPulse 2.4s ease-in-out infinite;}
+@keyframes nowPulse{0%,100%{opacity:0.85}50%{opacity:1}}
+.now-bar{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,#5ce8ff,#2adc9e);
+  box-shadow:0 0 10px rgba(92,232,255,0.5);border-radius:0 3px 3px 0;transition:width .4s ease;}
+.now-time{font-size:11px;color:#8ec8e8;letter-spacing:0.3px;margin-top:4px;}
+.bdg.nextday{border-color:rgba(201,137,58,0.55);color:#e0a75c;background:rgba(201,137,58,0.08);}
+.bdg.late{border-color:rgba(201,137,58,0.55);color:#e0a75c;background:rgba(201,137,58,0.08);}
+.late-btn{font-family:'Orbitron',sans-serif;font-size:9px;letter-spacing:1.2px;padding:5px 9px;border-radius:8px;
+  border:1px solid rgba(201,137,58,0.45);background:rgba(201,137,58,0.12);color:#e0a75c;cursor:pointer;margin-top:6px;}
+.late-btn:hover{background:rgba(201,137,58,0.22);}
+.late-note{font-size:10.5px;color:#9a7c50;margin-top:4px;letter-spacing:0.2px;}
+
+/* ── editor sticky footer ── */
+.ed-actions-bar{position:sticky;bottom:0;z-index:6;margin-top:18px;padding:12px 0 calc(12px + env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,rgba(4,14,38,0) 0%,rgba(4,14,38,0.92) 38%,rgba(4,14,38,0.99) 100%);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+.ed-dirty-note{font-size:11px;color:#8ec8e8;letter-spacing:0.3px;}
+.ed-actions-bar .ed-save-btn{margin-left:auto;}
+
+/* ── insights panel ── */
+.insights{margin:22px 0 8px;}
+.insights-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
+.insights-title{font-family:'Orbitron',sans-serif;font-size:12.5px;letter-spacing:2px;text-transform:uppercase;color:#8ec8e8;}
+.insight-tabs{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;}
+.insight-tab{font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:1.4px;padding:8px 14px;border-radius:10px;
+  border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.03);color:#6a8aaa;cursor:pointer;transition:all .2s;}
+.insight-tab:hover{color:var(--text);border-color:rgba(56,150,212,0.3);}
+.insight-tab[aria-pressed="true"]{color:#8ec8e8;border-color:rgba(56,150,212,0.42);background:rgba(20,50,110,0.5);}
+.insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;}
+.insight-card{padding:16px 18px;border-radius:18px;background:rgba(8,20,52,0.55);border:1px solid rgba(255,255,255,0.10);
+  box-shadow:0 1px 0 rgba(255,255,255,0.07) inset,0 10px 34px rgba(0,0,0,0.4);}
+.insight-card h3{margin:0 0 10px;font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.8px;text-transform:uppercase;color:#7fa3c4;font-weight:600;}
+.insight-kpi{font-family:'Orbitron',sans-serif;font-size:26px;font-weight:700;color:var(--text);line-height:1.1;}
+.insight-kpi small{font-family:'Rajdhani',sans-serif;font-size:12px;font-weight:600;color:#7fa3c4;letter-spacing:0;}
+.insight-sub{font-size:12px;color:#7fa3c4;margin-top:6px;line-height:1.5;}
+.insight-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;}
+.insight-list li{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);}
+.insight-list .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.insight-list .val{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:11px;color:#9fc0dc;}
+.insight-list .mini{height:6px;border-radius:4px;background:rgba(255,255,255,0.07);flex:1;max-width:90px;overflow:hidden;}
+.insight-list .mini i{display:block;height:100%;border-radius:4px;background:var(--accent,#2aaa8e);}
+.bar-chart{display:flex;align-items:flex-end;gap:6px;height:110px;margin-top:6px;overflow-x:auto;padding-bottom:2px;}
+.bar-col{flex:1 1 0;min-width:22px;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;}
+.bar-col .bar{width:100%;max-width:34px;border-radius:6px 6px 3px 3px;background:linear-gradient(180deg,rgba(92,232,255,0.85),rgba(42,170,142,0.7));min-height:2px;}
+.bar-col .bar.empty{background:rgba(255,255,255,0.08);}
+.bar-col .bar-lab{font-size:9px;color:#6a8aaa;letter-spacing:0.4px;white-space:nowrap;}
+.bar-col .bar-val{font-size:9.5px;color:#9fc0dc;font-family:'JetBrains Mono',monospace;}
+.insight-empty{font-size:12.5px;color:#7fa3c4;line-height:1.6;padding:8px 0;}
+.insight-error{color:#e0798f;}
+.insight-ok{color:#2adc9e;}
+
+/* ── inline bits added with the round-7 features ── */
+.stat-l{display:flex;align-items:center;gap:6px;}
+.stat-info{margin-left:auto;width:18px;height:18px;border-radius:50%;border:1px solid rgba(255,255,255,0.18);
+  background:rgba(255,255,255,0.05);color:#8ec8e8;font-family:'Orbitron',sans-serif;font-size:9px;line-height:1;
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;position:relative;z-index:2;}
+.stat-info:hover{background:rgba(255,255,255,0.12);color:#fff;}
+.btime .nd{color:#e0a75c;font-size:9px;letter-spacing:0.5px;}
+.bdg.once{border-color:rgba(201,137,58,0.42);color:#e0a75c;}
+
+/* settings: backup + restore */
+.ed-backup-row{display:flex;gap:10px;flex-wrap:wrap;}
+.ed-backup-row .ed-mini-btn{flex:1 1 130px;text-align:center;}
+.ed-reset-sched-btn[disabled]{opacity:0.42;cursor:not-allowed;box-shadow:none;}
+.ed-reset-sched-btn[disabled]:hover{box-shadow:none;background:rgba(180,60,80,0.05);}
+.restore-box{margin-top:12px;padding:14px 16px;border-radius:14px;border:1px solid rgba(56,150,212,0.3);
+  background:rgba(12,34,74,0.55);font-size:12.5px;line-height:1.6;color:var(--text);}
+.restore-box.err{border-color:rgba(180,60,80,0.4);background:rgba(80,20,35,0.25);}
+.restore-box b{color:#ddeeff;}
+.restore-facts{margin:8px 0 10px;padding-left:18px;color:#9fc0dc;font-size:12px;line-height:1.7;}
+.restore-warn{margin:10px 0 12px;padding:10px 12px;border-radius:10px;background:rgba(180,60,80,0.12);
+  border:1px solid rgba(180,60,80,0.3);color:#e8a3b3;font-size:12px;}
+.restore-actions{display:flex;gap:10px;flex-wrap:wrap;}
+
+/* ── small screens ── */
+@media(max-width:600px){
+  .wrap{max-width:100%;padding-left:14px;padding-right:14px;}
+  .header{padding:12px 14px;margin:0 -14px 16px;}
+  .insight-tabs{margin-left:0;width:100%;}
+  .insight-tab{flex:1 1 auto;text-align:center;}
+  .insight-grid{grid-template-columns:1fr;}
+  .bl{gap:10px;padding:12px 13px;}
+  .btime{min-width:64px;font-size:9.5px;}
+  .bt{font-size:13px;}
+  .filter-bar{font-size:12px;padding:9px 12px;}
+  .ed-actions-bar .ed-save-btn{margin-left:0;width:100%;}
+}
+@media(max-width:400px){
+  .stats{grid-template-columns:1fr;}
+}
 </style>
 
 <!-- ══ FIREBASE (Cloud Sync) ══
@@ -707,7 +834,7 @@ body{
 
 <div class="wrap">
   <div class="header">
-    <div class="title">SCHEDULER</div>
+    <div class="title"><svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect x="13" y="15" width="38" height="36" rx="7" fill="none" stroke="currentColor" stroke-width="3"/><path d="M13 26h38" stroke="currentColor" stroke-width="3"/><path d="M22 11v8M42 11v8" stroke="#2aaa8e" stroke-width="4" stroke-linecap="round"/><path d="M25 39l5 5 10-12" fill="none" stroke="#2adc9e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>SCHEDULER</span></div>
     <div class="clock"><div id="analog-clock"><canvas id="analog-canvas" width="26" height="26"></canvas></div><div class="clock-live" id="clock-display"></div></div>
   </div>
 
@@ -720,7 +847,6 @@ body{
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
         EDIT
       </button>
-      <button class="reset-btn" onclick="resetData()">&#x27f2; Reset all data</button>
       <button class="signout-btn" id="signout-btn" onclick="signOutUser()" style="display:none;">Sign out</button>
     </div>
   </div>
@@ -735,6 +861,7 @@ body{
   <div class="hist-banner" id="hist-banner" style="display:none;"></div>
 
   <div class="tabs" id="tabs"></div>
+  <div class="filter-bar" id="cat-filter-bar" style="display:none;"></div>
   <div class="stats" id="stats"></div>
   <div class="blocks" id="blocks"></div>
 
@@ -765,17 +892,8 @@ body{
 
   <div id="extra"></div>
 
-  <div id="confirm-overlay" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(1,5,18,0.82);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);align-items:center;justify-content:center;">
-    <div style="background:rgba(4,12,34,0.97);border:1px solid rgba(180,60,80,0.30);border-radius:18px;padding:28px 32px;max-width:340px;width:90%;box-shadow:0 0 48px rgba(0,0,20,0.8),0 -8px 40px rgba(180,60,80,0.08),0 1px 0 rgba(255,255,255,0.06) inset;text-align:center;">
-      <div style="font-family:'Orbitron',sans-serif;font-size:13px;color:#c94f6e;letter-spacing:2px;margin-bottom:12px;">&#x26a0; CONFIRM RESET</div>
-      <div style="font-size:13px;color:#5a7a9a;line-height:1.6;margin-bottom:24px;" id="confirm-text">Reset ALL tracked progress?<br>This cannot be undone.</div>
-      <div style="display:flex;gap:12px;justify-content:center;">
-        <button onclick="confirmReset(false)" style="font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.5px;padding:10px 20px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);color:#6a8aaa;cursor:pointer;">CANCEL</button>
-        <button onclick="confirmReset(true)" style="font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.5px;padding:10px 20px;border-radius:10px;border:1px solid rgba(180,60,80,0.45);background:rgba(180,60,80,0.12);color:#c94f6e;cursor:pointer;">RESET ALL</button>
-      </div>
-    </div>
-  </div>
-</div>
+  <section class="insights" id="insights" aria-label="Statistics"></section>
+
 
 <script>
 /* ═══ DIGITAL RAIN NEBULA ═══ */
@@ -969,6 +1087,10 @@ function applyCloudData(data){
     scoreArchive=normalizeScoreArchive(data.scoreArchive);
     try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
   }
+  if(data.lateMarks){
+    lateMarks=(typeof data.lateMarks==='object'&&!Array.isArray(data.lateMarks))?data.lateMarks:{};
+    try{localStorage.setItem(LATE_MARKS_KEY,JSON.stringify(lateMarks));}catch(e){}
+  }
   if(data.quote){
     try{localStorage.setItem(QUOTE_STORE_KEY,JSON.stringify(data.quote));}catch(e){}
   }
@@ -1002,6 +1124,7 @@ async function startAppForUser(user){
         completion:store,
         dayTasks:dayTasks,
         scoreArchive:scoreArchive,
+        lateMarks:lateMarks,
         quote:getQuoteState(),
         createdAt:firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt:firebase.firestore.FieldValue.serverTimestamp()
@@ -1161,9 +1284,9 @@ function initFirebaseAuth(){
 const clockEl=document.getElementById('clock-display');
 let prevH=-1,prevM=-1;
 function makeSlot(id,v){const w=document.createElement('span');w.className='digit-slot';w.id='ds-'+id;const inn=document.createElement('span');inn.className='digit-inner';inn.id='di-'+id;for(let d=0;d<=9;d++){const s=document.createElement('span');s.textContent=d;inn.appendChild(s);}inn.style.transform=`translateY(-${v*1.2}em)`;w.appendChild(inn);return w;}
-function buildClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;const m=n.getMinutes(),s=n.getSeconds();clockEl.innerHTML='';clockEl.appendChild(makeSlot('h1',Math.floor(h/10)));clockEl.appendChild(makeSlot('h2',h%10));const s1=document.createElement('span');s1.className='clock-sep';s1.textContent=':';clockEl.appendChild(s1);clockEl.appendChild(makeSlot('m1',Math.floor(m/10)));clockEl.appendChild(makeSlot('m2',m%10));const s2=document.createElement('span');s2.className='clock-sep';s2.textContent=':';clockEl.appendChild(s2);clockEl.appendChild(makeSlot('s1',Math.floor(s/10)));clockEl.appendChild(makeSlot('s2',s%10));const ae=document.createElement('span');ae.className='clock-ampm';ae.textContent=ap;clockEl.appendChild(ae);const de=document.createElement('span');de.className='clock-date';de.id='clock-date';de.textContent=n.toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'});clockEl.appendChild(de);prevH=h;prevM=m;}
+function buildClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;const m=n.getMinutes(),s=n.getSeconds();clockEl.innerHTML='';clockEl.appendChild(makeSlot('h1',Math.floor(h/10)));clockEl.appendChild(makeSlot('h2',h%10));const s1=document.createElement('span');s1.className='clock-sep';s1.textContent=':';clockEl.appendChild(s1);clockEl.appendChild(makeSlot('m1',Math.floor(m/10)));clockEl.appendChild(makeSlot('m2',m%10));const s2=document.createElement('span');s2.className='clock-sep';s2.textContent=':';clockEl.appendChild(s2);clockEl.appendChild(makeSlot('s1',Math.floor(s/10)));clockEl.appendChild(makeSlot('s2',s%10));const ae=document.createElement('span');ae.className='clock-ampm';ae.textContent=ap;clockEl.appendChild(ae);const de=document.createElement('span');de.className='clock-date';de.id='clock-date';de.textContent=n.getDate()+' '+MONTH_LONG[n.getMonth()]+' '+n.getFullYear();clockEl.appendChild(de);prevH=h;prevM=m;}
 function rollDigit(id,v){const el=document.getElementById('di-'+id);if(el)el.style.transform=`translateY(-${v*1.2}em)`;}
-function updateClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;const m=n.getMinutes(),s=n.getSeconds();if(prevH!==h){rollDigit('h1',Math.floor(h/10));rollDigit('h2',h%10);prevH=h;}if(prevM!==m){rollDigit('m1',Math.floor(m/10));rollDigit('m2',m%10);prevM=m;const de=document.getElementById('clock-date');if(de)de.textContent=n.toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'});}rollDigit('s1',Math.floor(s/10));rollDigit('s2',s%10);}
+function updateClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;const m=n.getMinutes(),s=n.getSeconds();if(prevH!==h){rollDigit('h1',Math.floor(h/10));rollDigit('h2',h%10);prevH=h;}if(prevM!==m){rollDigit('m1',Math.floor(m/10));rollDigit('m2',m%10);prevM=m;const de=document.getElementById('clock-date');if(de)de.textContent=n.getDate()+' '+MONTH_LONG[n.getMonth()]+' '+n.getFullYear();}rollDigit('s1',Math.floor(s/10));rollDigit('s2',s%10);}
 
 /* ═══ QUOTES ═══ */
 const QUOTES=["Discipline beats motivation.","Small progress every day compounds.","Consistency creates opportunities.","Do the work even when you don't feel like it.","Success is earned daily.","The grind is the goal.","One more application. One more question.","Future you is watching. Don't embarrass him.","Comfort is the enemy of achievement.","Show up. Every single day.","Results don't care about your mood.","Be the person who didn't quit.","Hard work quietly defeats talent.","Every expert was once a beginner.","The gap between where you are and where you want to be is called work.","Stack small wins. Build momentum.","Tired is temporary. Regret lasts forever.","Your future self is built today.","No shortcuts. No excuses. No regrets.","Pressure creates diamonds.","One focused hour beats five distracted ones.","Chase progress, not perfection.","Rejection is redirection.","The best time to start was yesterday. The next best time is now.","Outwork your doubts.","Make today's effort tomorrow's advantage.","Ambition without action is daydreaming.","Every no is closer to a yes.","Earn the right to rest.","Mission incomplete. Keep going."];
@@ -1602,7 +1725,12 @@ function openModal(titleText,bodyHTML,accentColor){
   });
   document.body.style.overflow='hidden';
 }
-function closeModal(){
+function closeModal(force){
+  /* Closing the editor with drafts in flight must be a deliberate choice. */
+  if(!force&&editorOpen&&editorDirty()){
+    if(!window.confirm('Discard unsaved changes?')) return false;
+  }
+  if(editorOpen) editorDiscardDrafts();
   const bd=document.getElementById('modal-backdrop');
   bd.classList.remove('open');
   setTimeout(()=>{
@@ -1610,6 +1738,7 @@ function closeModal(){
     document.getElementById('modal-body').innerHTML='';
     document.body.style.overflow='';
   },400);
+  return true;
 }
 function closeModalOnBackdrop(e){if(e.target===document.getElementById('modal-backdrop'))closeModal();}
 
@@ -1687,10 +1816,14 @@ function renderTabs(){
 }
 
 /* ═══ DATE NAVIGATION (history / upcoming days) ═══ */
+const WEEKDAY_NAMES=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MONTH_LONG=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+/* One unambiguous format everywhere: "Sun, 9 Dec 2026". */
 function fmtDateLabel(dateKey){
   const dt=parseLocalDate(dateKey);
-  return dt.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  return WEEKDAY_NAMES[dt.getDay()]+', '+dt.getDate()+' '+MONTH_LONG[dt.getMonth()]+' '+dt.getFullYear();
 }
+function fmtDateShort(dateKey){const dt=parseLocalDate(dateKey);return dt.getDate()+' '+MONTH_LONG[dt.getMonth()];}
 function setViewDate(k){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(k||''))) return;
   viewK=k;
@@ -1771,38 +1904,96 @@ function renderDateBar(){
       +`${onceCount?` (<b>${onceCount}</b> one-day)`:''}.`;
 }
 
+/* ── overnight tasks: an end earlier than the start ends the NEXT day ── */
+function blockEndMin(b){const st=toMinutes(b.s),en=toMinutes(b.e);return en<=st?en+1440:en;}
+function blockDurationMin(b){return Math.max(0,blockEndMin(b)-toMinutes(b.s));}
+function isOvernight(b){return toMinutes(b.e)<=toMinutes(b.s);}
+function endMomentFor(dateKey,b){
+  const dt=parseLocalDate(dateKey);
+  return new Date(dt.getFullYear(),dt.getMonth(),dt.getDate(),0,blockEndMin(b),0,0);
+}
+
+/* ── late completion ──────────────────────────────────────────
+   A missed task can still be marked done for LATE_GRACE_MIN minutes after it
+   should have ended (an overnight task's end lands on the next day). The
+   completion itself is stored exactly as before (store[date][key]=true) so
+   every existing score/history path keeps working; the fact that it was late
+   lives in its own additive map and is only used for labelling. */
+const LATE_GRACE_MIN=120;
+const LATE_MARKS_KEY='sched_late_marks_v1';
+function loadLateMarks(){
+  try{const r=localStorage.getItem(LATE_MARKS_KEY);const p=r?JSON.parse(r):{};
+    return (p&&typeof p==='object'&&!Array.isArray(p))?p:{};}catch(e){return{}}
+}
+let lateMarks=loadLateMarks();
+function saveLateMarks(){try{localStorage.setItem(LATE_MARKS_KEY,JSON.stringify(lateMarks));}catch(e){}cloudSyncField('lateMarks',lateMarks);}
+function lateKeyFor(dateKey,key){return dateKey+'#'+key;}
+function wasDoneLate(dateKey,key){return !!lateMarks[lateKeyFor(dateKey,key)];}
+function markDoneLate(dateKey,key){lateMarks[lateKeyFor(dateKey,key)]=Date.now();saveLateMarks();}
+function clearDoneLate(dateKey,key){if(lateMarks[lateKeyFor(dateKey,key)]){delete lateMarks[lateKeyFor(dateKey,key)];saveLateMarks();}}
+function lateMinutesLeft(dateKey,b){
+  return Math.round((endMomentFor(dateKey,b).getTime()+LATE_GRACE_MIN*60000-Date.now())/60000);
+}
+function canMarkLate(dateKey,b){return lateMinutesLeft(dateKey,b)>0;}
+
+/* ── category filter for the schedule (item 8) ── */
+let catFilter=null;
+function toggleCatFilter(v){
+  catFilter=(catFilter===v)?null:v;
+  render();renderDateBar();
+}
+function clearCatFilter(){catFilter=null;render();renderDateBar();}
+function statKeyDown(e,v){if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleCatFilter(v);}}
+
 function statusFor(dateKey,key,block,groupName){
   const trackedCats=getTrackedCats();
   if(!trackedCats.has(block.c)) return 'untracked';
   const day=store[dateKey]||{};
   const isDone=day[key]===true;
-  if(dateKey<todayK) return isDone?'done-locked':'missed';
-  if(dateKey>todayK) return isDone?'done-locked':'locked';
+  const startMin=toMinutes(block.s),endMin=blockEndMin(block);
+  if(isDone){
+    if(wasDoneLate(dateKey,key)) return 'done-late';
+    if(dateKey!==todayK) return 'done-locked';
+    if(groupName!==todayDayType) return 'other';
+    return nowMin>endMin?'done-locked':'done';
+  }
+  if(dateKey>todayK) return 'locked';
+  if(dateKey<todayK) return canMarkLate(dateKey,block)?'missed-late':'missed';
   if(groupName!==todayDayType) return 'other';
-  if(isDone){const endMin=toMinutes(block.e);return nowMin>endMin?'done-locked':'done';}
-  const endMin=toMinutes(block.e),startMin=toMinutes(block.s);
-  if(nowMin>endMin) return 'missed';
+  if(nowMin>endMin) return canMarkLate(dateKey,block)?'missed-late':'missed';
   if(nowMin>=startMin) return 'open';
   return 'locked';}
 function getStatus(idx,block){return statusFor(todayK,idx,block,active);}
 
 /* `key` is a recurring block index or a one-day task id. */
 function toggleTask(key){
-  if(viewK!==todayK) return;              // past = history (read-only), future = plan only
-  const group=todayDayType;               // today's group, whatever tab is highlighted
-  const it=getDayItems(todayK,group).find(x=>String(x.key)===String(key));
+  const dateKey=viewK;                    // the date actually on screen
+  const group=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
   if(!it) return;
   const block=it.b;
-  const status=statusFor(todayK,it.key,block,group);
-  if(status==='open'){if(!store[todayK]) store[todayK]={};store[todayK][it.key]=true;}
-  else if(status==='done'){const endMin=toMinutes(block.e),startMin=toMinutes(block.s);if(nowMin>=startMin&&nowMin<=endMin){if(store[todayK]) delete store[todayK][it.key];}}
-  else return;
+  const status=statusFor(dateKey,it.key,block,group);
+  const markLate=arguments[1]===true;     // "Mark done late" button
+  if(status==='open'){
+    if(!store[dateKey]) store[dateKey]={};store[dateKey][it.key]=true;clearDoneLate(dateKey,it.key);
+  }else if(status==='missed-late'){
+    if(!store[dateKey]) store[dateKey]={};store[dateKey][it.key]=true;
+    if(markLate) markDoneLate(dateKey,it.key);
+  }else if(status==='done'||status==='done-late'||(status==='done-locked'&&canMarkLate(dateKey,block))){
+    const startMin=toMinutes(block.s),endMin=blockEndMin(block);
+    const insideToday=(dateKey===todayK&&nowMin>=startMin&&nowMin<=endMin);
+    if(insideToday||status==='done-late'){if(store[dateKey]) delete store[dateKey][it.key];clearDoneLate(dateKey,it.key);}
+    else return;
+  }else return;
   saveStore(store);
   // Sync the whole completion map (not a dotted per-day path — see note above
   // loadStore()) so Firestore's set({...},{merge:true}) actually nests it.
   cloudSyncField('completion',store);
-  render();renderStreakCounter();renderDateBar();}
+  render();renderStreakCounter();renderDateBar();renderInsights();}
+function markTaskDoneLate(key){toggleTask(key,true);}
 function toggle(idx){toggleTask(idx);}
+
+let _nowScrollDone=false;
 
 function render(){
   // The main view can show any date; today is still the default and behaves
@@ -1813,34 +2004,26 @@ function render(){
   const{quote}=getCurrentQuote();
   const shortQuote=quote.length>38?quote.slice(0,36)+'…':quote;
   // recurring blocks + one-day tasks of THIS date
-  const items=getDayItems(viewK,groupName);
-  const blocks=items.map(it=>it.b);
+  const allItems=getDayItems(viewK,groupName);
+  if(catFilter&&!categories.some(c=>c.v===catFilter)) catFilter=null;
+  const items=catFilter?allItems.filter(it=>it.b.c===catFilter):allItems;
+  const doneKeys=store[viewK]||{};
 
   const trackedCats=getTrackedCats();
   let statsHTML='';
 
-  const catMins={};
+  /* Summary cards: one per tracked category, with planned time AND the part of
+     it that is already done. Clicking (or Enter/Space) filters the schedule. */
   categories.forEach(cat=>{
     if(!catCountsForStreak(cat)) return;
-    const m=calcCatMinutes(blocks,cat.v);
-    if(m>0) catMins[cat.v]=m;
-  });
-
-  categories.forEach(cat=>{
-    if(!catCountsForStreak(cat)) return;
-    const m=catMins[cat.v];
-    if(!m) return;
-    const dur=fmtDuration(m);
-    // NOTE: this onclick attribute is itself wrapped in double quotes
-    // (onclick="..."), so the JS call inside it must use single quotes
-    // around the string argument. Using double quotes here (as a previous
-    // version did) breaks the HTML attribute the moment it hits cat.v's
-    // value — the browser closes the attribute early at the first embedded
-    // ", leaving a truncated/invalid onclick that silently does nothing on
-    // click. escapeAttr() also neutralises any stray single quote/HTML in
-    // a category id so a custom category can never re-break this.
-    const onclick="openCatInfoPage('"+escapeAttr(cat.v).replace(/'/g,"&#39;")+"')";
-    statsHTML+=`<div class="stat" onclick="${onclick}" style="--accent:${cat.color}"><div class="stat-l">${escapeHtml(cat.label)}</div><div class="stat-v">${dur}</div></div>`;
+    const catItems=allItems.filter(it=>it.b.c===cat.v);
+    if(!catItems.length) return;
+    const planned=catItems.reduce((m,it)=>m+blockDurationMin(it.b),0);
+    if(!planned) return;
+    const doneMin=catItems.reduce((m,it)=>m+((doneKeys[it.key]===true)?blockDurationMin(it.b):0),0);
+    const on=catFilter===cat.v;
+    const vArg="'"+escapeAttr(cat.v).replace(/'/g,"&#39;")+"'";
+    statsHTML+=`<div class="stat${on?' is-active':''}" role="button" tabindex="0" aria-pressed="${on?'true':'false'}" aria-label="${escapeAttr(cat.label)}: ${fmtDuration(planned)} planned, ${fmtDuration(doneMin)} done${on?'. Filter active — activate to clear':''}" onclick="toggleCatFilter(${vArg})" onkeydown="statKeyDown(event,${vArg})" style="--accent:${cat.color}"><div class="stat-l">${escapeHtml(cat.label)}<button class="stat-info" onclick="event.stopPropagation();openCatInfoPage(${vArg})" aria-label="Open ${escapeAttr(cat.label)} info page">i</button></div><div class="stat-v">${fmtDuration(planned)}</div><div class="stat-sub">${doneMin>0?fmtDuration(doneMin)+' done':'planned'}</div></div>`;
   });
 
   statsHTML+=`<div class="stat" onclick="openQuotePanel()" style="--accent:var(--amber)"><div class="stat-l">Today's Fuel</div><div class="stat-v small"><span style="color:var(--amber)">"</span>${shortQuote}<span style="color:var(--amber)">"</span></div></div>`;
@@ -1849,26 +2032,71 @@ function render(){
   document.getElementById('blocks').innerHTML=items.length?items.map(it=>{
     const b=it.b;
     const status=statusFor(viewK,it.key,b,groupName);
-    const trackedCats=getTrackedCats();
     const isTracked=trackedCats.has(b.c);
     const cat=getCatByVal(b.c);
     const accentStyle=`style="--accent:${cat.color}"`;
+    /* NOW: the task whose window contains this minute, today only. */
+    const startMin=toMinutes(b.s),endMin=blockEndMin(b);
+    const isNow=viewingToday&&status==='open'&&nowMin>=startMin&&nowMin<endMin;
+    const span=Math.max(1,endMin-startMin);
+    const progress=isNow?Math.min(100,Math.max(0,Math.round(((nowMin-startMin)/span)*100))):0;
     let ringHTML='',checkCls='',blCls='';
     if(isTracked){
       if(status==='done')            {checkCls='done';        ringHTML=ringDone(false); blCls='tracked-done';}
+      else if(status==='done-late')  {checkCls='done-locked'; ringHTML=ringDone(true);  blCls='tracked-done';}
       else if(status==='done-locked'){checkCls='done-locked'; ringHTML=ringDone(true);  blCls='tracked-done';}
-      else if(status==='missed')     {checkCls='missed';      ringHTML=ringMissed();    blCls='tracked-missed';}
+      else if(status==='missed'||status==='missed-late'){checkCls='missed';ringHTML=ringMissed();blCls='tracked-missed';}
       else if(status==='open')       {checkCls='open';        ringHTML=ringOpen();      blCls='tracked-open';}
       else                           {checkCls='locked';      ringHTML=ringLocked();}
     }
     if(!it.recur) blCls+=' oneoff';
+    if(isNow) blCls+=' now';
     const canToggle=(checkCls==='open'||checkCls==='done');
     const toggleCall=canToggle?("toggleTask('"+it.key+"')"):'';
     const onceBadge=it.recur?'':'<span class="bdg once" title="Exists only on this date">One-day</span>';
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" aria-label="${escapeAttr(b.ti)} status">${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div><div class="bcontent"><div class="bt">${b.ti}${onceBadge}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}</div></div>`;
+    const overnight=isOvernight(b);
+    const ndBadge=overnight?'<span class="bdg nextday" title="Ends the next day">+1 day</span>':'';
+    const nowBadge=isNow?'<span class="now-badge">NOW</span>':'';
+    const lateBadge=status==='done-late'?'<span class="bdg late" title="Completed after the deadline (within the grace period)">LATE</span>':'';
+    const nowBar=isNow?`<div class="now-bar" style="width:${progress}%" aria-hidden="true"></div>`:'';
+    const nowLine=isNow?`<div class="now-time">${progress}% of this block elapsed</div>`:'';
+    let lateBtn='',lateNote='';
+    if(status==='missed-late'){
+      const left=lateMinutesLeft(viewK,b);
+      lateBtn=`<button class="late-btn" onclick="markTaskDoneLate('${it.key}')">Mark done late</button>`;
+      lateNote=`<div class="late-note">Grace period open — ${fmtDuration(Math.max(0,left))} left (${LATE_GRACE_MIN/60}h after ${fmtTime(b.e)}).</div>`;
+    }
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask('${it.key}')}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${cat.color};color:${cat.color}">${cat.label}</span></div>${b.d?`<div class="bd">${b.d}</div>`:''}${nowLine}${lateBtn}${lateNote}</div>${nowBar}</div>`;
   }).join(''):emptyDayHTML(viewingToday);
 
-  document.getElementById('extra').innerHTML=`${s.tip?`<div class="tip glass">${s.tip}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${l}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${s.subj}</div></div>`:''}`;}
+  document.getElementById('extra').innerHTML=`${s.tip?`<div class="tip glass">${s.tip}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${l}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${s.subj}</div></div>`:''}`;
+
+  renderFilterBar(items.length,allItems.length);
+  renderInsights();
+
+  /* Scroll to the task in progress ONCE, on the first render of the page.
+     Later renders (clicks, 30s refresh) never move the viewport. */
+  if(!_nowScrollDone){
+    _nowScrollDone=true;
+    const nowEl=document.querySelector('#blocks .bl.now');
+    if(nowEl){
+      setTimeout(()=>{
+        try{nowEl.scrollIntoView({block:'center',behavior:'smooth'});}
+        catch(e){try{nowEl.scrollIntoView();}catch(e2){}}
+      },160);
+    }
+  }
+}
+
+function renderFilterBar(shown,total){
+  const el=document.getElementById('cat-filter-bar');
+  if(!el) return;
+  el.setAttribute('aria-live','polite');
+  if(!catFilter){el.style.display='none';el.innerHTML='';return;}
+  const cat=getCatByVal(catFilter);
+  el.style.display='flex';
+  el.innerHTML=`<span class="fb-dot" style="background:${cat.color}"></span><span role="status">Showing only <b>${escapeHtml(cat.label)}</b> — ${shown} of ${total} task${total===1?'':'s'}</span><button class="clear-filter" onclick="clearCatFilter()" aria-label="Clear the category filter">CLEAR FILTER &#x2715;</button>`;
+}
 
 function emptyDayHTML(isToday){
   const hasCats=categories.length>0;
@@ -1953,6 +2181,173 @@ function computeStreak(){
 
 function scoreToLevel(done,total){if(done===0||total<=0)return 0;const r=done/total;if(r>=0.8)return 4;if(r>=0.5)return 3;if(r>=0.25)return 2;return 1;}
 
+/* ═══════════════════════════════════════════════════════════════
+   INSIGHTS — daily / weekly / monthly statistics (item 1)
+   Everything is derived from the same scores the streak and the
+   streak map use, so the numbers can never contradict each other.
+   ═══════════════════════════════════════════════════════════════ */
+const MONTH_FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+let insightsMode='daily';
+
+function setInsightsMode(m){
+  if(m!=='daily'&&m!=='weekly'&&m!=='monthly') return;
+  insightsMode=m;
+  renderInsights();
+}
+
+function insightsDates(mode){
+  const base=parseLocalDate(viewK);
+  if(mode==='daily') return [viewK];
+  if(mode==='weekly'){
+    const st=weekStartOf(base),out=[];
+    for(let i=0;i<7;i++) out.push(todayKey(new Date(st.getFullYear(),st.getMonth(),st.getDate()+i)));
+    return out;
+  }
+  const y=base.getFullYear(),m=base.getMonth(),out=[];
+  const d=new Date(y,m,1);
+  while(d.getMonth()===m){out.push(todayKey(d));d.setDate(d.getDate()+1);}
+  return out;
+}
+function insightsLabel(mode,dates){
+  if(mode==='daily') return fmtDateLabel(viewK);
+  if(mode==='weekly') return fmtDateShort(dates[0])+' – '+fmtDateShort(dates[6])+' '+parseLocalDate(dates[6]).getFullYear();
+  const dt=parseLocalDate(viewK);
+  return MONTH_FULL[dt.getMonth()]+' '+dt.getFullYear();
+}
+function periodTotals(dates){
+  let done=0,total=0;
+  dates.forEach(k=>{const sc=getDayScore(k);done+=sc.done;total+=sc.total;});
+  return{done,total,ratio:total?done/total:0};
+}
+/* planned minutes per category over a set of dates */
+function periodCatMinutes(dates){
+  const out={};
+  dates.forEach(k=>{
+    const g=baseGroupForDate(k);
+    getDayItems(k,g).forEach(it=>{
+      const m=blockDurationMin(it.b);
+      out[it.b.c]=(out[it.b.c]||0)+m;
+    });
+  });
+  return out;
+}
+function periodSeries(mode,dates){
+  if(mode==='daily') return [];
+  if(mode==='weekly'){
+    return dates.map(k=>{
+      const sc=getDayScore(k);
+      const dt=parseLocalDate(k);
+      return{label:WEEKDAY_NAMES[dt.getDay()],sub:fmtDateShort(k),done:sc.done,total:sc.total,ratio:sc.ratio};
+    });
+  }
+  const buckets=new Map();
+  dates.forEach(k=>{
+    const ws=todayKey(weekStartOf(parseLocalDate(k)));
+    if(!buckets.has(ws)) buckets.set(ws,[]);
+    buckets.get(ws).push(k);
+  });
+  return [...buckets.entries()].map(([ws,ks])=>{
+    let done=0,total=0;
+    ks.forEach(k=>{const sc=getDayScore(k);done+=sc.done;total+=sc.total;});
+    return{label:fmtDateShort(ks[0]),sub:fmtDateShort(ks[ks.length-1]),done,total,ratio:total?done/total:0};
+  });
+}
+/* Best / weakest weekday from the last 8 weeks, once there is enough data. */
+function weekdayPerformance(){
+  const acc=Array.from({length:7},()=>({done:0,total:0,days:0}));
+  const cursor=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  let scoredDays=0;
+  for(let i=0;i<56;i++){
+    const k=todayKey(cursor),sc=getDayScore(k);
+    if(sc.total>0){const wd=cursor.getDay();acc[wd].done+=sc.done;acc[wd].total+=sc.total;acc[wd].days++;scoredDays++;}
+    cursor.setDate(cursor.getDate()-1);
+  }
+  const rows=acc.map((a,i)=>({wd:i,days:a.days,ratio:a.total?a.done/a.total:0})).filter(r=>r.days>=2);
+  return{rows,scoredDays,enough:scoredDays>=7&&rows.length>=4};
+}
+function barChartHTML(series,ariaLabel){
+  if(!series.length) return '';
+  const cols=series.map(s=>{
+    const pct=Math.round(s.ratio*100);
+    const h=Math.max(s.total?4:2,Math.round(s.ratio*100));
+    return `<div class="bar-col" aria-hidden="true"><div class="bar-val">${s.total?pct+'%':'—'}</div><div class="bar${s.total?'':' empty'}" style="height:${h}%"></div><div class="bar-lab">${escapeHtml(s.label)}</div></div>`;
+  }).join('');
+  return `<div class="bar-chart" role="img" aria-label="${escapeAttr(ariaLabel)}">${cols}</div>`;
+}
+
+function renderInsights(){
+  const host=document.getElementById('insights');
+  if(!host) return;
+  const mode=insightsMode;
+  const dates=insightsDates(mode);
+  const label=insightsLabel(mode,dates);
+  const tot=periodTotals(dates);
+  const cats=periodCatMinutes(dates);
+  const series=periodSeries(mode,dates);
+  const pct=Math.round(tot.ratio*100);
+
+  const tabs=[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']].map(([id,txt])=>
+    `<button class="insight-tab" type="button" aria-pressed="${mode===id?'true':'false'}" onclick="setInsightsMode('${id}')">${txt}</button>`).join('');
+
+  /* KPI */
+  const kpi=`<div class="insight-card">
+      <h3>${escapeHtml(mode==='daily'?'Completion':(mode==='weekly'?'This week':'This month'))}</h3>
+      <div class="insight-kpi">${tot.total?pct+'%':'—'} <small>${tot.done} / ${tot.total} tasks</small></div>
+      <div class="insight-sub">${escapeHtml(label)}${tot.total?'':' · nothing scheduled yet'}</div>
+    </div>`;
+
+  /* Chart */
+  let chart;
+  const sc_=getDayScore(viewK);
+  if(mode==='daily'){
+    const sc=sc_;
+    const items=getDayItems(viewK,baseGroupForDate(viewK));
+    chart=`<div class="insight-card"><h3>Tasks today</h3>${
+      items.length
+        ? `<div class="insight-kpi">${sc.done} <small>done of ${sc.total} counted</small></div>
+           <div class="insight-sub">${items.length} task${items.length===1?'':'s'} on the schedule · ${Math.round(sc.ratio*100)}% of the day's tracked work.</div>`
+        : `<div class="insight-empty">No tasks scheduled for ${escapeHtml(fmtDateLabel(viewK))}.</div>`}</div>`;
+  }else{
+    const aria=(mode==='weekly'?'Completion by day: ':'Completion by week: ')+series.map(s=>`${s.label} ${s.total?Math.round(s.ratio*100)+'%':'no data'}`).join(', ');
+    chart=`<div class="insight-card"><h3>${mode==='weekly'?'Completion by day':'Completion by week'}</h3>${barChartHTML(series,aria)}${series.some(s=>s.total)?'':'<div class="insight-empty">No scheduled tasks in this period yet.</div>'}</div>`;
+  }
+
+  /* Hours by category */
+  const catKeys=Object.keys(cats).filter(v=>cats[v]>0);
+  const totalMins=catKeys.reduce((m,v)=>m+cats[v],0);
+  const catHTML=catKeys.length
+    ? `<ul class="insight-list">${catKeys.sort((a,b)=>cats[b]-cats[a]).map(v=>{
+        const c=getCatByVal(v);
+        const w=totalMins?Math.round(cats[v]/totalMins*100):0;
+        return `<li style="--accent:${c.color}"><span class="dot" style="background:${c.color}"></span><span>${escapeHtml(c.label)}</span><span class="mini" aria-hidden="true"><i style="width:${w}%"></i></span><span class="val">${fmtDuration(cats[v])}</span></li>`;
+      }).join('')}</ul>`
+    : `<div class="insight-empty">No scheduled hours in this period.</div>`;
+  const catCard=`<div class="insight-card"><h3>Scheduled hours by category</h3>${catHTML}${catKeys.length?`<div class="insight-sub">${fmtDuration(totalMins)} planned in total</div>`:''}</div>`;
+
+  /* Best / weakest weekday */
+  const perf=weekdayPerformance();
+  let perfCard;
+  if(!perf.enough){
+    perfCard=`<div class="insight-card"><h3>Weekday pattern</h3><div class="insight-empty">Not enough history yet — ${perf.scoredDays} day${perf.scoredDays===1?'':'s'} on record. Patterns appear after about a week of use.</div></div>`;
+  }else{
+    const sorted=[...perf.rows].sort((a,b)=>b.ratio-a.ratio);
+    const best=sorted[0],worst=sorted[sorted.length-1];
+    const line=(r,cls)=>`<li><span class="dot" style="background:${cls}"></span><span>${WEEKDAY_NAMES[r.wd]}</span><span class="mini" aria-hidden="true"><i style="width:${Math.round(r.ratio*100)}%;background:${cls}"></i></span><span class="val">${Math.round(r.ratio*100)}%</span></li>`;
+    perfCard=`<div class="insight-card"><h3>Best &amp; weakest weekday</h3><ul class="insight-list">${line(best,'#2adc9e')}${line(worst,'#d94f6e')}</ul><div class="insight-sub">Average completion over the last 8 weeks (${perf.scoredDays} days on record).</div></div>`;
+  }
+
+  const sig=[mode,viewK,tot.done,tot.total,JSON.stringify(cats),perf.enough?perf.scoredDays:'x',sc_.done,sc_.total].join('|');
+  if(host.dataset.sig===sig) return;
+  host.dataset.sig=sig;
+  host.innerHTML=`
+    <div class="insights-head">
+      <span class="insights-title" id="insights-title">Insights</span>
+      <div class="insight-tabs" role="group" aria-label="Statistics period">${tabs}</div>
+    </div>
+    <div class="sr-only" aria-live="polite" id="insights-live">${escapeHtml(label)}: ${tot.total?pct+'% complete, '+tot.done+' of '+tot.total+' tasks':'no data'}</div>
+    <div class="insight-grid">${kpi}${chart}${catCard}${perfCard}</div>`;
+}
+
 /* ═══ HEATMAP ═══ */
 const MONTH_NAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const START_YEAR=2022;const END_YEAR=2030;const CELL_STEP=13;
@@ -1998,7 +2393,7 @@ function buildHeatmap(){
         const{ratio,done,total}=getDayScore(key);const level=isFuture?0:scoreToLevel(done,total);
         let cls='gh-cell';if(level>0) cls+=' l'+level;if(isFuture) cls+=' future-cell';cell.className=cls;
         if(isToday){cell.style.outline='1px solid rgba(56,182,212,0.55)';cell.style.outlineOffset='1px';}
-        const pct=Math.round(ratio*100);const dateLabel=isToday?'Today':cellDate.toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'});
+        const pct=Math.round(ratio*100);const dateLabel=isToday?'Today':fmtDateLabel(key);
         cell.addEventListener('mouseenter',e=>{tooltip.textContent=dateLabel+' — '+done+'/'+total+' ('+pct+'%)';tooltip.style.display='block';tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
         cell.addEventListener('mousemove',e=>{tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
         cell.addEventListener('mouseleave',()=>{tooltip.style.display='none';});}
@@ -2046,17 +2441,6 @@ function scheduleQuoteCheck(){
   const mins=getMinutesUntilNextQuote();
   setTimeout(()=>{render();scheduleQuoteCheck();},mins*60*1000+1000);}
 
-function resetData(){
-  document.getElementById('confirm-text').innerHTML=
-    '<b style="color:#ddeeff;font-size:13px;">Reset everything to a blank slate?</b><br><br>'
-    +'This permanently deletes:<br>'
-    +'&bull; every task on every day<br>'
-    +'&bull; every one-day task<br>'
-    +'&bull; every category and its info pages<br><br>'
-    +'<span style="color:#3cb874;">Your streak and streak map are kept.</span><br><br>'
-    +'<span style="color:#d94f6e;">All of the above is lost and cannot be undone.</span>';
-  document.getElementById('confirm-overlay').style.display='flex';
-}
 /* Before the wipe, freeze the final score of every day that had progress.
    Streaks / the heatmap are derived from tasks + ticks, so without this the
    reset would silently zero the streak map as well. */
@@ -2071,7 +2455,8 @@ function archiveScoresBeforeReset(){
 }
 
 function confirmReset(yes){
-  document.getElementById('confirm-overlay').style.display='none';
+  const ov=document.getElementById('confirm-overlay');
+  if(ov) ov.style.display='none';
   if(!yes) return;
 
   // 1. Keep the streak + streak map: freeze today's/per-day scores first.
@@ -2113,9 +2498,10 @@ function confirmReset(yes){
   editorGroupEditing=null;editorCategoryEditingIdx=null;
   editorTaskEditing=null;editorOnceDate=null;editorActiveTab=null;
   editorPopupCatIdx=null;editorPopupSectionIdx=null;
+  editorDiscardDrafts();
   try{catMgrStart();dgmStartEdit();}catch(e){}
   const _bd=document.getElementById('modal-backdrop');
-  if(_bd&&_bd.classList.contains('open')) closeModal();
+  if(_bd&&_bd.classList.contains('open')) closeModal(true);
 
   flushCloudWrites(); // explicit user action — don't wait on the debounce timer
   renderDateBar();renderLegend();renderTabs();render();renderStreak();
@@ -2206,7 +2592,8 @@ function dgmValidate(){
    selectively deleting stale keys) so a renamed/merged/split group can never
    leave a stale duplicate entry behind — this was the root cause of the
    "leftover group" bug. */
-function dgmCommit(){
+function dgmCommit(targetD){
+  const baseD=targetD||D;
   const usedLabels={};
   const newGroups={};
   const newD={};
@@ -2217,13 +2604,13 @@ function dgmCommit(){
     else{usedLabels[label]=0;}
     newGroups[label]=days;
     const origKey=dgmOriginalKeys[currentKey];
-    const schedData=(origKey&&D[origKey])?D[origKey]:(D[currentKey]||{focus:'',tip:'',loopholes:[],subj:'',blocks:[]});
+    const schedData=(origKey&&baseD[origKey])?baseD[origKey]:(baseD[currentKey]||{focus:'',tip:'',loopholes:[],subj:'',blocks:[]});
     newD[label]=schedData;
   });
   Object.keys(newD).forEach(k=>{if(!Array.isArray(newD[k].blocks)) newD[k].blocks=[];});
-  // Wholesale replace — never partially mutate D, so no stale keys can survive.
-  Object.keys(D).forEach(k=>delete D[k]);
-  Object.assign(D,newD);
+  // Wholesale replace — never partially mutate the target, so no stale keys can survive.
+  Object.keys(baseD).forEach(k=>delete baseD[k]);
+  Object.assign(baseD,newD);
   return newGroups;
 }
 
@@ -2271,6 +2658,8 @@ function openEditor(){
   editorPopupSectionIdx=null;
   catMgrStart();
   dgmStartEdit();
+  editorOpen=true;
+  editorDraftsInit();
   const editorHTML=`
     <div class="tabs" id="ed-section-tabs"></div>
     <div id="ed-section-body"></div>
@@ -2527,19 +2916,60 @@ function editorOnceDateInit(){
   }
   return editorOnceDate;
 }
+/* ── Editor drafts (item 9) ─────────────────────────────────────
+   The editor never touches saved data. Tasks and one-day tasks are
+   deep copies here, exactly like editorCategories and dgmGroups;
+   saveEditor() is the only place that commits them. */
+let editorTasks=null;      // draft copy of D
+let editorDayTasks=null;   // draft copy of dayTasks
+let editorOpen=false;
+let editorBaselineJson='';
+function editorDraftJson(){
+  try{return JSON.stringify({t:editorTasks,o:editorDayTasks,c:editorCategories,g:dgmGroups});}
+  catch(e){return ''}
+}
+function editorDraftsInit(){
+  editorTasks=deepClone(D);
+  editorDayTasks=deepClone(dayTasks);
+  editorBaselineJson=editorDraftJson();
+}
+function editorDirty(){
+  if(!editorOpen||editorBaselineJson==='') return false;
+  return editorDraftJson()!==editorBaselineJson;
+}
+function editorDiscardDrafts(){
+  editorOpen=false;editorTasks=null;editorDayTasks=null;editorBaselineJson='';
+}
+function editorOnceBlocks(){
+  const src=editorDayTasks||dayTasks;
+  const a=src[editorOnceDate];
+  return Array.isArray(a)?a:[];
+}
+/* Used after a restore swaps the underlying data. */
+function editorRefreshDrafts(){
+  if(!editorOpen) return;
+  catMgrStart();dgmStartEdit();
+  editorTasks=deepClone(D);
+  editorDayTasks=deepClone(dayTasks);
+  editorBaselineJson=editorDraftJson();
+}
+
 function editorTaskArray(scope){
   if(scope==='once'){
     const k=editorOnceDateInit();
-    return Array.isArray(dayTasks[k])?dayTasks[k]:[];
+    const src=editorDayTasks||dayTasks;
+    return Array.isArray(src[k])?src[k]:[];
   }
-  if(!D[editorActiveTab]) D[editorActiveTab]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
-  if(!Array.isArray(D[editorActiveTab].blocks)) D[editorActiveTab].blocks=[];
-  return D[editorActiveTab].blocks;
+  const src=editorTasks||D;
+  if(!src[editorActiveTab]) src[editorActiveTab]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
+  if(!Array.isArray(src[editorActiveTab].blocks)) src[editorActiveTab].blocks=[];
+  return src[editorActiveTab].blocks;
 }
 function editorEnsureOnceBucket(dateKey){
   const k=dateKey||editorOnceDateInit();
-  if(!Array.isArray(dayTasks[k])) dayTasks[k]=[];
-  return dayTasks[k];
+  const src=editorDayTasks||dayTasks;
+  if(!Array.isArray(src[k])) src[k]=[];
+  return src[k];
 }
 function editorTaskCard(b,scope,idx){
   const cat=editorCategories.find(ec=>ec.v===b.c)||getCatByVal(b.c);
@@ -2569,8 +2999,9 @@ function renderTasksSection(){
   }
   editorTaskEditing=null;
 
-  const blocks=(D[editorActiveTab]&&D[editorActiveTab].blocks)||[];
-  const onceBlocks=tempTasksFor(editorOnceDate);
+  const draftSrc=editorTasks||D;
+  const blocks=(draftSrc[editorActiveTab]&&draftSrc[editorActiveTab].blocks)||[];
+  const onceBlocks=editorOnceBlocks();
   const onceCards=onceBlocks.map((b,i)=>editorTaskCard(b,'once',i)).join('');
   const repeatCards=blocks.map((b,i)=>editorTaskCard(b,'repeat',i)).join('');
 
@@ -2611,7 +3042,7 @@ function editorDeleteTask(scope,idx){
   if(!confirm('Delete this task?')) return;
   const arr=editorTaskArray(scope);
   arr.splice(idx,1);
-  if(scope==='once'&&!arr.length) delete dayTasks[editorOnceDateInit()];
+  if(scope==='once'&&!arr.length){const map=editorDayTasks||dayTasks;delete map[editorOnceDateInit()];}
   editorTaskEditing=null;
   renderEditorSection();
 }
@@ -2639,14 +3070,16 @@ function editorSetTaskScope(scope,idx,next){
   from.splice(idx,1);
   if(next==='once'){
     const d=editorOnceDateInit();
+    const bucketMap=editorDayTasks||dayTasks;
     editorEnsureOnceBucket(d).push({id:newTempId(),s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c});
-    editorTaskEditing={scope:'once',idx:dayTasks[d].length-1};
+    editorTaskEditing={scope:'once',idx:bucketMap[d].length-1};
   }else{
     const target=editorTaskArray('repeat');
     target.push({s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c});
     editorTaskEditing={scope:'repeat',idx:target.length-1};
     const d=editorOnceDateInit();
-    if(Array.isArray(dayTasks[d])&&!dayTasks[d].length) delete dayTasks[d];
+    const bucketMap=editorDayTasks||dayTasks;
+    if(Array.isArray(bucketMap[d])&&!bucketMap[d].length) delete bucketMap[d];
   }
   renderEditorSection();
 }
@@ -2655,14 +3088,15 @@ function editorMoveOnceTaskDate(idx,newDate){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(newDate||''))) return;
   const from=editorOnceDateInit();
   if(newDate===from) return;
-  const arr=dayTasks[from];
+  const map=editorDayTasks||dayTasks;
+  const arr=map[from];
   if(!Array.isArray(arr)||!arr[idx]) return;
   const moved=arr.splice(idx,1)[0];
-  if(!arr.length) delete dayTasks[from];
-  if(!Array.isArray(dayTasks[newDate])) dayTasks[newDate]=[];
-  dayTasks[newDate].push(moved);
+  if(!arr.length) delete map[from];
+  if(!Array.isArray(map[newDate])) map[newDate]=[];
+  map[newDate].push(moved);
   editorOnceDate=newDate;
-  editorTaskEditing={scope:'once',idx:dayTasks[newDate].length-1};
+  editorTaskEditing={scope:'once',idx:map[newDate].length-1};
   renderEditorSection();
 }
 function renderTaskEditPanel(ref){
@@ -2700,15 +3134,233 @@ function renderTaskEditPanel(ref){
     </div>`;
 }
 
-/* ── SETTINGS SECTION ── */
+/* ── SETTINGS SECTION: backup, restore, reset ──────────────────
+   Reset lives here and ONLY here. It cannot run until the user types
+   RESET, and it always explains what is deleted and what is kept. */
+const BACKUP_APP='scheduler';
+const BACKUP_VERSION=1;
+let pendingRestore=null;
+
+function backupMsg(text,cls){
+  const el=document.getElementById('backup-msg');
+  if(!el) return;
+  el.className='ed-list-sub '+(cls==='err'?'insight-error':(cls==='ok'?'insight-ok':''));
+  el.textContent=text;
+}
+
+/* Read-only snapshot of every stored field. Export never writes anything. */
+function collectBackup(){
+  return {
+    app:BACKUP_APP,version:BACKUP_VERSION,exportedAt:new Date().toISOString(),
+    data:{
+      schedule:D,
+      dayGroups:dayGroups,
+      categories:categories.map(normalizeCategory),
+      dayTasks:dayTasks,
+      completion:store,
+      scoreArchive:scoreArchive,
+      lateMarks:lateMarks,
+      quote:getQuoteState(),
+      settings:{insightsMode:insightsMode}
+    }
+  };
+}
+
+function exportBackup(){
+  try{
+    const payload=collectBackup();
+    const json=JSON.stringify(payload,null,2);
+    const blob=new Blob([json],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download='scheduler-backup-'+todayK+'.json';a.rel='noopener';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(e){}},5000);
+    backupMsg('Backup downloaded ('+Math.max(1,Math.round(json.length/1024))+' KB). Your data was not changed.','ok');
+  }catch(e){
+    backupMsg('Could not create the backup: '+e.message,'err');
+  }
+}
+
+function pickRestoreFile(){
+  const f=document.getElementById('restore-file');
+  if(f){f.value='';f.click();}
+}
+
+function countBackupTasks(schedule){
+  let n=0;
+  Object.keys(schedule||{}).forEach(k=>{
+    if(schedule[k]&&Array.isArray(schedule[k].blocks)) n+=schedule[k].blocks.length;
+  });
+  return n;
+}
+
+/* Validate before touching anything. Returns {ok,payload,summary} or {ok:false,error}. */
+function validateBackup(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return{ok:false,error:'The file does not contain a Scheduler backup.'};
+  let data=raw,exportedAt=raw.exportedAt;
+  if(raw.app!==undefined){
+    if(raw.app!==BACKUP_APP) return{ok:false,error:'This backup was not created by Scheduler.'};
+    const v=Number(raw.version);
+    if(isFinite(v)&&v>BACKUP_VERSION) return{ok:false,error:'This backup was made by a newer version of the app and cannot be read safely.'};
+    data=raw.data;
+  }
+  if(!data||typeof data!=='object'||Array.isArray(data)) return{ok:false,error:'The backup is missing its data section.'};
+  if(!data.schedule||typeof data.schedule!=='object'||Array.isArray(data.schedule)) return{ok:false,error:'The backup has no schedule.'};
+  if(!data.dayGroups||typeof data.dayGroups!=='object'||Array.isArray(data.dayGroups)) return{ok:false,error:'The backup has no day groups.'};
+  if(!Array.isArray(data.categories)) return{ok:false,error:'The backup has no categories.'};
+  if(!Object.keys(data.schedule).length) return{ok:false,error:'The backup contains an empty schedule.'};
+  if(data.dayTasks!==undefined&&(typeof data.dayTasks!=='object'||Array.isArray(data.dayTasks))) return{ok:false,error:'The one-day tasks in this backup are malformed.'};
+  if(data.completion!==undefined&&(typeof data.completion!=='object'||Array.isArray(data.completion))) return{ok:false,error:'The completion history in this backup is malformed.'};
+  if(data.scoreArchive!==undefined&&(typeof data.scoreArchive!=='object'||Array.isArray(data.scoreArchive))) return{ok:false,error:'The streak archive in this backup is malformed.'};
+  return{ok:true,payload:data,summary:{
+    tasks:countBackupTasks(data.schedule),
+    groups:Object.keys(data.dayGroups).length,
+    categories:data.categories.length,
+    once:Object.keys(data.dayTasks||{}).reduce((n,k)=>n+((data.dayTasks[k]||[]).length),0),
+    days:Object.keys(data.completion||{}).length,
+    archived:Object.keys(data.scoreArchive||{}).length,
+    exportedAt:exportedAt
+  }};
+}
+
+function restoreError(msg){
+  pendingRestore=null;
+  const box=document.getElementById('restore-preview');
+  if(box) box.innerHTML=`<div class="restore-box err" role="alert"><b>Restore cancelled.</b> ${escapeHtml(msg)}<br>Your current data was not touched.</div>`;
+  backupMsg(msg,'err');
+}
+
+function handleRestoreFile(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    let parsed;
+    try{parsed=JSON.parse(String(reader.result));}
+    catch(e){restoreError('That file is not valid JSON.');return;}
+    const check=validateBackup(parsed);
+    if(!check.ok){restoreError(check.error);return;}
+    pendingRestore=check.payload;
+    const sm=check.summary;
+    const when=sm.exportedAt&&!isNaN(Date.parse(sm.exportedAt))?fmtDateLabel(todayKey(new Date(sm.exportedAt))):'unknown date';
+    const box=document.getElementById('restore-preview');
+    if(box) box.innerHTML=`<div class="restore-box" role="status">
+      <b>Backup from ${escapeHtml(when)}</b>
+      <ul class="restore-facts">
+        <li>${sm.tasks} task${sm.tasks===1?'':'s'} in ${sm.groups} day group${sm.groups===1?'':'s'}</li>
+        <li>${sm.categories} categor${sm.categories===1?'y':'ies'}</li>
+        <li>${sm.once} one-day task${sm.once===1?'':'s'} on ${sm.days} date${sm.days===1?'':'s'}</li>
+        <li>${sm.archived} archived day${sm.archived===1?'':'s'} of streak history</li>
+      </ul>
+      <div class="restore-warn"><b>Restoring replaces all current data.</b> Your schedule, groups, categories, one-day tasks, completion history and streak archive will be overwritten by this file. This cannot be undone.</div>
+      <div class="restore-actions">
+        <button class="ed-mini-btn" onclick="cancelRestore()">Cancel</button>
+        <button class="ed-reset-sched-btn" style="flex:1;min-width:150px;" onclick="applyRestore()">Replace my data</button>
+      </div></div>`;
+    backupMsg('Backup checked — nothing has changed yet.','');
+  };
+  reader.onerror=()=>restoreError('The file could not be read.');
+  reader.readAsText(file);
+}
+
+function cancelRestore(){
+  pendingRestore=null;
+  const box=document.getElementById('restore-preview');
+  if(box) box.innerHTML='';
+  const f=document.getElementById('restore-file');
+  if(f) f.value='';
+  backupMsg('Restore cancelled — your data is unchanged.','');
+}
+
+/* Replaces data ONLY after the user pressed "Replace my data". */
+function applyRestore(){
+  if(!pendingRestore) return;
+  const data=pendingRestore;
+  try{
+    D=deepClone(data.schedule||{});
+    dayGroups=deepCloneGroups(data.dayGroups||{});
+    categories=(Array.isArray(data.categories)?data.categories:[]).map(normalizeCategory);
+    dayTasks=normalizeDayTasks(data.dayTasks&&typeof data.dayTasks==='object'?data.dayTasks:{});
+    store=(data.completion&&typeof data.completion==='object'&&!Array.isArray(data.completion))?data.completion:{};
+    scoreArchive=normalizeScoreArchive(data.scoreArchive||{});
+    lateMarks=(data.lateMarks&&typeof data.lateMarks==='object'&&!Array.isArray(data.lateMarks))?data.lateMarks:{};
+    if(data.settings&&['daily','weekly','monthly'].includes(data.settings.insightsMode)) insightsMode=data.settings.insightsMode;
+    Object.keys(dayGroups).forEach(k=>{
+      if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
+      if(!Array.isArray(D[k].blocks)) D[k].blocks=[];
+    });
+    DAY_TYPE=buildDayTypeMap(dayGroups);
+    todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];
+    if(!D[active]||!dayGroups[active]) active=todayDayType;
+    if(!dayGroups[baseGroupForDate(viewK)]) viewK=todayK;
+    saveCategories();saveDayGroups();saveSchedule();saveDayTasks();
+    saveStore(store);cloudSyncField('completion',store);
+    saveScoreArchive();saveLateMarks();
+    flushCloudWrites();
+    editorRefreshDrafts();
+    pendingRestore=null;
+    const box=document.getElementById('restore-preview');
+    if(box) box.innerHTML='';
+    const f=document.getElementById('restore-file');
+    if(f) f.value='';
+    renderLegend();renderTabs();renderDateBar();render();renderStreak();
+    backupMsg('Backup restored. Everything now comes from the file you chose.','ok');
+  }catch(e){
+    backupMsg('Restore failed: '+e.message,'err');
+  }
+}
+
+/* Typed confirmation for the destructive reset. */
+function updateResetGate(){
+  const i=document.getElementById('reset-confirm-input');
+  const b=document.getElementById('reset-final-btn');
+  if(!i||!b) return;
+  const on=i.value==='RESET';
+  b.disabled=!on;
+  b.setAttribute('aria-disabled',on?'false':'true');
+}
+function cancelResetGate(){
+  const i=document.getElementById('reset-confirm-input');
+  if(i) i.value='';
+  updateResetGate();
+  const m=document.getElementById('reset-msg');
+  if(m){m.textContent='Cancelled — nothing was deleted.';m.className='ed-list-sub insight-ok';}
+}
+function performReset(){
+  const i=document.getElementById('reset-confirm-input');
+  if(!i||i.value!=='RESET') return;      // the typed gate is enforced here too
+  i.value='';
+  updateResetGate();
+  confirmReset(true);
+}
+
 function renderSettingsSection(){
-  /* One reset, one definition: this button runs the very same resetData() /
-     confirmReset() flow as the "Reset all data" button in the top bar — blank
-     slate, streak and streak map kept. */
   return `<div class="ed-edit-panel">
-      <div class="ed-list-title" style="margin-bottom:6px;">Reset all data</div>
-      <div class="ed-list-sub" style="margin-bottom:14px;">Wipes every task, every one-day task and every category — the same reset as the "Reset all data" button on the home screen.<br><span style="color:rgba(42,170,142,0.8);">Your streak and streak map are kept.</span><br><span style="color:rgba(217,79,110,0.9);">Everything else is lost and cannot be undone.</span></div>
-      <button class="ed-reset-sched-btn" style="width:100%;" onclick="resetData()">Reset all data</button>
+      <div class="ed-list-title" style="margin-bottom:6px;">Backup &amp; restore</div>
+      <div class="ed-list-sub" style="margin-bottom:12px;">Export saves a JSON file with everything: schedule, day groups, categories, one-day tasks, completion history, streak archive and late marks. Restoring checks the file first and only replaces your data after you confirm.</div>
+      <div class="ed-backup-row">
+        <button class="ed-mini-btn" onclick="exportBackup()">&#8681; Export JSON</button>
+        <button class="ed-mini-btn" onclick="pickRestoreFile()">&#8679; Restore JSON</button>
+        <input type="file" id="restore-file" class="sr-only" accept="application/json,.json" aria-label="Choose a Scheduler backup file" onchange="handleRestoreFile(this.files&amp;&amp;this.files[0])">
+      </div>
+      <div class="ed-list-sub" id="backup-msg" role="status" aria-live="polite" style="margin-top:10px;"></div>
+      <div id="restore-preview"></div>
+
+      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;color:#e0798f;">Danger zone</div>
+      <div class="ed-list-sub" style="margin-bottom:10px;">
+        <b style="color:#ddeeff;">Reset deletes:</b> every task on every day, every one-day task, every category and its info pages, and all tick marks / completion history.<br>
+        <b style="color:#2adc9e;">Reset keeps:</b> your streak and streak map (the frozen daily scores) and your weekday groups.<br>
+        <span style="color:rgba(217,79,110,0.9);">This cannot be undone. Export a backup first if you are unsure.</span>
+      </div>
+      <label class="ed-field" style="display:block;margin-bottom:8px;">
+        <span style="display:block;font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px;">Type RESET to enable the button</span>
+        <input type="text" id="reset-confirm-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RESET" oninput="updateResetGate()" aria-describedby="reset-msg" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.04);color:var(--text);font-family:'JetBrains Mono',monospace;letter-spacing:3px;">
+      </label>
+      <div class="ed-backup-row">
+        <button class="ed-mini-btn" onclick="cancelResetGate()">Cancel</button>
+        <button class="ed-reset-sched-btn" id="reset-final-btn" style="flex:1;min-width:150px;" disabled aria-disabled="true" onclick="performReset()">Reset all data</button>
+      </div>
+      <div class="ed-list-sub" id="reset-msg" role="status" aria-live="polite" style="margin-top:8px;"></div>
     </div>`;
 }
 
@@ -2721,23 +3373,28 @@ function saveEditor(){
     renderEditorSectionTabs();renderEditorSection();
     return;
   }
+  /* Commit the drafts — this is the ONLY place the editor writes saved data. */
   categories=JSON.parse(JSON.stringify(editorCategories.map(normalizeCategory)));
-  saveCategories();
-  dayGroups=dgmCommit();
-  saveDayGroups();
-  DAY_TYPE=buildDayTypeMap(dayGroups);
-  todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
+  const committedGroups=dgmCommit(editorTasks||D);
+  if(editorTasks) D=editorTasks;
+  dayGroups=committedGroups;
+  if(editorDayTasks) dayTasks=editorDayTasks;
   Object.keys(D).forEach(k=>{
     if(Array.isArray(D[k].blocks)) D[k].blocks.sort((a,b)=>toMinutes(a.s)-toMinutes(b.s));
   });
+  saveCategories();
+  saveDayGroups();
   saveSchedule();
   saveDayTasks();
+  DAY_TYPE=buildDayTypeMap(dayGroups);
+  todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
   if(!D[active]||!dayGroups[active]) active=todayDayType;
+  editorDiscardDrafts();
   // This is an explicit, deliberate user action — flush to Firestore right
   // now instead of relying on the 700ms debounce, so closing the modal /
   // tab / laptop immediately after Save can never silently drop the write.
   flushCloudWrites();
-  renderLegend();renderTabs();render();renderStreak();
+  renderLegend();renderTabs();renderDateBar();render();renderStreak();
   closeModal();
 }
 
