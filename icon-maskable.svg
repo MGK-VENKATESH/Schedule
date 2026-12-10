@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Scheduler">
+  <rect width="512" height="512" fill="#041226"/>
+  <circle cx="256" cy="256" r="120" fill="none" stroke="#5ce8ff" stroke-width="18" stroke-linecap="round" stroke-dasharray="560 200" transform="rotate(-90 256 256)"/>
+  <path d="M256 190v72l52 34" fill="none" stroke="#e9f6ff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="256" r="12" fill="#2adc9e"/>
+</svg>

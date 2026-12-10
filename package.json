@@ -1,0 +1,13 @@
+{
+  "name": "scheduler-time-management",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SCHEDULER — offline-first schedule, streak and progress tracker",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
+  }
+}

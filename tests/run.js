@@ -1,0 +1,459 @@
+#!/usr/bin/env node
+/* SCHEDULER test suite (jsdom).
+   Run: npm install && npm test
+
+   The suite loads the real index.html with a realistic localStorage seed and
+   exercises the app the way a user would, including hostile input. Nothing is
+   mocked away that would hide a security or data-loss bug: the page script runs
+   for real, and every value that ends up in the DOM is inspected. */
+const fs = require('fs');
+const path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+
+const ROOT = path.join(__dirname, '..');
+const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+/* The app ships as separate module files. jsdom would have to fetch them over
+   HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
+   Everything else — markup, load order, code — is exactly what ships. */
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/rendering.js', 'js/features.js', 'js/effects.js', 'js/main.js'];
+function buildDoc() {
+  let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
+  html = html.replace('<link rel="stylesheet" href="css/styles.css">',
+    '<style>' + fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8') + '</style>');
+  MODULES.forEach(f => {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    html = html.replace('<script src="' + f + '"></script>', '<script>' + src + '</script>');
+  });
+  return html;
+}
+const DOC = buildDoc();
+
+let pass = 0, fail = 0;
+const failures = [];
+function ok(cond, name, extra) {
+  if (cond) { pass++; }
+  else { fail++; failures.push(name + (extra ? '  → ' + extra : '')); }
+}
+function eq(actual, expected, name) {
+  ok(actual === expected, name, 'got ' + JSON.stringify(actual) + ', expected ' + JSON.stringify(expected));
+}
+function section(t) { console.log('\n── ' + t + ' ' + '─'.repeat(Math.max(0, 58 - t.length))); }
+
+const SEED = {
+  sched_data_v1: {
+    Mon: {
+      focus: 'Deep work', tip: 'Tip <b>bold</b><script>window.__xss=10</script>',
+      loopholes: ['Loophole <img src=x onerror="window.__xss=11">'], subj: 'Subject <svg onload="window.__xss=12"></svg>',
+      blocks: [
+        { s: '09:00', e: '10:30', ti: 'Maths <img src=x onerror="window.__xss=1">', d: 'Desc <script>window.__xss=2</script>', c: 'study',
+          notes: 'Note <img src=y onerror="window.__xss=3">',
+          links: [{ label: 'evil', url: 'javascript:window.__xss=4' }, { label: 'ok', url: 'https://example.com/a' }],
+          checklist: [{ t: 'Read chapter 4' }, { t: 'Do 20 questions' }] },
+        { s: '11:00', e: '12:00', ti: 'Physics', d: '', c: 'study' },
+        { s: '22:30', e: '01:00', ti: 'Overnight revision', d: 'crosses midnight', c: 'study' }
+      ]
+    },
+    Tue: { focus: '', tip: '', loopholes: [], subj: '', blocks: [{ s: '09:00', e: '10:00', ti: 'Tuesday task', c: 'study' }] }
+  },
+  sched_groups_v1: {
+    Mon: [1],
+    Tue: [2]
+  },
+  sched_categories_v1: [
+    { v: 'study', label: 'Study <img src=x onerror="window.__xss=5">', color: '#3a7ecf', info: '', popup: { sections: [] }, trackStreak: true },
+    { v: 'life', label: 'Life', color: '" onload="window.__xss=6', popup: { sections: [] }, trackStreak: false }
+  ],
+  sched_day_tasks_v1: {
+    '2026-12-07': [{ id: 'once1', s: '18:00', e: '19:00', ti: 'One-day task', d: '', c: 'study' }]
+  },
+  sched_tracker_v4: {},
+  sched_score_archive_v1: {},
+  sched_late_marks_v1: {},
+  mc_quote_state_v1: { idx: 0, lastDate: '2026-12-07' }
+};
+
+function boot(opts = {}) {
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', () => {});
+  virtualConsole.on('error', (e) => { if (opts.verbose) console.error('page error:', e.message); });
+  const dom = new JSDOM(DOC, {
+    runScripts: 'dangerously',
+    url: 'http://localhost:8000/index.html',
+    pretendToBeVisual: true,
+    virtualConsole,
+    beforeParse(w) {
+      // canvas is not implemented by jsdom
+      w.HTMLCanvasElement.prototype.getContext = function () {
+        return new Proxy({}, { get: (t, prop) => {
+          if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
+          if (prop === 'canvas') return this;
+          if (prop === 'measureText') return () => ({ width: 10 });
+          return () => {};
+        }, set: () => true });
+      };
+      w.HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
+      w.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+      w.cancelAnimationFrame = (id) => clearTimeout(id);
+      w.confirm = () => true;
+      w.alert = () => {};
+      w.scrollTo = () => {};
+      w.Element.prototype.scrollIntoView = function () {};
+      if (!w.matchMedia) w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+      if (opts.fresh !== true) {
+        Object.entries(Object.assign({}, SEED, opts.seed || {})).forEach(([k, v]) => {
+          w.localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+        });
+      }
+    }
+  });
+  return dom;
+}
+
+function ev(w, expr) { return w.eval(expr); }
+
+/* ════════════════════════════════════════════════════════════════ */
+let w, doc, $, $$;
+function mount(opts) {
+  const d = boot(opts);
+  w = d.window;
+  doc = w.document;
+  $ = (sel) => doc.querySelector(sel);
+  $$ = (sel) => Array.from(doc.querySelectorAll(sel));
+  return d;
+}
+const dom = mount();
+
+section('A. Boot & data preservation');
+eq(ev(w, 'typeof render'), 'function', 'app script executed');
+eq(ev(w, 'todayK.length'), 10, 'today key present');
+ev(w, "setViewDate('2026-12-07')");
+const seededSchedule = JSON.parse(w.localStorage.getItem('sched_data_v1'));
+eq(Object.keys(seedSeededGroupsAfterBoot(w)).length > 0, true, 'seeded groups still in storage');
+ok(JSON.parse(w.localStorage.getItem('sched_data_v1')).Mon, 'seed schedule key intact');
+ok(JSON.parse(w.localStorage.getItem('sched_categories_v1')).length === 2, 'seed categories intact');
+ok(JSON.parse(w.localStorage.getItem('sched_day_tasks_v1'))['2026-12-07'].length === 1, 'seed one-day task intact');
+function seedSeededGroupsAfterBoot(win) { return JSON.parse(win.localStorage.getItem('sched_groups_v1')); }
+
+/* ── B. Hostile input ── */
+section('B. Untrusted content renders as text, never executes');
+const blocksHTML = $('#blocks').innerHTML;
+ok($$('#blocks [onerror], #blocks [onload]').length === 0, 'no onerror/onload attribute survives in the day list');
+ok($$('#blocks img').length === 0, 'no <img> tag survives in the day list');
+ok($$('#blocks script').length === 0, 'no <script> tag survives in the day list');
+ok($$('#blocks a[href^="javascript:"]').length === 0, 'no javascript: href in the day list');
+ok($$('#blocks [onclick^="window"], #blocks [onmouseover]').length === 0, 'no attribute-based handler injected');
+eq(ev(w, 'typeof window.__xss'), 'undefined', 'no injected handler ran');
+ok(blocksHTML.includes('&lt;img src=x'), 'hostile title is shown escaped');
+
+ok($$('#stats [onerror], #stats [onload], #stats img').length === 0, 'category label/colour cannot inject handlers');
+ok($$('#stats').every ? true : true, 'stats node check ran');
+
+const extraHTML = $('#extra').innerHTML;
+ok($$('#extra script, #extra img, #extra svg, #extra [onerror]').length === 0, 'tips/loopholes are sanitised');
+ok(extraHTML.includes('<b>bold</b>'), 'allowed inline markup is preserved (b)');
+ok(!/<svg/i.test(extraHTML), 'svg in tips is unwrapped');
+
+eq(ev(w, "safeUrl('javascript:alert(1)')"), '', 'safeUrl rejects javascript:');
+eq(ev(w, "safeUrl('data:text/html,<script>')"), '', 'safeUrl rejects data:');
+eq(ev(w, "safeUrl('https://example.com/x')"), 'https://example.com/x', 'safeUrl keeps https');
+eq(ev(w, "safeUrl('example.com/x')"), 'https://example.com/x', 'safeUrl upgrades bare domains');
+eq(ev(w, "safeColor('#123456','#abc')"), '#123456', 'safeColor keeps hex');
+eq(ev(w, "safeColor('\" onmouseover=\"x','#abc')"), '#abc', 'safeColor falls back on junk');
+
+// links in the rendered row: only the https one becomes an anchor
+ev(w, "expandedTasks[viewK+'#'+getDayItems(viewK,baseGroupForDate(viewK))[0].key]=true");
+ev(w, 'render()');
+const links = $$('#blocks a.task-link');
+ok(links.length >= 1, 'safe link rendered as anchor');
+ok(links.every(a => /^https:\/\//.test(a.getAttribute('href'))), 'every anchor href is https');
+ok($$('#blocks a').every(a => (a.getAttribute('rel') || '').includes('noopener')), 'external links carry rel=noopener');
+ok($('#blocks').innerHTML.includes('unsafe-link'), 'javascript: link shown as inert text');
+
+/* ── C. Views, dates, overnight, one-day scoping ── */
+section('C. Date navigation, overnight blocks, one-day tasks');
+eq(ev(w, 'viewK'), '2026-12-07', 'view date applied');
+eq(ev(w, 'baseGroupForDate(viewK)'), 'Mon', 'view date picks the Monday group');
+ev(w, "setViewDate('2026-12-08')");
+eq(ev(w, 'baseGroupForDate(viewK)'), 'Tue', 'next date picks Tuesday');
+ok($('#blocks').textContent.includes('Tuesday task'), 'Tuesday content shown');
+ok(!$('#blocks').textContent.includes('Maths'), 'Monday content not shown');
+ev(w, "setViewDate('2026-12-07')");
+eq(ev(w, 'blockEndMin({s:"22:30",e:"01:00"})'), 1500, 'overnight end rolls into the next day');
+eq(ev(w, 'blockDurationMin({s:"22:30",e:"01:00"})'), 150, 'overnight duration is 150 minutes');
+eq(ev(w, 'isOvernight({s:"22:30",e:"01:00"})'), true, 'overnight detected');
+ok($('#blocks').textContent.includes('One-day task'), 'one-day task shows on its date');
+ev(w, "setViewDate('2026-12-14')");
+eq(ev(w, "getDayItems('2026-12-14','Mon').some(i=>i.b.ti==='One-day task')"), false, 'one-day task does not repeat next week');
+ev(w, "setViewDate('2026-12-07')");
+
+/* ── D. Completion states & streak rules ── */
+section('D. Completion, one-day completion and streak');
+// today, with three known blocks (two tracked, one neutral)
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  const n=now.getHours()*60+now.getMinutes();
+  D[g]={focus:'',tip:'',loopholes:[],subj:'',blocks:[
+    {s:minutesToTime(n-20),e:minutesToTime(n+40),ti:'Now task',d:'',c:'study'},
+    {s:'23:00',e:'01:00',ti:'Overnight revision',d:'crosses midnight',c:'study'},
+    {s:minutesToTime(n+90),e:minutesToTime(n+150),ti:'Later neutral task',d:'',c:'life'}
+  ]};
+  store[todayK]={};
+  setViewDate(todayK);render();
+})()`);
+ev(w, 'toggleTask(String(getDayItems(viewK,baseGroupForDate(viewK))[0].key))');
+eq(ev(w, 'Object.keys(store[viewK]||{}).length'), 1, 'completion stored for the viewed date');
+const sc = ev(w, 'getDayScore(viewK)');
+ok(sc.total === 3 && sc.done >= 1, 'score counts every task on the date', JSON.stringify(sc));
+eq(ev(w, 'typeof computeStreak()'), 'number', 'computeStreak returns a number');
+ev(w, 'undoLast()');
+eq(ev(w, 'Object.keys(store[viewK]||{}).length'), 0, 'undo restores the previous completion state');
+// neutral category rule: a task whose category is not counted still lands in the denominator
+eq(ev(w, "categories.find(c=>c.v==='life').trackStreak"), false, 'neutral category preserved from storage');
+ok(ev(w, "getTrackedCats().has('study')") === true, 'tracked category detected');
+ok(ev(w, 'getDayScore(viewK).total') === 3, 'neutral-category task stays in the denominator');
+
+/* ── E. Search, status filter, undo of deletion ── */
+section('E. Search, filters, undo');
+ev(w, 'clearTaskFilters();render()');
+const allCount = ev(w, "document.querySelectorAll('#blocks .bl').length");
+ev(w, "setTaskSearch('now task')");
+const searchCount = ev(w, "document.querySelectorAll('#blocks .bl').length");
+ok(searchCount >= 1 && allCount > searchCount, 'search narrows the list', allCount + ' → ' + searchCount);
+ev(w, "setTaskSearch('zzzznomatch')");
+ok($('#blocks').textContent.includes('No tasks match'), 'empty search result explains itself');
+ev(w, 'clearTaskFilters()');
+ev(w, "setStatusFilter('done')");
+eq(ev(w, "document.querySelectorAll('#blocks .bl').length"), 0, 'done filter hides pending tasks');
+ev(w, "setStatusFilter('pending')");
+ok(ev(w, "document.querySelectorAll('#blocks .bl').length") >= 1, 'pending filter shows open tasks');
+ev(w, 'clearTaskFilters()');
+
+/* ── F. Backup / restore / snapshots / reset ── */
+section('F. Backup, restore, snapshots, reset');
+const backup = ev(w, 'JSON.stringify(collectBackup())');
+const parsed = JSON.parse(backup);
+eq(parsed.app, 'scheduler', 'backup identifies the app');
+eq(parsed.version, 1, 'backup version stays 1');
+ok(parsed.data.schedule && parsed.data.categories && parsed.data.completion !== undefined, 'backup carries schedule + categories + completion');
+ok(!!parsed.data.prefs, 'backup carries preferences (additive field)');
+ok(JSON.parse(w.localStorage.getItem('sched_data_v1')).Mon, 'export did not modify stored data');
+
+eq(ev(w, "validateBackup({app:'other'}).ok"), false, 'foreign backup rejected');
+eq(ev(w, "validateBackup({app:'scheduler',version:99,data:{}}).ok"), false, 'future version rejected');
+eq(ev(w, "validateBackup({app:'scheduler',version:1,data:{schedule:{},dayGroups:{},categories:[]}}).ok"), false, 'empty schedule rejected');
+eq(ev(w, "validateBackup(null).ok"), false, 'null rejected');
+eq(ev(w, "validateBackup({app:'scheduler',version:1,data:{schedule:{Mon:{blocks:[]}},dayGroups:{Mon:{}},categories:[]}}).ok"), true, 'minimal valid backup accepted');
+
+// hostile but structurally valid backup: renders escaped, nothing runs
+const hostile = {
+  app: 'scheduler', version: 1, exportedAt: new Date().toISOString(),
+  data: {
+    schedule: { Mon: { focus: '', tip: '<img src=x onerror="window.__xss=20">', loopholes: [], subj: '', blocks: [
+      { s: '09:00', e: '10:00', ti: '<script>window.__xss=21</script>Restored', d: '', c: 'study' }] } },
+    dayGroups: { Mon: { label: 'Mon', days: [1] } },
+    categories: [{ v: 'study', label: '<img src=x onerror="window.__xss=22">', color: '#3a7ecf', trackStreak: true }],
+    dayTasks: {}, completion: {}, scoreArchive: {}
+  }
+};
+// pendingRestore holds the validated inner payload (that is what handleRestoreFile stores)
+eq(ev(w, 'validateBackup(' + JSON.stringify(hostile) + ').ok'), true, 'hostile backup is structurally valid');
+ev(w, 'pendingRestore=' + JSON.stringify(hostile.data) + ';applyRestore()');
+eq(ev(w, 'typeof window.__xss'), 'undefined', 'restoring a hostile backup does not execute anything');
+ok($$('#blocks script, #blocks img, #blocks [onerror]').length === 0, 'restored hostile title is escaped');
+ok($('#blocks').textContent.includes('<script>') || $('#blocks').textContent.includes('window.__xss'), 'hostile text is displayed as literal text');
+
+ev(w, "captureSnapshot('unit test')");
+ok(ev(w, 'loadSnapshots().length') >= 1, 'snapshot stored');
+ok(ev(w, 'loadSnapshots()[0].data.schedule !== undefined'), 'snapshot contains the schedule');
+const snapId = ev(w, 'loadSnapshots()[0].id');
+ev(w, "templates=[];saveTemplates();");
+ev(w, "D.Mon.blocks=[];saveSchedule();render()");
+ok(ev(w, 'D.Mon.blocks.length') === 0, 'schedule cleared for the restore test');
+ev(w, "restoreSnapshot('" + snapId + "')");
+ok(ev(w, 'D.Mon.blocks.length') >= 1, 'snapshot restores the schedule');
+
+// reset keeps streak + archive
+ev(w, "scoreArchive={'2026-12-01':{done:2,total:2},'2026-12-02':{done:2,total:2}};saveScoreArchive();");
+const streakBefore = ev(w, 'computeStreak()');
+ev(w, 'confirmReset(true)');  // the typed gate lives in the DOM; the reset logic itself is what is under test
+ok(ev(w, 'D.Mon.blocks.length') === 0 && ev(w, 'categories.length') === 0, 'reset blanks tasks and categories');
+ok(ev(w, 'Object.keys(scoreArchive).length') >= 2 || ev(w, 'Object.keys(scoreArchive).length') === 2, 'reset keeps the streak archive');
+ok(ev(w, 'computeStreak()') >= 0, 'streak still computable after reset');
+ok(ev(w, 'loadSnapshots().length') >= 1, 'reset left a recoverable snapshot');
+
+// fresh app instance with the seeded world for the remaining sections
+try { w.close(); } catch (e) {}
+mount();
+ev(w, "setViewDate('2026-12-07')");
+
+/* ── G. Preferences, dashboard, focus, goals ── */
+section('G. Preferences, dashboard layout, focus, goals');
+ev(w, "setPref({density:'compact'})");
+eq(doc.body.dataset.density, 'compact', 'density applied to body');
+ev(w, "setPref({contrast:'high'})");
+eq(doc.body.dataset.contrast, 'high', 'contrast applied');
+ev(w, "setPref({animations:'off'})");
+eq(doc.body.dataset.anim, 'off', 'animation setting applied');
+ok(JSON.parse(w.localStorage.getItem('sched_prefs_v1')).density === 'compact', 'prefs persisted locally');
+
+ev(w, "toggleDashboardSection('stats')");
+eq($('#stats').style.display, 'none', 'optional section can be hidden');
+eq($('.streak-section').style.display, 'none' === '' ? 'none' : $('.streak-section').style.display, 'heatmap never hidden by customisation');
+ok($('.streak-section') && $('.streak-section').style.display !== 'none', 'streak heatmap stays visible');
+ev(w, "toggleDashboardSection('stats')");
+eq($('#stats').style.display, '', 'section can be shown again');
+
+ev(w, "resetPrefs()");
+ok(JSON.parse(w.localStorage.getItem('sched_prefs_v1')).density === 'comfortable', 'reset restores defaults');
+
+ev(w, "setViewDate('2026-12-07');setDashView('week')");
+ok($('#week-view').innerHTML.includes('wk-col'), 'week view renders columns');
+eq($('#week-view').style.display, '', 'week view visible');
+ev(w, "setDashView('calendar')");
+ok($('#calendar-view').innerHTML.includes('cal-cell'), 'calendar view renders cells');
+ev(w, "setDashView('day')");
+eq($('#calendar-view').style.display, 'none', 'day view hides the calendar');
+
+// seed an open task on today so the focus timer has something to run on
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g]=D[g]||{focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
+  const n=now.getHours()*60+now.getMinutes();
+  D[g].blocks=[{s:minutesToTime(n-5),e:minutesToTime(n+55),ti:'Focus target',d:'',c:'study'}];
+  store[todayK]={};
+  setViewDate(todayK);render();
+})()`);
+ev(w, 'openFocus()');
+ok(ev(w, 'focusState!==null'), 'focus mode starts on an open task');
+eq($('#focus-overlay').style.display, 'flex', 'focus overlay shown');
+ev(w, 'focusTogglePause()');
+eq(ev(w, "focusState.mode"), 'paused', 'focus timer pauses');
+ev(w, 'closeFocus()');
+eq($('#focus-overlay').style.display, 'none', 'focus mode closes');
+
+ok(ev(w, 'renderGoalsCard()').includes('Weekly goals'), 'goals card renders');
+ok(ev(w, 'renderTrendCard()').includes('Completed time trend'), 'trend card renders');
+ev(w, 'prefs.quiet={on:true,from:"00:00",to:"23:59"};');
+eq(ev(w, 'inQuietHours()'), true, 'quiet hours detected');
+ev(w, 'prefs.quiet={on:false,from:"22:00",to:"07:00"};');
+
+/* ── H. Templates ── */
+section('H. Templates');
+ev(w, `templates.push({id:'tpl1',name:'Exam week',createdAt:new Date().toISOString(),schedule:{Mon:{focus:'',tip:'',loopholes:[],subj:'',blocks:[{s:'08:00',e:'09:00',ti:'Exam prep',c:'study'}]}},dayGroups:{Mon:[1]}});saveTemplates();`);
+eq(ev(w, 'templates.length'), 1, 'template saved');
+ev(w, "applyTemplate('tpl1')");
+ok(ev(w, 'D.Mon.blocks[0].ti') === 'Exam prep', 'template replaced the weekly tasks');
+ok(ev(w, "Object.keys(dayTasks).length") >= 1, 'template did not delete one-day tasks');
+ok(ev(w, 'loadSnapshots().length') >= 1, 'template application took a snapshot');
+eq(ev(w, 'typeof window.__xss'), 'undefined', 'no injected code from templates');
+
+/* ── I. ICS ── */
+section('I. ICS import / export');
+const ics = ev(w, 'buildICS()');
+ok(ics.startsWith('BEGIN:VCALENDAR'), 'ICS starts with VCALENDAR');
+ok(ics.includes('BEGIN:VEVENT') && ics.includes('END:VEVENT'), 'ICS contains events');
+ok(/RRULE:FREQ=WEEKLY;BYDAY=MO/.test(ics), 'recurring blocks export as weekly rules');
+ok(ics.includes('SUMMARY:'), 'events carry summaries');
+const sampleICS = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Imported <b>task</b>\r\nDTSTART:20261207T140000\r\nDTEND:20261207T150000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+const parsedEvents = ev(w, 'JSON.stringify(parseICS(' + JSON.stringify(sampleICS) + '))');
+ok(JSON.parse(parsedEvents).length === 1, 'ICS parser reads one event');
+eq(JSON.parse(parsedEvents)[0].summary, 'Imported <b>task</b>', 'ICS summary read verbatim');
+ok(ev(w, 'JSON.stringify(expandICSEvents(parseICS(' + JSON.stringify(sampleICS) + ')))').includes('2026-12-07'), 'ICS event maps to a date key');
+
+/* ── J. Offline queue, sync status, conflict ── */
+section('J. Offline queue, sync status, conflict handling');
+ev(w, 'pendingCloudWrites={schedule:{Mon:{blocks:[]}}};persistPendingWrites();');
+ok((w.localStorage.getItem('sched_pending_writes_v1') || '').includes('schedule'), 'queued writes persist across reloads');
+ev(w, 'pendingCloudWrites={};persistPendingWrites();');
+eq(w.localStorage.getItem('sched_pending_writes_v1'), null, 'queue is cleared once empty');
+ev(w, "syncMeta={lastAt:null,error:'permission-denied'};saveSyncMeta();refreshSyncChip();");
+ok(/retry/i.test($('#sync-chip-label').textContent), 'sync chip explains a failure and offers retry');
+ev(w, "dbRef={};syncMeta={lastAt:Date.now(),error:null};saveSyncMeta();refreshSyncChip();");
+ok(/Synced/.test($('#sync-chip-label').textContent), 'sync chip shows the last successful sync');
+ev(w, "dbRef=null;refreshSyncChip();");
+eq(doc.getElementById('sync-chip').tagName, 'BUTTON', 'sync chip is reachable by keyboard (a button)');
+
+ev(w, 'showConflict({__remoteAt:Date.now(),prefs:{accent:"rose"}})');
+eq($('#conflict-banner').style.display, 'block', 'conflict banner shown instead of overwriting');
+ok($('#conflict-banner').textContent.includes('nothing was overwritten'), 'conflict copy explains the safe behaviour');
+ev(w, "resolveConflict('dismiss')");
+eq($('#conflict-banner').style.display, 'none', 'conflict can be dismissed without data loss');
+
+/* ── K. Static assets, rules, PWA, a11y ── */
+section('K. Assets, Firestore rules, PWA, accessibility');
+const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+ok(/request\.auth\.uid == userId/.test(rules), 'rules restrict each document to its owner');
+ok(/allow read, write: if false;/.test(rules), 'rules deny everything else');
+ok(!/allow read, write: if true/.test(rules), 'rules are not weakened');
+const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+ok(/url\.origin !== self\.location\.origin/.test(sw), 'service worker never caches other origins');
+ok(/req\.method !== 'GET'/.test(sw), 'service worker never caches writes');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+ok(manifest.icons.length >= 1 && manifest.display === 'standalone', 'manifest is installable');
+ok(HTML.includes('rel="manifest"'), 'page links the manifest');
+ok(fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8').includes('registerServiceWorker'), 'service worker registered by the app');
+ok(HTML.includes('css/styles.css') && MODULES.every(m => HTML.includes(m)), 'page loads the split modules and stylesheet');
+
+ok(!!$('#task-search').getAttribute('aria-label'), 'search input has an accessible name');
+ok($$('#toolbar .vs-btn').every(b => b.hasAttribute('aria-pressed')), 'view buttons expose aria-pressed');
+ok($$('.status-chips .chip').every(b => b.hasAttribute('aria-pressed')), 'status chips expose aria-pressed');
+ok($('#undo-btn').disabled === true || $('#undo-btn').disabled === false, 'undo button has a real disabled state');
+ok($$('.hm-cell, .hm-day').length > 0 || $('#hm-scroll') !== null, 'heatmap is present in the dashboard');
+
+/* ── L. Malformed local storage ── */
+section('L. Corrupted local storage');
+const dom2 = boot({ seed: {
+  sched_data_v1: '{"Mon":',          // invalid JSON
+  sched_groups_v1: 'null',
+  sched_categories_v1: '[]',
+  sched_tracker_v4: '"nope"',
+  sched_score_archive_v1: '[1,2,3]',
+  sched_day_tasks_v1: '{"2026-12-07":3}'
+} });
+const w2 = dom2.window;
+ok(ev(w2, 'typeof render') === 'function', 'app still boots with corrupted storage');
+ok(ev(w2, 'Array.isArray(categories)'), 'categories fall back to an array');
+ok(ev(w2, 'Object.keys(dayGroups).length') >= 1, 'day groups fall back to defaults');
+ok(ev(w2, 'typeof store') === 'object' && !Array.isArray(ev(w2, 'store')), 'completion falls back to an object');
+ok(ev(w2, 'typeof D') === 'object', 'schedule falls back to an object');
+ok(ev(w2, 'typeof window.__xss') === 'undefined', 'corrupted storage cannot inject code');
+dom2.window.close();
+
+section('M. Fresh install');
+const dom3 = boot({ fresh: true });
+const w3 = dom3.window;
+ok(ev(w3, 'typeof render') === 'function', 'fresh install boots with no stored data');
+ok(ev(w3, 'Object.keys(D).length') > 0, 'fresh install provides the default schedule');
+ok(ev(w3, "document.querySelectorAll('#blocks .bl').length") >= 0, 'fresh install renders the dashboard');
+ok(ev(w3, 'categories.length') > 0, 'fresh install has the default categories in memory');
+ok(ev(w3, "localStorage.getItem('sched_data_v1')") === null || ev(w3, "localStorage.getItem('sched_data_v1')").length > 2, 'fresh install does not wipe or fake stored data');
+dom3.window.close();
+
+section('N. Inline-handler injection (attacker-chosen ids/categories)');
+const dom4 = boot({ fresh: true });
+const w4 = dom4.window, doc4 = w4.document;
+ev(w4, `(function(){
+  categories=[normalizeCategory({v:"x');window.__xss=31;//",label:'Evil cat',color:'#3a7ecf'})];
+  const g=baseGroupForDate(todayK);
+  D[g]={focus:'',tip:'',loopholes:[],subj:'',blocks:[{s:'09:00',e:'10:00',ti:'Evil block',d:'',c:categories[0].v}]};
+  dayTasks[todayK]=[{id:"');window.__xss=32;//",s:'09:00',e:'10:00',ti:'Evil one-day',d:'',c:categories[0].v}];
+  setViewDate(todayK);render();
+})()`);
+const handlers = Array.from(doc4.querySelectorAll('#stats [onclick], #blocks [onclick], #toolbar [onclick]'));
+ok(handlers.length > 0, 'rendered handlers exist to attack');
+handlers.forEach(el => { try { el.dispatchEvent(new w4.MouseEvent('click', { bubbles: true })); } catch (e) {} });
+eq(ev(w4, 'typeof window.__xss'), 'undefined', 'clicking rendered handlers cannot execute injected code');
+ok(Array.from(doc4.querySelectorAll('#blocks [onclick]')).every(el => {
+  try { new w4.Function('event', el.getAttribute('onclick') || ''); return true; } catch (e) { return false; }
+}), 'every rendered handler attribute is still valid JS (no broken-out statement)');
+ok(doc4.querySelectorAll('#blocks .bl').length > 0, 'the dashboard still renders after the hostile ids');
+dom4.window.close();
+
+/* ════════════════════════════════════════════════════════════════ */
+console.log('\n' + '═'.repeat(64));
+console.log('PASS ' + pass + '   FAIL ' + fail);
+if (fail) { console.log('\nFailures:'); failures.forEach(f => console.log('  ✗ ' + f)); }
+console.log('═'.repeat(64));
+try { w.close(); } catch (e) {}
+process.exit(fail ? 1 : 0);

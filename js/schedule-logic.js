@@ -1,0 +1,614 @@
+/* schedule-logic — clocks, quotes, categories, day groups, schedule and one-day
+   task data, score archive, late marks, date navigation, scoring rules.
+   Part of SCHEDULER. Loaded as a classic script in index.html, in order:
+   storage-sync → schedule-logic → rendering → features → effects → main.
+   All files share one global scope (that is how the original single-file build
+   worked), so the load order is the only contract between them. */
+
+/* ═══ ANALOG MINI-CLOCK ═══ */
+(function(){
+  const c=document.getElementById('analog-canvas');
+  if(!c)return;
+  const ctx=c.getContext('2d');
+  const S=26, CX=S/2, CY=S/2, CR=S/2-1.5;
+  function drawHand(angleDeg, length, width, color){
+    const rad = (angleDeg - 90) * Math.PI / 180;
+    ctx.save();ctx.beginPath();ctx.moveTo(CX, CY);
+    ctx.lineTo(CX + Math.cos(rad) * length, CY + Math.sin(rad) * length);
+    ctx.strokeStyle = color;ctx.lineWidth = width;ctx.lineCap = 'round';ctx.stroke();ctx.restore();}
+  function drawClock(){
+    const now = new Date();
+    const h=now.getHours(),m=now.getMinutes(),s=now.getSeconds();
+    const hourAngle   = (h % 12) * 30 + m * 0.5;
+    const minuteAngle = m * 6 + s * 0.1;
+    const secondAngle = s * 6;
+    ctx.clearRect(0, 0, S, S);
+    const bg = ctx.createRadialGradient(CX, CY-2, 0, CX, CY, CR);
+    bg.addColorStop(0, 'rgba(30,60,120,0.72)');bg.addColorStop(1, 'rgba(8,20,55,0.85)');
+    ctx.beginPath(); ctx.arc(CX, CY, CR, 0, Math.PI*2);ctx.fillStyle = bg; ctx.fill();
+    ctx.beginPath(); ctx.arc(CX, CY, CR, 0, Math.PI*2);ctx.strokeStyle='rgba(80,150,230,0.30)'; ctx.lineWidth=0.8; ctx.stroke();
+    for(let i=0;i<4;i++){const a = (i/4)*Math.PI*2 - Math.PI/2;ctx.beginPath();ctx.arc(CX+Math.cos(a)*(CR-2.2), CY+Math.sin(a)*(CR-2.2), 0.8, 0, Math.PI*2);ctx.fillStyle='rgba(100,170,240,0.55)'; ctx.fill();}
+    drawHand(hourAngle,   CR*0.52, 1.4, 'rgba(180,220,255,0.90)');
+    drawHand(minuteAngle, CR*0.74, 0.9, 'rgba(140,200,255,0.80)');
+    drawHand(secondAngle, CR*0.82, 0.6, 'rgba(42,170,200,0.70)');
+    ctx.beginPath(); ctx.arc(CX, CY, 1.4, 0, Math.PI*2);ctx.fillStyle='rgba(120,190,255,0.95)'; ctx.fill();
+    const glare=ctx.createLinearGradient(CX-CR*0.5,CY-CR,CX-CR*0.5,CY);
+    glare.addColorStop(0,'rgba(255,255,255,0.10)');glare.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.beginPath(); ctx.arc(CX, CY, CR, 0, Math.PI*2);ctx.fillStyle=glare; ctx.fill();}
+  drawClock();setInterval(drawClock, 1000);
+})();
+
+/* ═══ DIGITAL CLOCK ═══ */
+const clockEl=document.getElementById('clock-display');
+let prevH=-1,prevM=-1;
+function makeSlot(id,v){const w=document.createElement('span');w.className='digit-slot';w.id='ds-'+id;const inn=document.createElement('span');inn.className='digit-inner';inn.id='di-'+id;for(let d=0;d<=9;d++){const s=document.createElement('span');s.textContent=d;inn.appendChild(s);}inn.style.transform=`translateY(-${v*1.2}em)`;w.appendChild(inn);return w;}
+function buildClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;const m=n.getMinutes(),s=n.getSeconds();clockEl.innerHTML='';clockEl.appendChild(makeSlot('h1',Math.floor(h/10)));clockEl.appendChild(makeSlot('h2',h%10));const s1=document.createElement('span');s1.className='clock-sep';s1.textContent=':';clockEl.appendChild(s1);clockEl.appendChild(makeSlot('m1',Math.floor(m/10)));clockEl.appendChild(makeSlot('m2',m%10));const s2=document.createElement('span');s2.className='clock-sep';s2.textContent=':';clockEl.appendChild(s2);clockEl.appendChild(makeSlot('s1',Math.floor(s/10)));clockEl.appendChild(makeSlot('s2',s%10));const ae=document.createElement('span');ae.className='clock-ampm';ae.textContent=ap;clockEl.appendChild(ae);const de=document.createElement('span');de.className='clock-date';de.id='clock-date';de.textContent=n.getDate()+' '+MONTH_LONG[n.getMonth()]+' '+n.getFullYear();clockEl.appendChild(de);prevH=h;prevM=m;}
+function rollDigit(id,v){const el=document.getElementById('di-'+id);if(el)el.style.transform=`translateY(-${v*1.2}em)`;}
+function updateClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM':'AM';h=h%12||12;const m=n.getMinutes(),s=n.getSeconds();if(prevH!==h){rollDigit('h1',Math.floor(h/10));rollDigit('h2',h%10);prevH=h;}if(prevM!==m){rollDigit('m1',Math.floor(m/10));rollDigit('m2',m%10);prevM=m;const de=document.getElementById('clock-date');if(de)de.textContent=n.getDate()+' '+MONTH_LONG[n.getMonth()]+' '+n.getFullYear();}rollDigit('s1',Math.floor(s/10));rollDigit('s2',s%10);}
+
+/* ═══ QUOTES ═══ */
+const QUOTES=["Discipline beats motivation.","Small progress every day compounds.","Consistency creates opportunities.","Do the work even when you don't feel like it.","Success is earned daily.","The grind is the goal.","One more application. One more question.","Future you is watching. Don't embarrass him.","Comfort is the enemy of achievement.","Show up. Every single day.","Results don't care about your mood.","Be the person who didn't quit.","Hard work quietly defeats talent.","Every expert was once a beginner.","The gap between where you are and where you want to be is called work.","Stack small wins. Build momentum.","Tired is temporary. Regret lasts forever.","Your future self is built today.","No shortcuts. No excuses. No regrets.","Pressure creates diamonds.","One focused hour beats five distracted ones.","Chase progress, not perfection.","Rejection is redirection.","The best time to start was yesterday. The next best time is now.","Outwork your doubts.","Make today's effort tomorrow's advantage.","Ambition without action is daydreaming.","Every no is closer to a yes.","Earn the right to rest.","Mission incomplete. Keep going."];
+const QUOTE_STORE_KEY='mc_quote_state_v1';
+function getQuoteState(){try{const r=localStorage.getItem(QUOTE_STORE_KEY);if(r){const p=JSON.parse(r);if(p&&typeof p.idx==='number'&&p.ts)return p;}}catch(e){}return{idx:0,ts:Date.now()};}
+function saveQuoteState(s){try{localStorage.setItem(QUOTE_STORE_KEY,JSON.stringify(s));}catch(e){}cloudSyncField('quote',s);}
+function getCurrentQuote(){let state=getQuoteState();const now=Date.now();const hoursPassed=Math.floor((now-state.ts)/(1000*60*60));if(hoursPassed>0){state.idx=(state.idx+hoursPassed)%QUOTES.length;state.ts=state.ts+(hoursPassed*60*60*1000);saveQuoteState(state);}return{idx:state.idx,quote:QUOTES[state.idx]};}
+function getMinutesUntilNextQuote(){const state=getQuoteState();const now=Date.now();const msUntilNext=3600000-((now-state.ts)%3600000);return Math.ceil(msUntilNext/60000);}
+
+/* ═══ CATEGORY SYSTEM ═══ */
+const CAT_STORE_KEY='sched_categories_v1';
+const SSC_DEFAULT_SECTIONS=[
+  {title:'Quantitative Aptitude',color:'#2aaa8e',tags:['Number System','Percentage','Profit & Loss','Ratio & Proportion','Time & Work','Time, Speed & Distance','Algebra','Geometry','Mensuration','Trigonometry','Statistics','Data Interpretation'].map(t=>({label:t,url:''}))},
+  {title:'General Intelligence & Reasoning',color:'#7c6ec7',tags:['Analogy','Classification','Coding-Decoding','Blood Relations','Direction Sense','Series','Venn Diagrams','Syllogism','Non-verbal Reasoning','Puzzles'].map(t=>({label:t,url:''}))},
+  {title:'English Language',color:'#3a7ecf',tags:['Grammar','Vocabulary','Synonyms','Antonyms','Cloze Test','Reading Comprehension','Error Spotting','Sentence Improvement'].map(t=>({label:t,url:''}))},
+  {title:'General Awareness',color:'#c9893a',tags:['History','Geography','Polity','Economy','Science','Current Affairs','Static GK'].map(t=>({label:t,url:''}))},
+];
+const JOB_DEFAULT_SECTIONS=[
+  {title:'Job Portals',color:'#3a7ecf',tags:[
+    {label:'LinkedIn',url:'https://linkedin.com/jobs'},
+    {label:'Naukri',url:'https://naukri.com'},
+    {label:'Foundit',url:'https://foundit.in'},
+    {label:'Wellfound',url:'https://wellfound.com'},
+    {label:'Internshala',url:'https://internshala.com'},
+    {label:'Cutshort',url:'https://cutshort.io'},
+    {label:'Indeed',url:'https://indeed.co.in'},
+    {label:'Glassdoor',url:'https://glassdoor.co.in'},
+    {label:'Hirist',url:'https://hirist.tech'},
+    {label:'HackerEarth Jobs',url:'https://hackerearth.com/jobs'},
+    {label:'Instahyre',url:'https://instahyre.com'},
+    {label:'Freshersworld',url:'https://freshersworld.com'},
+    {label:'TimesJobs',url:'https://timesjobs.com'},
+    {label:'Shine',url:'https://shine.com'},
+    {label:'Apna',url:'https://apna.co'},
+  ]},
+];
+const CODE_DEFAULT_SECTIONS=[
+  {title:'DSA Practice',color:'#7c6ec7',tags:['LeetCode','HackerRank','Codeforces','CodeChef','HackerEarth','Coding Ninjas'].map(t=>({label:t,url:''}))},
+  {title:'SQL Practice',color:'#2aaa8e',tags:['LeetCode SQL','HackerRank SQL','GeeksforGeeks SQL','Coderbyte'].map(t=>({label:t,url:''}))},
+  {title:'Python Practice',color:'#c9893a',tags:['Exercism','HackerRank Python','GeeksforGeeks','Coderbyte'].map(t=>({label:t,url:''}))},
+  {title:'Interview Preparation',color:'#3a7ecf',tags:['InterviewBit','GeeksforGeeks','LeetCode Explore','Coding Ninjas Studio'].map(t=>({label:t,url:''}))},
+];
+const DEFAULT_CATEGORIES=[
+  {v:'ssc',  label:'SSC CGL',   color:'#2aaa8e', notes:'', trackStreak:true,  popup:{sections:SSC_DEFAULT_SECTIONS}},
+  {v:'job',  label:'JOB HUNT',  color:'#3a7ecf', notes:'Check company career pages daily and apply directly whenever possible. Direct applications bypass ATS filters and are seen by hiring managers faster.', trackStreak:true, popup:{sections:JOB_DEFAULT_SECTIONS}},
+  {v:'code', label:'CODING',    color:'#7c6ec7', notes:'', trackStreak:true,  popup:{sections:CODE_DEFAULT_SECTIONS}},
+  {v:'loop', label:'LOOPHOLE',  color:'#c9893a', notes:'', trackStreak:true,  popup:{sections:[]}},
+  {v:'brk',  label:'BREAK',     color:'#3a4a5c', notes:'', trackStreak:false, popup:{sections:[]}},
+];
+
+function normalizeTag(t){
+  if(typeof t==='string') return {label:t,url:''};
+  return {label:String(t&&t.label||''), url:String(t&&t.url||'')};
+}
+function normalizeSection(s){
+  return {
+    title:String(s&&s.title||'Section'),
+    color:String(s&&s.color||'#3a7ecf'),
+    tags:Array.isArray(s&&s.tags)?s.tags.map(normalizeTag):[]
+  };
+}
+function normalizePopup(p){
+  return {sections:(p&&Array.isArray(p.sections))?p.sections.map(normalizeSection):[]};
+}
+function normalizeCategory(cat){
+  const v=String(cat&&cat.v||('cat_'+Date.now()));
+  return {
+    v:v,
+    label:String(cat&&cat.label||'NEW CATEGORY'),
+    color:String(cat&&cat.color||'#4a7acf'),
+    notes:String(cat&&cat.notes||''),
+    // Counted in daily completion / streak / streak map? Explicit choice wins;
+    // otherwise keep the historical default (everything except 'brk').
+    trackStreak:(cat&&typeof cat.trackStreak==='boolean')?cat.trackStreak:(v!=='brk'),
+    popup:normalizePopup(cat&&cat.popup)
+  };
+}
+
+function loadCategories(){
+  try{
+    const r=localStorage.getItem(CAT_STORE_KEY);
+    // An explicitly saved EMPTY list is respected (that is the state after
+    // "Reset all data"); only a missing value falls back to the defaults.
+    if(r){const p=JSON.parse(r);if(Array.isArray(p))return p.map(normalizeCategory);}
+  }catch(e){}
+  return JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+}
+function saveCategories(){
+  const normalized=categories.map(normalizeCategory);
+  try{localStorage.setItem(CAT_STORE_KEY,JSON.stringify(normalized));}catch(e){}
+  cloudSyncField('categories',normalized);
+}
+let categories=loadCategories();
+
+function getCatByVal(v){return categories.find(c=>c.v===v)||{v,label:v.toUpperCase(),color:'#4a6a8a',notes:'',popup:{sections:[]}};}
+function catColor(v){return getCatByVal(v).color;}
+function catLabel(v){return getCatByVal(v).label;}
+function catOptionsHTML(selected){return categories.map(o=>`<option value="${o.v}"${o.v===selected?' selected':''}>${o.label}</option>`).join('');}
+
+/* Categories whose tasks count toward work completion, the daily score, the
+   streak and the streak map. Set per category in the category editor. */
+function catCountsForStreak(cat){
+  if(!cat) return false;
+  return typeof cat.trackStreak==='boolean'?cat.trackStreak:(cat.v!=='brk');
+}
+function getTrackedCats(){
+  return new Set(categories.filter(catCountsForStreak).map(c=>c.v));
+}
+
+/* ═══ COLOR HELPER ═══ */
+function hexToRgba(hex,alpha){
+  let h=String(hex||'#3a7ecf').replace('#','');
+  if(h.length===3) h=h.split('').map(c=>c+c).join('');
+  const num=parseInt(h,16);
+  if(isNaN(num)) return `rgba(58,126,207,${alpha})`;
+  const r=(num>>16)&255,g=(num>>8)&255,b=num&255;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+/* ═══ APP DATA (DEFAULTS) ═══ */
+const DEFAULT_DAY_GROUPS={
+  "Mon / Wed / Fri": [1,3,5],
+  "Tue / Thu":       [2,4],
+  "Saturday":        [6],
+  "Sunday":          [0]
+};
+const GROUP_CONFIG_KEY="sched_groups_v1";
+function deepCloneGroups(g){
+  const out={};
+  if(!g||typeof g!=='object'||Array.isArray(g)) return out;
+  Object.keys(g).forEach(k=>{
+    const v=g[k];
+    out[k]=Array.isArray(v)?v.slice():(v&&Array.isArray(v.days)?v.days.slice():[]);
+  });
+  return out;
+}
+function loadDayGroups(){
+  // Tolerate any shape: arrays of weekday numbers (current format), an older
+  // {days:[…]} wrapper, or junk. Anything unusable is replaced in memory only —
+  // stored data is left exactly as it was.
+  try{
+    const r=localStorage.getItem(GROUP_CONFIG_KEY);
+    if(r){
+      const p=JSON.parse(r);
+      if(p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).length){
+        const safe=deepCloneGroups(p);
+        const valid=Object.keys(safe).filter(k=>safe[k].length);
+        if(valid.length) return safe;
+      }
+    }
+  }catch(e){}
+  return deepCloneGroups(DEFAULT_DAY_GROUPS);
+}
+function saveDayGroups(){try{localStorage.setItem(GROUP_CONFIG_KEY,JSON.stringify(dayGroups));}catch(e){}cloudSyncField('dayGroups',dayGroups);}
+let dayGroups=loadDayGroups();
+function buildDayTypeMap(groups){
+  const map={};
+  const src=(groups&&typeof groups==='object'&&!Array.isArray(groups))?groups:{};
+  Object.keys(src).forEach(name=>{
+    const v=src[name];
+    const days=Array.isArray(v)?v:(v&&Array.isArray(v.days)?v.days:[]);
+    days.forEach(d=>{const n=Number(d);if(Number.isInteger(n)&&n>=0&&n<=6) map[n]=name;});
+  });
+  return map;
+}
+let DAY_TYPE=buildDayTypeMap(dayGroups);
+
+const DEFAULT_D={
+  "Mon / Wed / Fri":{focus:"Job hunting + SSC practice",tip:"<b>Platform rotation:</b> Mon → LinkedIn + Naukri. Wed → Wellfound + Foundit + Internshala. Fri → company career pages (Zoho, Freshworks, TCS NextStep). Quality over quantity — 15–20 targeted applications.",
+    loopholes:["8:50–9:10 AM — <b>Naukri profile refresh</b> (boosts visibility in recruiter searches)","1:50–2:00 PM — <b>LinkedIn Open to Work toggle refresh</b> + engage with 1 post","6:50–7:00 PM — <b>Evening re-check:</b> new postings often go live 6–8 PM IST"],
+    subj:"Mon → <b>Quantitative Aptitude</b> &nbsp;|&nbsp; Wed → <b>English</b> &nbsp;|&nbsp; Fri → <b>Quant + Reasoning (mixed)</b>",
+    blocks:[
+      {s:"06:00",e:"06:30",ti:"Morning routine",d:"Freshen up, light stretch",c:"brk"},
+      {s:"06:30",e:"08:00",ti:"SSC CGL – YouTube lecture",d:"90 min on today's subject. Notes compulsory.",c:"ssc"},
+      {s:"08:00",e:"08:30",ti:"Breakfast",d:"",c:"brk"},
+      {s:"08:30",e:"08:50",ti:"SSC CGL – quick PYQ warm-up",d:"20 min, 15 questions on today's topic",c:"ssc"},
+      {s:"08:50",e:"09:10",ti:"Naukri profile refresh (loophole)",d:"Update profile summary/skills + re-save resume.",c:"loop"},
+      {s:"09:10",e:"11:10",ti:"Job applications – platform sprint",d:"15-20 quality applications via ApplyAI. Python / backend / ML / junior SWE only.",c:"job"},
+      {s:"11:10",e:"12:40",ti:"SSC CGL – PYQ practice",d:"90 min solving 50-60 questions on same topic. Timed.",c:"ssc"},
+      {s:"12:40",e:"13:40",ti:"Lunch",d:"",c:"brk"},
+      {s:"13:40",e:"13:50",ti:"SSC quick revision",d:"10 min flashcard flip",c:"ssc"},
+      {s:"13:50",e:"14:00",ti:"LinkedIn refresh (loophole)",d:"Toggle Open to Work + engage with 1 post.",c:"loop"},
+      {s:"14:00",e:"15:30",ti:"SSC CGL – PYQ mock",d:"45-question mini mock. Review every wrong answer.",c:"ssc"},
+      {s:"15:30",e:"17:00",ti:"Resume customisation + career pages",d:"Run ScreenAI on top 3 JDs. Tailor resume. Apply to company portals.",c:"job"},
+      {s:"17:00",e:"17:30",ti:"Break / walk",d:"",c:"brk"},
+      {s:"17:30",e:"18:50",ti:"SSC CGL – revision + flashcards",d:"Revise day's notes. Formula sheet. Flashcards.",c:"ssc"},
+      {s:"18:50",e:"19:00",ti:"Evening job re-check (loophole)",d:"Scan + apply to 2-3 fresh postings.",c:"loop"},
+      {s:"19:00",e:"20:00",ti:"Recruiter follow-ups + networking",d:"Connection requests to HRs. Check email callbacks.",c:"job"},
+      {s:"20:00",e:"20:30",ti:"Dinner break",d:"",c:"brk"},
+      {s:"20:30",e:"21:30",ti:"Coding / project work",d:"Python, SQL, DSA, REST API, FastAPI.",c:"code"},
+      {s:"21:30",e:"23:00",ti:"Free / wind down",d:"",c:"brk"},
+      {s:"23:00",e:"06:00",ti:"Sleep",d:"Lights out — 7 hours target",c:"brk"},
+    ]
+  },
+  "Tue / Thu":{focus:"SSC intensive + job maintenance",tip:"<b>Lighter job day:</b> Maintenance applications only (8–10). 70% of SSC time should be solving questions, not watching videos.",
+    loopholes:["8:50–9:00 AM — <b>Naukri profile refresh</b>","1:50–2:00 PM — <b>Withdraw stale applications</b>","6:50–7:00 PM — <b>Evening posting check</b>"],
+    subj:"Tue → <b>Reasoning</b> &nbsp;|&nbsp; Thu → <b>General Awareness + Current Affairs</b>",
+    blocks:[
+      {s:"06:00",e:"06:30",ti:"Morning routine",d:"",c:"brk"},
+      {s:"06:30",e:"08:30",ti:"SSC CGL – 2 lectures + notes",d:"2 x 60-min YouTube videos. Dense notes.",c:"ssc"},
+      {s:"08:30",e:"08:50",ti:"Breakfast",d:"",c:"brk"},
+      {s:"08:50",e:"09:00",ti:"Naukri profile refresh (loophole)",d:"Quick edit + re-save.",c:"loop"},
+      {s:"09:00",e:"11:00",ti:"SSC PYQ practice",d:"70-80 questions. Track accuracy %.",c:"ssc"},
+      {s:"11:00",e:"13:00",ti:"Job applications – maintenance",d:"Apply to 8-10 roles. Check inbox.",c:"job"},
+      {s:"13:00",e:"13:50",ti:"Lunch",d:"",c:"brk"},
+      {s:"13:50",e:"14:00",ti:"Application cleanup (loophole)",d:"Withdraw stale/ignored applications.",c:"loop"},
+      {s:"14:00",e:"16:00",ti:"Deep SSC subject study",d:"NCERT / Lucent / R.S. Aggarwal on weakest topic.",c:"ssc"},
+      {s:"16:00",e:"16:30",ti:"Break",d:"",c:"brk"},
+      {s:"16:30",e:"17:30",ti:"Job applications – round 2",d:"Apply remaining roles. Update skills section.",c:"job"},
+      {s:"17:30",e:"18:50",ti:"SSC revision + formula drills",d:"Flashcards, formula sheet.",c:"ssc"},
+      {s:"18:50",e:"19:00",ti:"Evening job re-check (loophole)",d:"Scan fresh postings, apply 1-2.",c:"loop"},
+      {s:"19:00",e:"19:30",ti:"Dinner break",d:"",c:"brk"},
+      {s:"19:30",e:"20:30",ti:"Python / SQL / DSA practice",d:"LeetCode or FastAPI / SQL exercise.",c:"code"},
+      {s:"20:30",e:"21:30",ti:"SSC current affairs + vocabulary",d:"30 min current affairs + 30 min vocab.",c:"ssc"},
+      {s:"21:30",e:"23:00",ti:"Free / wind down",d:"",c:"brk"},
+      {s:"23:00",e:"06:00",ti:"Sleep",d:"Lights out — 7 hours target",c:"brk"},
+    ]
+  },
+  "Saturday":{focus:"Mock test + bulk applications",tip:"<b>Saturday rule:</b> Full mock in exam conditions. Analyse every wrong answer first. Target niche boards: Cutshort, HackerEarth Jobs, Wellfound, Y Combinator jobs.",
+    loopholes:["8:50–9:00 AM — <b>Naukri profile refresh</b>","1:50–2:00 PM — <b>Update LinkedIn Featured section</b>","6:50–7:00 PM — <b>Saturday-prep posting check</b>"],
+    blocks:[
+      {s:"07:00",e:"07:30",ti:"Morning routine",d:"",c:"brk"},
+      {s:"07:30",e:"09:30",ti:"SSC CGL – full mock test",d:"2-hr timed mock. Exam conditions.",c:"ssc"},
+      {s:"09:30",e:"10:30",ti:"Mock analysis",d:"Review every wrong answer. Log weak topics.",c:"ssc"},
+      {s:"10:30",e:"11:00",ti:"Breakfast",d:"",c:"brk"},
+      {s:"11:00",e:"11:10",ti:"Naukri/LinkedIn refresh (loophole)",d:"Quick profile touch-up.",c:"loop"},
+      {s:"11:10",e:"13:50",ti:"Bulk job applications",d:"Niche boards – target 20+ apps.",c:"job"},
+      {s:"13:50",e:"14:00",ti:"LinkedIn Featured update (loophole)",d:"Refresh featured section.",c:"loop"},
+      {s:"14:00",e:"15:00",ti:"Lunch",d:"",c:"brk"},
+      {s:"15:00",e:"17:00",ti:"SSC weak topic remediation",d:"Drill lowest-scoring section from mock.",c:"ssc"},
+      {s:"17:00",e:"17:30",ti:"Break",d:"",c:"brk"},
+      {s:"17:30",e:"18:50",ti:"SSC revision",d:"Flashcards, formula sheet, vocabulary.",c:"ssc"},
+      {s:"18:50",e:"19:00",ti:"Saturday eve posting check (loophole)",d:"Scan for Monday-opening listings, apply 2-3.",c:"loop"},
+      {s:"19:00",e:"20:00",ti:"Resume / GitHub / portfolio update",d:"Push commits, update README, run ScreenAI.",c:"job"},
+      {s:"20:00",e:"21:00",ti:"Python project work",d:"Add feature to ScreenAI / ApplyAI / resume project.",c:"code"},
+      {s:"21:00",e:"23:00",ti:"Evening – relax / family time",d:"",c:"brk"},
+      {s:"23:00",e:"07:00",ti:"Sleep",d:"Lights out — 8 hours target",c:"brk"},
+    ]
+  },
+  "Sunday":{focus:"Review, planning + recovery",tip:"<b>Sunday reset:</b> Review application tracker – applied, callbacks, OA given. Plan next week's platform list and SSC topic rotation.",
+    loopholes:["8:50–9:00 AM — <b>Naukri profile refresh</b> (sets up Monday AM visibility)","1:50–2:00 PM — <b>Set job alerts for the week</b>"],
+    blocks:[
+      {s:"08:00",e:"08:50",ti:"Slow morning",d:"No rush",c:"brk"},
+      {s:"08:50",e:"09:00",ti:"Naukri profile refresh (loophole)",d:"Sets up Monday AM visibility.",c:"loop"},
+      {s:"09:00",e:"11:00",ti:"SSC weekly revision",d:"Revise all week's topics. Flashcards only.",c:"ssc"},
+      {s:"11:00",e:"13:00",ti:"Job tracker review + applications",d:"Update spreadsheet. Apply to 6-8 roles.",c:"job"},
+      {s:"13:00",e:"13:50",ti:"Lunch",d:"",c:"brk"},
+      {s:"13:50",e:"14:00",ti:"Job alerts setup (loophole)",d:"Refresh job alert keywords.",c:"loop"},
+      {s:"14:00",e:"15:30",ti:"SSC current affairs + GK",d:"Read 1 month of current affairs.",c:"ssc"},
+      {s:"15:30",e:"17:00",ti:"Job applications – round 2 + plan next week",d:"Apply to 4-6 roles. Set platform targets.",c:"job"},
+      {s:"17:00",e:"18:30",ti:"SSC mixed PYQ practice",d:"Light 1.5 hr practice across all subjects.",c:"ssc"},
+      {s:"18:30",e:"23:00",ti:"Rest / personal time",d:"",c:"brk"},
+      {s:"23:00",e:"06:00",ti:"Sleep",d:"Lights out — 7 hours target",c:"brk"},
+    ]
+  }
+};
+
+/* ═══ SCHEDULE PERSISTENCE ═══ */
+const SCHEDULE_STORE_KEY='sched_data_v1';
+function deepClone(o){return JSON.parse(JSON.stringify(o));}
+function loadSchedule(){
+  try{
+    const r=localStorage.getItem(SCHEDULE_STORE_KEY);
+    if(r){const parsed=JSON.parse(r);if(parsed&&typeof parsed==='object')return parsed;}
+  }catch(e){}
+  return deepClone(DEFAULT_D);
+}
+function saveSchedule(){try{localStorage.setItem(SCHEDULE_STORE_KEY,JSON.stringify(D));}catch(e){}cloudSyncField('schedule',D);}
+let D=loadSchedule();
+Object.keys(DEFAULT_D).forEach(k=>{if(!D[k])D[k]=deepClone(DEFAULT_D[k]);if(!Array.isArray(D[k].blocks))D[k].blocks=[];});
+function ensureGroupKeysInD(){
+  Object.keys(dayGroups).forEach(groupName=>{
+    if(!D[groupName]){
+      const base=DEFAULT_D[groupName]||DEFAULT_D[Object.keys(DEFAULT_D)[0]];
+      D[groupName]=deepClone(base);
+    }
+    if(!Array.isArray(D[groupName].blocks))D[groupName].blocks=[];
+  });
+}
+ensureGroupKeysInD();
+
+const STORE_KEY='sched_tracker_v4';
+function loadStore(){
+  // Validate what is on disk: a corrupted or hand-edited value must never make
+  // the app crash or leak a non-object into the completion map.
+  try{
+    const r=localStorage.getItem(STORE_KEY);
+    if(!r) return {};
+    const p=JSON.parse(r);
+    if(!p||typeof p!=='object'||Array.isArray(p)) return {};
+    const out={};
+    Object.keys(p).forEach(k=>{
+      const v=p[k];
+      if(v&&typeof v==='object'&&!Array.isArray(v)){
+        const day={};
+        Object.keys(v).forEach(tk=>{if(v[tk]===true) day[tk]=true;});
+        out[k]=day;
+      }
+    });
+    return out;
+  }catch(e){return{}}
+}
+function saveStore(s){try{localStorage.setItem(STORE_KEY,JSON.stringify(s))}catch(e){}}
+/* Completion data is synced as a single 'completion' field (the whole map,
+   keyed by date) rather than dotted per-day paths — Firestore's set(...,
+   {merge:true}) does NOT treat dotted keys in a plain object as nested
+   paths (that's only true for update()), so a per-day dotted key would
+   silently create a bogus top-level field like "completion.2026-07-17"
+   instead of nesting under completion. */
+let store=loadStore();
+
+/* ═══════════════════════════════════════════════════════════════
+   ONE-DAY (TEMPORARY) TASKS
+   ---------------------------------------------------------------
+   The recurring schedule lives in D[groupName].blocks — it repeats
+   every week because a group maps to weekdays. That is the "permanent"
+   behaviour and it is untouched.
+
+   Anything the user only wants on ONE date lives here instead, keyed
+   by the exact date (YYYY-MM-DD):
+
+       dayTasks = { "2026-12-06": [ {id,s,e,ti,d,c}, ... ] }
+
+   Because it is stored per calendar date, a task created today does
+   NOT show up next Sunday, but the date itself keeps its own history:
+   navigating back to that date shows every task of that day plus the
+   completion state already recorded in `store[dateKey]` (keyed by the
+   same task id). Nothing is thrown away.
+   ═══════════════════════════════════════════════════════════════ */
+const DAY_TASKS_KEY='sched_day_tasks_v1';
+function newTempId(){return 'o'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function normalizeDayTasks(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(k=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+    const arr=Array.isArray(raw[k])?raw[k]:[];
+    const list=[];
+    arr.forEach(t=>{
+      if(!t||typeof t!=='object') return;
+      const ti=String(t.ti||'').trim();
+      if(!ti) return;
+      const id=String(t.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,40);
+      list.push({
+        id:id||newTempId(),
+        s:String(t.s||'12:00'),
+        e:String(t.e||'13:00'),
+        ti:ti,
+        d:String(t.d||''),
+        c:String(t.c||'brk')
+      });
+    });
+    if(list.length) out[k]=list;
+  });
+  return out;
+}
+function loadDayTasks(){
+  try{const r=localStorage.getItem(DAY_TASKS_KEY);if(r) return normalizeDayTasks(JSON.parse(r));}catch(e){}
+  return {};
+}
+let dayTasks=loadDayTasks();
+function saveDayTasks(){
+  Object.keys(dayTasks).forEach(k=>{
+    if(!Array.isArray(dayTasks[k])||!dayTasks[k].length) delete dayTasks[k];
+  });
+  try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
+  cloudSyncField('dayTasks',dayTasks);
+}
+function tempTasksFor(dateKey){const a=dayTasks[dateKey];return Array.isArray(a)?a:[];}
+function hasTempTasks(dateKey){return tempTasksFor(dateKey).length>0;}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCORE ARCHIVE (frozen history)
+   ---------------------------------------------------------------
+   Streaks and the streak map are DERIVED from the schedule + ticks,
+   so wiping every task would otherwise erase them too. When "Reset
+   all data" is used, the final score of every day that had any
+   progress is frozen here first:
+
+       scoreArchive = { "2026-12-05": {done:5, total:7}, ... }
+
+   getDayScore() prefers an archived day over the live schedule, so
+   the streak counter and the heatmap stay exactly as they were even
+   though the tasks behind them are gone. Today is the one exception:
+   if today has tasks again, today is scored live.
+   ═══════════════════════════════════════════════════════════════ */
+const SCORE_ARCHIVE_KEY='sched_score_archive_v1';
+function normalizeScoreArchive(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(k=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+    const v=raw[k];
+    if(!v||typeof v!=='object') return;
+    const done=Math.max(0,Math.floor(Number(v.done)||0));
+    const total=Math.max(done,Math.floor(Number(v.total)||0));
+    if(done>0&&total>0) out[k]={done:done,total:total};
+  });
+  return out;
+}
+function loadScoreArchive(){
+  try{const r=localStorage.getItem(SCORE_ARCHIVE_KEY);if(r) return normalizeScoreArchive(JSON.parse(r));}catch(e){}
+  return {};
+}
+let scoreArchive=loadScoreArchive();
+function saveScoreArchive(){
+  try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
+  cloudSyncField('scoreArchive',scoreArchive);
+}
+
+/* Merged, ordered task list for ONE date: recurring blocks of that
+   weekday's group + the one-day tasks stored for that exact date.
+   `key` is what completion is recorded against — the block index for
+   recurring tasks (exactly as before) or the task id for one-day ones. */
+function getDayItems(dateKey, groupName){
+  const g=groupName||baseGroupForDate(dateKey);
+  const base=(g&&D[g]&&Array.isArray(D[g].blocks))?D[g].blocks:[];
+  const items=base.map((b,i)=>({b:b,key:i,recur:true}));
+  tempTasksFor(dateKey).forEach(t=>{items.push({b:t,key:t.id,recur:false});});
+  items.sort((x,y)=>{
+    const d=toMinutes(x.b.s)-toMinutes(y.b.s);
+    if(d!==0) return d;
+    return x.recur===y.recur?0:(x.recur?-1:1);
+  });
+  return items;
+}
+function baseGroupForDate(dateKey){
+  const dt=parseLocalDate(dateKey);
+  return DAY_TYPE[dt.getDay()]||getKeys()[0];
+}
+
+function todayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function parseLocalDate(key){const[y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d);}
+function toMinutes(hhmm){const[h,m]=hhmm.split(':').map(Number);return h*60+m;}
+function fmtTime(hhmm){const[h,m]=hhmm.split(':').map(Number);const h12=h%12||12;return h12+':'+String(m).padStart(2,'0')+(h<12?' AM':' PM');}
+
+/* ═══ CATEGORY HOUR CALCULATION ═══ */
+function calcCatMinutes(blocks, catVal){
+  let total=0;
+  blocks.forEach(b=>{
+    if(b.c!==catVal) return;
+    let s=toMinutes(b.s), e=toMinutes(b.e);
+    if(e<=s) e+=24*60;
+    total+=e-s;
+  });
+  return total;
+}
+function fmtDuration(mins){
+  if(mins<=0) return '0 min';
+  const h=Math.floor(mins/60), m=mins%60;
+  if(h===0) return m+'m';
+  if(m===0) return h+'h';
+  return h+'h '+m+'m';
+}
+
+let now=new Date();
+let todayK=todayKey(now);
+let todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];
+let nowMin=now.getHours()*60+now.getMinutes();
+function getKeys(){
+  return Object.keys(dayGroups).sort((a,b)=>{
+    const da=(dayGroups[a]&&dayGroups[a].length)?Math.min(...dayGroups[a]):99;
+    const db=(dayGroups[b]&&dayGroups[b].length)?Math.min(...dayGroups[b]):99;
+    return da-db;
+  });
+}
+let active=todayDayType;
+
+/* The date the main view is currently showing. It starts as today, so the
+   app behaves exactly as before; the ‹ › arrows and the date picker only
+   ever move this pointer (and let you look back at any day's history). */
+let viewK=todayK;
+
+/* ═══ MODAL ═══ */
+function openModal(titleText,bodyHTML,accentColor){
+  document.getElementById('modal-title').textContent=titleText;
+  document.getElementById('modal-title').style.color=accentColor||'var(--cyan)';
+  document.getElementById('modal-body').innerHTML=bodyHTML;
+  const bd=document.getElementById('modal-backdrop');
+  bd.style.display='flex';
+  requestAnimationFrame(()=>{
+    requestAnimationFrame(()=>{
+      bd.classList.add('open');
+    });
+  });
+  document.body.style.overflow='hidden';
+}
+function closeModal(force){
+  /* Closing the editor with drafts in flight must be a deliberate choice. */
+  if(!force&&editorOpen&&editorDirty()){
+    if(!window.confirm('Discard unsaved changes?')) return false;
+  }
+  if(editorOpen) editorDiscardDrafts();
+  const bd=document.getElementById('modal-backdrop');
+  bd.classList.remove('open');
+  setTimeout(()=>{
+    bd.style.display='none';
+    document.getElementById('modal-body').innerHTML='';
+    document.body.style.overflow='';
+  },400);
+  return true;
+}
+function closeModalOnBackdrop(e){if(e.target===document.getElementById('modal-backdrop'))closeModal();}
+
+/* ═══ GENERIC CATEGORY INFO PAGE (data-driven, works for every category) ═══ */
+function renderPopupSectionHTML(section){
+  section=section||{};
+  const c=section.color||'#3a7ecf';
+  const titleStyle=`color:${c};background:${hexToRgba(c,0.07)};border:1px solid ${hexToRgba(c,0.18)}`;
+  const tagsHTML=(section.tags||[]).map(t=>{
+    const tagStyle=`background:${hexToRgba(c,0.09)};color:${c};border:1px solid ${hexToRgba(c,0.20)}`;
+    const chip=`<span class="ssc-tag" style="${tagStyle}">${escapeHtml(t.label)}</span>`;
+    const safe=safeUrl(t.url);
+    return safe?`<a href="${escapeAttr(safe)}" target="_blank" rel="noopener noreferrer nofollow" style="text-decoration:none">${chip}</a>`:chip;
+  }).join('');
+  return `<div class="ssc-section"><div class="ssc-section-title" style="${titleStyle}">${escapeHtml(section.title)}<span style="margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:9px;opacity:0.5">${(section.tags||[]).length} topics</span></div><div class="ssc-topics">${tagsHTML}</div></div>`;
+}
+function openCatInfoPage(catVal){
+  const cat=getCatByVal(catVal);
+  // Include one-day tasks of the date currently being viewed.
+  const blocks=getDayItems(viewK,baseGroupForDate(viewK)).map(it=>it.b);
+  const mins=calcCatMinutes(blocks,catVal);
+  const dur=fmtDuration(mins);
+  const notes=(cat.notes||'').trim();
+  const sections=(cat.popup&&Array.isArray(cat.popup.sections))?cat.popup.sections:[];
+  let body='';
+  if(notes) body+=`<div class="cat-info-notes" style="margin-bottom:18px">${escapeHtml(notes)}</div>`;
+  if(sections.length){
+    body+=sections.map(renderPopupSectionHTML).join('');
+  }else if(!notes){
+    body=`<div class="cat-info-empty">No information has been added for this category yet.<br><span style="font-size:11px;opacity:0.6">Open the editor → Categories → Manage Info Page to add one.</span></div>`;
+  }
+  const html=`
+    <div class="cat-info-meta">
+      <div>
+        <div class="cat-info-hours" style="color:${cat.color}">${dur}</div>
+        <div style="font-size:11px;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;">Today's allocation</div>
+      </div>
+      <div style="width:1px;background:rgba(255,255,255,0.07);align-self:stretch;"></div>
+      <div style="font-size:12px;color:var(--text-dim);">${blocks.filter(b=>b.c===catVal).length} tasks scheduled</div>
+    </div>
+    ${body}
+  `;
+  openModal(cat.label, html, cat.color);
+}
+
+function openQuotePanel(){
+  const{idx,quote}=getCurrentQuote();const mins=getMinutesUntilNextQuote();
+  const listItems=QUOTES.map((q,i)=>`<div class="quote-item${i===idx?' active-q':''}"><span class="quote-num">${String(i+1).padStart(2,'0')}</span><span>${q}</span></div>`).join('');
+  const html=`<div class="quote-big">${quote}</div><div class="quote-timer"><span class="quote-timer-dot"></span>Next quote in ${mins} min &nbsp;·&nbsp; Quote ${idx+1} of ${QUOTES.length}</div><div class="quote-all-title">All 30 quotes</div><div class="quote-list">${listItems}</div>`;
+  openModal('MOTIVATIONAL QUOTES',html,'var(--amber)');}
+
+/* ═══ VISIONOS RING BUILDERS ═══ */
+function ringOpen(){return `<svg class="ring-svg" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle class="ro-track" cx="17" cy="17" r="14"/><circle class="ro-glow" cx="17" cy="17" r="14" transform="rotate(-90 17 17)"/><circle class="ro-arc" cx="17" cy="17" r="14" transform="rotate(-90 17 17)"/></svg>`;}
+function ringDone(locked){
+  if(locked){return `<svg class="ring-svg" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle class="rd-glow" cx="17" cy="17" r="14"/><circle class="rd-track" cx="17" cy="17" r="14"/><circle class="rd-ring-locked" cx="17" cy="17" r="14" transform="rotate(-90 17 17)"/><polyline class="rd-check-locked" points="11.5,17 15,20.5 22.5,13"/></svg>`;}
+  return `<svg class="ring-svg" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle class="rd-glow" cx="17" cy="17" r="14"/><circle class="rd-track" cx="17" cy="17" r="14"/><circle class="rd-pulse" cx="17" cy="17" r="14"/><circle class="rd-ring" cx="17" cy="17" r="14" transform="rotate(-90 17 17)"/><polyline class="rd-check" points="11.5,17 15,20.5 22.5,13"/></svg>`;}
+function ringMissed(){return `<svg class="ring-svg" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle class="rm-track" cx="17" cy="17" r="14"/><circle class="rm-glow" cx="17" cy="17" r="14" transform="rotate(-90 17 17)"/><circle class="rm-arc" cx="17" cy="17" r="14" transform="rotate(-90 17 17)"/></svg>`;}
+function ringLocked(){return `<svg class="ring-svg" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><g class="rl-wrap"><circle class="rl-track" cx="17" cy="17" r="14"/><rect class="rl-body" x="12.5" y="18.5" width="9" height="6.5" rx="1.8" ry="1.8"/><path class="rl-shackle" d="M14,18.5 v-2 a3,3 0 0 1 6,0 v2"/></g></svg>`;}
+
+/* ═══ LEGEND ═══ */
+function renderLegend(){
+  const html=categories.map(cat=>{
+    return `<span><span class="dot" style="background:${cat.color}"></span>${cat.label}</span>`;
+  }).join('');
+  document.getElementById('legend').innerHTML=html;
+}
