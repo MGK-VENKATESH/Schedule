@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Scheduler — Firestore security rules
+//
+// Model: exactly one document per user, at dashboards/{uid}. A user may only
+// read and write their own document; there is no shared or public data.
+//
+// These rules are the ONLY access control that matters for the data. The
+// Firebase client config (apiKey, projectId, …) is public by design — it is not
+// a secret and not an access control. Security lives in this file.
+//
+// The client stores its whole dashboard in that single document and writes it
+// with mergeFields, so the rules must not require extra fields to exist: they
+// key off the document path only, which is what actually isolates users.
+//
+// Deploy:  firebase deploy --only firestore:rules
+// or paste into Firebase Console → Firestore Database → Rules → Publish.
+// ─────────────────────────────────────────────────────────────────────────────
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /dashboards/{userId} {
+      // Signed-in users may read/update/delete only their own dashboard…
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // …and nothing else in the database is reachable from the client.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

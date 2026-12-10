@@ -1,0 +1,1241 @@
+/* features — preferences/theming, dashboard layout, search, undo, templates,
+   notes, links, checklists, carry-forward, reminders, focus mode, goals and
+   trends, ICS and Google Calendar, conflict handling, PWA hooks.
+   Part of SCHEDULER. Loaded as a classic script in index.html, in order:
+   storage-sync → schedule-logic → rendering → features → effects → main.
+   All files share one global scope (that is how the original single-file build
+   worked), so the load order is the only contract between them. */
+
+/* ═══════════════════════════════════════════════════════════════
+   ROUND 8 — preferences, dashboard views, search, undo, templates,
+   task extras, carry-forward.
+   Everything here is additive: no existing key is renamed and no
+   stored value is rewritten on load.
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── snapshots (recoverable checkpoints) ─────────────────────── */
+const SNAPSHOT_KEY='sched_snapshots_v1';
+const SNAPSHOT_MAX=3;
+function loadSnapshots(){
+  try{
+    const r=localStorage.getItem(SNAPSHOT_KEY);
+    const p=r?JSON.parse(r):[];
+    return Array.isArray(p)?p.filter(x=>x&&x.data&&x.id):[];
+  }catch(e){return[]}
+}
+function captureSnapshot(reason){
+  try{
+    const snap={id:'s'+Date.now().toString(36),at:new Date().toISOString(),reason:plainText(reason||'Manual',70),
+      data:{schedule:deepClone(D),dayGroups:deepCloneGroups(dayGroups),categories:deepClone(categories),
+            dayTasks:deepClone(dayTasks),completion:deepClone(store),scoreArchive:deepClone(scoreArchive)}};
+    let all=loadSnapshots();
+    all.unshift(snap);
+    while(all.length>SNAPSHOT_MAX) all.pop();
+    // Snapshots are best-effort: if the quota is full we drop the oldest ones
+    // rather than ever touching the live data.
+    for(let attempt=0;attempt<3;attempt++){
+      try{localStorage.setItem(SNAPSHOT_KEY,JSON.stringify(all));return snap;}
+      catch(e){all=all.slice(0,Math.max(1,all.length-1));if(all.length<=1&&attempt>=1) return snap;}
+    }
+    return snap;
+  }catch(e){console.warn('snapshot failed',e);return null;}
+}
+function restoreSnapshot(id){
+  const snap=loadSnapshots().find(x=>x.id===id);
+  if(!snap) return;
+  const d=snap.data||{};
+  if(d.schedule) D=deepClone(d.schedule);
+  if(d.dayGroups){dayGroups=deepCloneGroups(d.dayGroups);DAY_TYPE=buildDayTypeMap(dayGroups);todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];}
+  if(Array.isArray(d.categories)) categories=d.categories.map(normalizeCategory);
+  if(d.dayTasks) dayTasks=normalizeDayTasks(d.dayTasks);
+  if(d.completion) store=d.completion;
+  if(d.scoreArchive) scoreArchive=normalizeScoreArchive(d.scoreArchive);
+  Object.keys(dayGroups).forEach(k=>{if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};});
+  if(!D[active]||!dayGroups[active]) active=todayDayType;
+  saveSchedule();saveCategories();saveDayTasks();saveStore(store);saveScoreArchive();
+  flushCloudWrites();
+  renderLegend();renderTabs();renderDateBar();render();renderStreak();renderInsights();
+  toast('Snapshot restored.');
+}
+
+/* ── reminders ───────────────────────────────────────────────── */
+const REMINDER_LOG_KEY='sched_reminder_log_v1';
+function inQuietHours(){
+  if(!prefs.quiet.on) return false;
+  const toMin=v=>{const p=String(v||'').split(':');const h=+p[0],m=+p[1];return (isFinite(h)&&isFinite(m))?h*60+m:null;};
+  const a=toMin(prefs.quiet.from), b=toMin(prefs.quiet.to);
+  if(a===null||b===null) return false;
+  const n=now.getHours()*60+now.getMinutes();
+  return a<=b?(n>=a&&n<b):(n>=a||n<b);
+}
+function reminderSupport(){
+  if(!('Notification' in window)) return {state:'unsupported',text:'This browser does not support notifications.'};
+  if(Notification.permission==='granted') return {state:'granted',text:'Allowed'};
+  if(Notification.permission==='denied') return {state:'denied',text:'Blocked — enable notifications for this site in browser settings'};
+  return {state:'ask',text:'Not requested yet — turning on a reminder asks for permission'};
+}
+function checkReminders(){
+  if(!prefs.reminders) return;
+  if(!('Notification' in window)||Notification.permission!=='granted') return;
+  if(inQuietHours()) return;
+  const g=baseGroupForDate(todayK);
+  getDayItems(todayK,g).forEach(it=>{
+    const k=reminderKey(todayK,it.key);
+    const rec=reminders[k];
+    if(!rec||rec.sent) return;
+    if((store[todayK]||{})[it.key]===true) return;
+    const start=toMinutes(it.b.s);
+    if(start===null) return;
+    const n=now.getHours()*60+now.getMinutes();
+    if(n<start-5||n>start+45) return;
+    try{
+      new Notification(it.b.ti,{body:'Starts '+fmtTime(it.b.s)+(it.b.d?' · '+it.b.d:''),tag:'sched-'+k});
+      rec.sent=Date.now();saveReminders();
+      try{const log=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');log.unshift({k,at:new Date().toISOString()});localStorage.setItem(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,30)));}catch(e){}
+    }catch(e){console.warn('notification failed',e);}
+  });
+}
+setInterval(checkReminders,30000);
+
+/* ── focus mode ──────────────────────────────────────────────── */
+let focusState=null;
+function currentFocusTask(){
+  const g=baseGroupForDate(viewK);
+  const items=getDayItems(viewK,g);
+  const open=items.filter(it=>statusFor(viewK,it.key,it.b,g)==='open');
+  if(!open.length) return null;
+  const n=now.getHours()*60+now.getMinutes();
+  return open.find(it=>{const s=toMinutes(it.b.s),e=blockEndMin(it.b);return s!==null&&n>=s&&n<e;})||open[0];
+}
+function openFocus(key){
+  const g=baseGroupForDate(viewK);
+  let it=null;
+  if(key!==undefined&&key!==null) it=getDayItems(viewK,g).find(x=>String(x.key)===String(key));
+  if(!it) it=currentFocusTask();
+  if(!it){toast('No open task to focus on right now.');return;}
+  focusState={key:String(it.key),title:it.b.ti,startSec:toMinutes(it.b.s)*60,endSec:toMinutes(it.b.e)*60,
+    startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0};
+  const ov=document.getElementById('focus-overlay');
+  if(ov){ov.style.display='flex';const b=document.getElementById('focus-pause');if(b) b.textContent='Pause';}
+  document.getElementById('focus-task').textContent=it.b.ti;
+  updateFocusUI();
+}
+function closeFocus(){
+  focusState=null;
+  const ov=document.getElementById('focus-overlay');
+  if(ov) ov.style.display='none';
+}
+function focusTogglePause(){
+  if(!focusState){toast('Pick a task first — press Focus on any open task.');return;}
+  if(focusState.mode==='paused'){
+    focusState.pausedMs+=Date.now()-focusState.pausedAt;
+    focusState.mode='work';
+    document.getElementById('focus-pause').textContent='Pause';
+  }else{
+    focusState.mode='paused';focusState.pausedAt=Date.now();
+    document.getElementById('focus-pause').textContent='Resume';
+  }
+  updateFocusUI();
+}
+function focusBreak(min){
+  if(!focusState) return;
+  focusState.mode='break';
+  focusState.breakUntil=Date.now()+min*60000;
+  updateFocusUI();
+}
+function focusComplete(){
+  if(!focusState) return;
+  const k=focusState.key, dateKey=viewK, g=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,g).find(x=>String(x.key)===k);
+  closeFocus();
+  if(it&&!isReadOnlyDate(dateKey)){ toggleTask(k); }
+}
+function updateFocusUI(){
+  if(!focusState) return;
+  const el=document.getElementById('focus-timer');
+  const sub=document.getElementById('focus-sub');
+  if(!el) return;
+  const n=now.getHours()*60+now.getMinutes();
+  if(focusState.mode==='break'){
+    const left=Math.max(0,Math.round((focusState.breakUntil-Date.now())/1000));
+    el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
+    if(sub) sub.textContent='On a break';
+    if(left<=0){focusState.mode='work';updateFocusUI();}
+    return;
+  }
+  if(focusState.mode==='paused'){
+    const elapsed=Math.max(0,Math.round((focusState.pausedAt-focusState.startedAt-focusState.pausedMs)/1000));
+    el.textContent=String(Math.floor(elapsed/60)).padStart(2,'0')+':'+String(elapsed%60).padStart(2,'0');
+    if(sub) sub.textContent='Paused';
+    return;
+  }
+  const total=Math.max(0,focusState.endSec-focusState.startSec);
+  const elapsed=Math.max(0,n*60-focusState.startSec);
+  const left=Math.max(0,total-elapsed);
+  el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
+  if(sub) sub.textContent=total?Math.min(100,Math.round(elapsed/total*100))+'% of the planned block':'Free-form focus';
+}
+
+/* ── goals + trends ──────────────────────────────────────────── */
+function weekDatesOf(anchorKey){
+  const st=weekStartOf(parseLocalDate(anchorKey));
+  const out=[];
+  for(let i=0;i<7;i++) out.push(todayKey(new Date(st.getFullYear(),st.getMonth(),st.getDate()+i)));
+  return out;
+}
+function weekMetrics(dates){
+  let doneMin=0, plannedMin=0, done=0, total=0, goodDays=0, activeDays=0;
+  dates.forEach(k=>{
+    const g=baseGroupForDate(k);
+    const items=getDayItems(k,g);
+    const day=store[k]||{};
+    items.forEach(it=>{
+      const m=blockDurationMin(it.b);
+      plannedMin+=m;
+      if(day[it.key]===true){doneMin+=m;}
+    });
+    const sc=getDayScore(k);
+    done+=sc.done;total+=sc.total;
+    if(sc.total>0){activeDays++;if(sc.ratio>=0.8) goodDays++;}
+  });
+  return {doneMin,plannedMin,done,total,goodDays,activeDays,ratio:total?done/total:0};
+}
+function renderGoalsCard(){
+  const wk=weekMetrics(weekDatesOf(todayK));
+  const gh=Number(prefs.goals.weeklyHours)||0;
+  const gt=Number(prefs.goals.weeklyTasks)||0;
+  const hours=Math.round((wk.doneMin/60)*10)/10;
+  const hp=gh>0?Math.min(100,Math.round(hours/gh*100)):0;
+  const tp=gt>0?Math.min(100,Math.round(wk.done/gt*100)):0;
+  const enc=hp>=100&&tp>=100?'Weekly goals met — excellent.':(hp>=60?'Solid pace. Keep the blocks you can repeat.':'Every block you finish still counts. Pick one small task next.');
+  return `<div class="insight-card" style="grid-column:1/-1;">
+    <div class="insight-head"><span class="insight-title">Weekly goals</span><span class="insight-sub">this week so far</span></div>
+    <div class="goal-row"><div class="goal-top"><span>Study time</span><span>${hours} / ${gh} h</span></div>
+      <div class="goal-bar"><i class="${hp<100?'mid':''}" style="width:${hp}%"></i></div></div>
+    <div class="goal-row"><div class="goal-top"><span>Tasks completed</span><span>${wk.done} / ${gt === 0 ? '—' : gt}</span></div>
+      <div class="goal-bar"><i class="${tp<100?'mid':''}" style="width:${tp}%"></i></div></div>
+    <div class="goal-note">${escapeHtml(enc)}</div>
+  </div>`;
+}
+function setGoals(){
+  const h=Number((document.getElementById('goal-hours')||{}).value);
+  const t=Number((document.getElementById('goal-tasks')||{}).value);
+  if(!isFinite(h)||h<0||h>168||!isFinite(t)||t<0||t>500){toast('Goals must be within a sane range (0–168 hours, 0–500 tasks).');return;}
+  prefs.goals={weeklyHours:h,weeklyTasks:t};
+  savePrefs();render();toast('Weekly goals updated.');
+}
+function periodMinutes(dates){
+  let planned=0,done=0;
+  dates.forEach(k=>{
+    const g=baseGroupForDate(k);
+    getDayItems(k,g).forEach(it=>{
+      const m=blockDurationMin(it.b);
+      planned+=m;
+      if((store[k]||{})[it.key]===true) done+=m;
+    });
+  });
+  return {planned,done};
+}
+function openStatsInspector(mode){
+  const dates=insightsDates(mode||insightsMode);
+  const rows=[];
+  dates.slice().reverse().forEach(k=>{
+    const g=baseGroupForDate(k);
+    getDayItems(k,g).forEach(it=>{
+      const st=statusFor(k,it.key,it.b,g);
+      rows.push({k,ti:it.b.ti,s:it.b.s,st,m:blockDurationMin(it.b),cat:getCatByVal(it.b.c)});
+    });
+  });
+  if(!rows.length){toast('No tasks in this period.');return;}
+  const shown=rows.slice(0,80);
+  const html=`<div class="ed-edit-panel" style="max-width:520px;">
+    <div class="ed-list-title" style="margin-bottom:6px;">Tasks behind the numbers</div>
+    <div class="ed-list-sub" style="margin-bottom:12px;">${rows.length} task${rows.length===1?'':'s'} in this period${rows.length>shown.length?' (showing the latest 80)':''}.</div>
+    <div style="max-height:46vh;overflow:auto;">
+    ${shown.map(r=>`<div class="device-row"><span>${escapeHtml(fmtDateLabel(r.k))} · ${escapeHtml(fmtTime(r.s))} · ${escapeHtml(r.ti)}</span>
+      <span>${escapeHtml(r.cat.label)} · ${escapeHtml(r.st)} · ${fmtDuration(r.m)}</span></div>`).join('')}
+    </div></div>`;
+  openModal('STATISTICS DETAIL',html,'var(--cyan)');
+}
+
+function renderTrendCard(){
+  const weeks=prefs.trendWeeks||8;
+  const cols=[];
+  for(let i=weeks-1;i>=0;i--){
+    const d=new Date(parseLocalDate(todayK).getTime()-i*7*86400000);
+    const key=todayKey(d);
+    const m=weekMetrics(weekDatesOf(key));
+    cols.push({key,m});
+  }
+  const maxMin=Math.max(60,...cols.map(c=>c.m.doneMin));
+  const bars=cols.map(c=>{
+    const h=Math.max(3,Math.round(c.m.doneMin/maxMin*44));
+    const ratioPct=c.m.total?Math.round(c.m.ratio*100):0;
+    return `<div class="trend-col" title="Week of ${escapeAttr(fmtDateLabel(c.key))}: ${Math.round(c.m.doneMin/60*10)/10} h done, ${ratioPct}% of tasks">
+      <div class="trend-bar" style="height:${h}px"></div>
+      <div class="trend-lab">${parseLocalDate(c.key).getDate()}/${parseLocalDate(c.key).getMonth()+1}</div>
+    </div>`;
+  }).join('');
+  const avg=Math.round(cols.reduce((a,c)=>a+c.m.doneMin,0)/Math.max(1,cols.length)/60*10)/10;
+  return `<div class="insight-card" style="grid-column:1/-1;">
+    <div class="insight-head"><span class="insight-title">Completed time trend</span>
+      <div class="trend-tabs" role="group" aria-label="Trend period">
+        ${[4,8,12].map(n=>`<button class="trend-tab" type="button" aria-pressed="${n===weeks?'true':'false'}" onclick="setTrendWeeks(${n})">${n}w</button>`).join('')}
+      </div></div>
+    <div class="trend-chart" role="img" aria-label="Completed hours over the last ${weeks} weeks, averaging ${avg} hours per week">${bars}</div>
+    <div class="insight-sub">Bar height = hours of scheduled blocks completed that week. Average ${avg} h/week.</div>
+  </div>`;
+}
+function setTrendWeeks(n){prefs.trendWeeks=[4,8,12].includes(n)?n:8;savePrefs(false);render();}
+
+/* ── ICS import / export ─────────────────────────────────────── */
+function icsDate(d){
+  const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'T'+p(d.getHours())+p(d.getMinutes())+'00';
+}
+function icsEscape(v){
+  return String(v==null?'':v).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
+}
+function icsFold(line){
+  if(line.length<=74) return line;
+  let out=line.slice(0,74), rest=line.slice(74);
+  while(rest.length){out+='\r\n '+rest.slice(0,73);rest=rest.slice(73);}
+  return out;
+}
+function buildICS(){
+  const DAYCODES=['SU','MO','TU','WE','TH','FR','SA'];
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SCHEDULER//Time Management//EN','CALSCALE:GREGORIAN','X-WR-CALNAME:SCHEDULER'];
+  const groupDays={};
+  Object.keys(dayGroups).forEach(g=>{
+    const arr=Array.isArray(dayGroups[g])?dayGroups[g]:((dayGroups[g]&&dayGroups[g].days)||[]);
+    arr.forEach(d=>{(groupDays[d]=groupDays[d]||[]).push(g);});
+  });
+  const anchor=parseLocalDate(todayK);
+  Object.keys(D).forEach(g=>{
+    const days=Array.isArray(dayGroups[g])?dayGroups[g]:((dayGroups[g]&&dayGroups[g].days)||[]);
+    (D[g].blocks||[]).forEach((b,i)=>{
+      if(!b.ti||toMinutes(b.s)===null) return;
+      const s=toMinutes(b.s), e=blockEndMin(b);
+      const byday=days.map(d=>DAYCODES[d]).filter(Boolean);
+      // first occurrence on/after today that matches one of the group's days
+      let first=null;
+      for(let k=0;k<14;k++){
+        const cand=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate()+k);
+        if(days.includes(cand.getDay())){first=cand;break;}
+      }
+      if(!first) return;
+      const st=new Date(first.getFullYear(),first.getMonth(),first.getDate(),Math.floor(s/60),s%60);
+      const en=new Date(first.getFullYear(),first.getMonth(),first.getDate(),Math.floor(e/60),e%60);
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:'+g+'-'+i+'-'+first.getTime()+'@scheduler.local');
+      lines.push('DTSTAMP:'+icsDate(new Date()));
+      lines.push('DTSTART:'+icsDate(st));
+      lines.push('DTEND:'+icsDate(en));
+      lines.push(icsFold('SUMMARY:'+icsEscape(b.ti)));
+      if(b.d) lines.push(icsFold('DESCRIPTION:'+icsEscape(b.d)));
+      if(byday.length) lines.push('RRULE:FREQ=WEEKLY;BYDAY='+byday.join(','));
+      lines.push('END:VEVENT');
+    });
+  });
+  Object.keys(dayTasks).forEach(k=>{
+    (dayTasks[k]||[]).forEach(t=>{
+      if(!t.ti||toMinutes(t.s)===null) return;
+      const d=parseLocalDate(k);
+      const s=toMinutes(t.s), e=blockEndMin(t);
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:day-'+k+'-'+String(t.id||'')+'@scheduler.local');
+      lines.push('DTSTAMP:'+icsDate(new Date()));
+      lines.push('DTSTART:'+icsDate(new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(s/60),s%60)));
+      lines.push('DTEND:'+icsDate(new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(e/60),e%60)));
+      lines.push(icsFold('SUMMARY:'+icsEscape(t.ti)));
+      if(t.d) lines.push(icsFold('DESCRIPTION:'+icsEscape(t.d)));
+      lines.push('END:VEVENT');
+    });
+  });
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n')+'\r\n';
+}
+function exportICS(){
+  try{
+    const blob=new Blob([buildICS()],{type:'text/calendar;charset=utf-8'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='scheduler-'+todayK+'.ics';
+    document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
+    toast('Calendar file exported. Nothing in your data was changed.');
+  }catch(e){toast('Export failed in this browser.');}
+}
+function parseICS(text){
+  if(typeof text!=='string') return [];
+  const unfolded=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);
+  const events=[];let cur=null;
+  unfolded.forEach(raw=>{
+    const line=raw.trim();
+    if(line==='BEGIN:VEVENT'){cur={};return;}
+    if(line==='END:VEVENT'){if(cur)events.push(cur);cur=null;return;}
+    if(!cur) return;
+    const idx=line.indexOf(':');if(idx<0) return;
+    const head=line.slice(0,idx),val=line.slice(idx+1);
+    const name=head.split(';')[0].toUpperCase();
+    cur[name]=val;
+  });
+  return events.map(ev=>{
+    let start=null,dateOnly=false;
+    const m=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(String(ev.DTSTART||''));
+    if(!m) return null;
+    if(!m[4]) dateOnly=true;
+    const Y=+m[1],M=+m[2]-1,D=+m[3],h=m[4]?+m[4]:9,mi=m[5]?+m[5]:0;
+    start=new Date(Y,M,D,h,mi);
+    let end=null;
+    const em=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(String(ev.DTEND||''));
+    if(em) end=new Date(+em[1],+em[2]-1,+em[3],em[4]?+em[4]:h+1,em[5]?+em[5]:mi);
+    return {summary:String(ev.SUMMARY||'Imported task').slice(0,200),description:String(ev.DESCRIPTION||'').slice(0,1000),
+      start,end,dateOnly,rrule:String(ev.RRULE||'')};
+  }).filter(Boolean);
+}
+let pendingICS=null;
+function importICSFile(input){
+  const f=input&&input.files&&input.files[0];
+  if(!f) return;
+  if(f.size>2*1024*1024){toast('That file is too large to import safely.');input.value='';return;}
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const events=parseICS(String(reader.result||''));
+      if(!events.length){toast('No calendar events found in that file. Your data is unchanged.');input.value='';return;}
+      pendingICS=expandICSEvents(events);
+      previewICSImport();
+    }catch(e){toast('That file could not be read as a calendar. Your data is unchanged.');}
+    input.value='';
+  };
+  reader.onerror=()=>{toast('The file could not be read.');input.value='';};
+  reader.readAsText(f);
+}
+function expandICSEvents(events){
+  const out=[];
+  const horizon=parseLocalDate(todayK);
+  const limit=new Date(horizon.getFullYear(),horizon.getMonth(),horizon.getDate()+56);
+  events.forEach(ev=>{
+    if(!ev.rrule){
+      out.push({dateKey:todayKey(ev.start),title:ev.summary,desc:ev.description,s:ev.start.getHours()*60+ev.start.getMinutes(),e:ev.end?ev.end.getHours()*60+ev.end.getMinutes():ev.start.getHours()*60+ev.start.getMinutes()+60,recurring:false});
+      return;
+    }
+    const rule=ev.rrule.toUpperCase();
+    const byday=/BYDAY=([A-Z,]+)/.exec(rule);
+    const days=byday?byday[1].split(',').map(d=>['SU','MO','TU','WE','TH','FR','SA'].indexOf(d)).filter(d=>d>=0):[ev.start.getDay()];
+    const daily=/FREQ=DAILY/.test(rule);
+    const cursor=new Date(ev.start.getFullYear(),ev.start.getMonth(),ev.start.getDate());
+    let guard=0;
+    while(cursor<=limit&&guard<400){
+      guard++;
+      const match=daily?true:days.includes(cursor.getDay());
+      if(match&&cursor>=new Date(horizon.getFullYear(),horizon.getMonth(),horizon.getDate())){
+        out.push({dateKey:todayKey(cursor),title:ev.summary,desc:ev.description,s:ev.start.getHours()*60+ev.start.getMinutes(),e:ev.end?ev.end.getHours()*60+ev.end.getMinutes():ev.start.getHours()*60+ev.start.getMinutes()+60,recurring:true});
+      }
+      cursor.setDate(cursor.getDate()+1);
+    }
+  });
+  // de-duplicate identical title+date+time
+  const seen={};
+  return out.filter(x=>{
+    const k=x.dateKey+'|'+x.title+'|'+x.s;
+    if(seen[k]) return false;
+    seen[k]=true;return true;
+  });
+}
+function previewICSImport(){
+  const list=pendingICS||[];
+  if(!list.length){toast('Nothing to import.');return;}
+  const byDate={};
+  list.forEach(x=>{byDate[x.dateKey]=(byDate[x.dateKey]||0)+1;});
+  const dates=Object.keys(byDate).sort();
+  const sample=list.slice(0,5).map(x=>`<li>${escapeHtml(x.dateKey)} · ${escapeHtml(fmtTime(minutesToTime(x.s)))} · ${escapeHtml(x.title)}</li>`).join('');
+  const html=`<div class="ed-edit-panel" style="max-width:460px;">
+    <div class="ed-list-title" style="margin-bottom:8px;">${list.length} event${list.length===1?'':'s'} found</div>
+    <div class="ed-list-sub" style="margin-bottom:12px;">They would be added as one-day tasks on ${dates.length} date${dates.length===1?'':'s'}.
+      Existing tasks, categories and history are kept — nothing is replaced.</div>
+    <ul style="font-size:12px;color:#c8dcee;line-height:1.6;margin:0 0 12px 16px;">${sample}${list.length>5?`<li>…and ${list.length-5} more</li>`:''}</ul>
+    <div class="restore-actions">
+      <button class="ed-mini-btn" type="button" onclick="pendingICS=null;closeModal(true)">Cancel</button>
+      <button class="ed-save-btn" type="button" onclick="applyICSImport()">Add ${list.length} task${list.length===1?'':'s'}</button>
+    </div></div>`;
+  openModal('IMPORT CALENDAR',html,'var(--cyan)');
+}
+function minutesToTime(m){const mm=((m%1440)+1440)%1440;return String(Math.floor(mm/60)).padStart(2,'0')+':'+String(mm%60).padStart(2,'0');}
+function applyICSImport(){
+  const list=pendingICS||[];
+  if(!list.length){closeModal(true);return;}
+  const added={};   // dateKey -> [task ids], so Undo removes exactly what was added
+  list.forEach(x=>{
+    const arr=Array.isArray(dayTasks[x.dateKey])?dayTasks[x.dateKey]:(dayTasks[x.dateKey]=[]);
+    const task={id:newTempId(),s:minutesToTime(x.s),e:minutesToTime(x.e),ti:x.title,d:x.desc||'',c:''};
+    arr.push(task);
+    (added[x.dateKey]=added[x.dateKey]||[]).push(task.id);
+  });
+  saveDayTasks();
+  pendingICS=null;closeModal(true);
+  pushUndo('Calendar import',()=>{
+    Object.keys(added).forEach(k=>{
+      const ids=added[k];
+      dayTasks[k]=(dayTasks[k]||[]).filter(t=>ids.indexOf(t.id)===-1);
+      if(!dayTasks[k].length) delete dayTasks[k];
+    });
+    saveDayTasks();render();renderTabs();toast('Calendar import undone.');
+  });
+  render();renderTabs();
+  toast('Imported '+list.length+' task'+(list.length===1?'':'s')+'.');
+}
+
+/* ── Google Calendar (OAuth, client-side, minimum scope) ─────── */
+let gcalToken=null, gcalTokenExp=0, gcalLoading=null;
+function gcalConfigured(){return !!(prefs.gcalClientId&&/^[\w.-]+\.apps\.googleusercontent\.com$/.test(prefs.gcalClientId));}
+function gcalAuthorized(){return !!(gcalToken&&Date.now()<gcalTokenExp-30000);}
+function loadGis(){
+  if(window.google&&window.google.accounts&&window.google.accounts.oauth2) return Promise.resolve(true);
+  if(gcalLoading) return gcalLoading;
+  gcalLoading=new Promise(resolve=>{
+    const sc=document.createElement('script');
+    sc.src='https://accounts.google.com/gsi/client';
+    sc.async=true;sc.defer=true;
+    sc.onload=()=>resolve(!!(window.google&&window.google.accounts&&window.google.accounts.oauth2));
+    sc.onerror=()=>resolve(false);
+    document.head.appendChild(sc);
+  });
+  return gcalLoading;
+}
+function setGcalStatus(kind,text){
+  const el=document.getElementById('gcal-status');
+  if(!el) return;
+  el.className='gcal-status '+kind;
+  el.textContent=text;
+}
+function connectGoogleCalendar(){
+  if(!gcalConfigured()){
+    setGcalStatus('warn','Add an OAuth Web client ID below first — see the setup notes in README.');
+    return;
+  }
+  if(!navigator.onLine){setGcalStatus('warn','You are offline. Reconnect to authorise Google Calendar.');return;}
+  setGcalStatus('pending','Opening Google sign-in…');
+  loadGis().then(ok=>{
+    if(!ok){setGcalStatus('warn','Google sign-in could not load (offline or blocked). Nothing else is affected.');return;}
+    try{
+      const client=google.accounts.oauth2.initTokenClient({
+        client_id:prefs.gcalClientId,
+        scope:'https://www.googleapis.com/auth/calendar.events',
+        callback:(resp)=>{
+          if(resp&&resp.access_token){
+            gcalToken=resp.access_token;
+            gcalTokenExp=Date.now()+(Number(resp.expires_in||3600)*1000);
+            prefs.gcalOn=true;savePrefs(false);
+            setGcalStatus('ok','Authorised for this tab until '+new Date(gcalTokenExp).toLocaleTimeString()+'. Export only when you ask.');
+            toast('Google Calendar authorised. Nothing is exported until you press Export.');
+          }else{
+            setGcalStatus('warn','Authorisation was not granted. No data was sent anywhere.');
+          }
+        },
+        error_callback:(err)=>{setGcalStatus('warn','Google sign-in failed: '+(err&&err.message?err.message:'cancelled')+'. No data was sent.');}
+      });
+      client.requestAccessToken({prompt:''});
+    }catch(e){setGcalStatus('warn','Google sign-in is unavailable in this browser.');}
+  });
+}
+function disconnectGoogleCalendar(){
+  if(gcalToken&&window.google&&google.accounts&&google.accounts.oauth2&&google.accounts.oauth2.revoke){
+    try{google.accounts.oauth2.revoke(gcalToken,()=>{});}catch(e){}
+  }
+  gcalToken=null;gcalTokenExp=0;
+  prefs.gcalOn=false;savePrefs(false);
+  setGcalStatus('',gcalConfigured()?'Not authorised — press Connect to allow export.':'Not configured yet.');
+  toast('Google Calendar disconnected. Only this tab\'s token was revoked — other sessions are managed in your Google Account.');
+}
+function gcalFetch(url,opts){
+  return fetch(url,Object.assign({headers:{'Authorization':'Bearer '+gcalToken,'Content-Type':'application/json'}},opts||{}))
+    .then(r=>{
+      if(r.status===401) throw new Error('expired');
+      if(r.status===403) throw new Error('forbidden');
+      if(r.status===429) throw new Error('rate');
+      if(!r.ok) throw new Error('http'+r.status);
+      return r.json().catch(()=>({}));
+    });
+}
+function exportGoogleCalendar(days){
+  if(!gcalAuthorized()){setGcalStatus('warn','Not authorised — press Connect first. Nothing was exported.');toast('Connect Google Calendar first.');return;}
+  const span=Number(days)||1;
+  const dates=[];
+  for(let i=0;i<span;i++){const d=parseLocalDate(todayK);d.setDate(d.getDate()+i);dates.push(todayKey(d));}
+  const payload=[];
+  dates.forEach(k=>{
+    const g=baseGroupForDate(k);
+    getDayItems(k,g).forEach(it=>{
+      const s=toMinutes(it.b.s);if(s===null) return;
+      const d=parseLocalDate(k);
+      const start=new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(s/60),s%60);
+      const end=new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(blockEndMin(it.b)/60),blockEndMin(it.b)%60);
+      payload.push({key:k+'#'+it.key,summary:it.b.ti,description:it.b.d||'',start,end});
+    });
+  });
+  if(!payload.length){toast('No tasks with times in that range.');return;}
+  setGcalStatus('pending','Checking for existing events…');
+  const q='https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=2500&privateExtendedProperty=schedulerKey';
+  let sent=0,skipped=0,failed=0;
+  gcalFetch(q).then(list=>{
+    const existing={};
+    (list.items||[]).forEach(ev=>{const k=ev.extendedProperties&&ev.extendedProperties.private&&ev.extendedProperties.private.schedulerKey;if(k)existing[k]=true;});
+    const queue=payload.filter(p=>{if(existing[p.key]){skipped++;return false;}return true;});
+    const step=i=>{
+      if(i>=queue.length){
+        setGcalStatus(failed?'warn':'ok',`Exported ${sent}, skipped ${skipped} already present${failed?', '+failed+' failed':''}.`);
+        toast(`Google Calendar: ${sent} added, ${skipped} already there${failed?', '+failed+' failed':''}.`);
+        return;
+      }
+      const p=queue[i];
+      gcalFetch('https://www.googleapis.com/calendar/v3/calendars/primary/events',{method:'POST',body:JSON.stringify({
+        summary:p.summary,description:p.description,
+        start:{dateTime:p.start.toISOString()},end:{dateTime:p.end.toISOString()},
+        extendedProperties:{private:{schedulerKey:p.key}}
+      })}).then(()=>{sent++;step(i+1);}).catch(err=>{
+        failed++;
+        if(err.message==='expired'){gcalToken=null;setGcalStatus('warn','Authorisation expired — press Connect again. '+sent+' events were added before that.');toast('Google authorisation expired. Reconnect to continue.');return;}
+        step(i+1);
+      });
+    };
+    step(0);
+  }).catch(err=>{
+    if(err.message==='expired'){gcalToken=null;setGcalStatus('warn','Authorisation expired — press Connect again.');}
+    else if(err.message==='forbidden'){setGcalStatus('warn','Google refused the request (missing calendar scope). Re-connect and allow calendar access.');}
+    else if(err.message==='rate'){setGcalStatus('warn','Google is rate-limiting requests. Try again later.');}
+    else{setGcalStatus('warn','Google Calendar could not be reached. No local data was changed.');}
+  });
+}
+
+/* ── sync status, queue recovery and conflict handling ──────── */
+const SYNC_META_KEY='sched_sync_meta_v1';
+const PENDING_WRITES_KEY='sched_pending_writes_v1';
+function loadSyncMeta(){try{const r=localStorage.getItem(SYNC_META_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object')?{lastAt:p.lastAt||null,error:p.error||null}:{lastAt:null,error:null};}catch(e){return{lastAt:null,error:null}}}
+let syncMeta=loadSyncMeta();
+function saveSyncMeta(){try{localStorage.setItem(SYNC_META_KEY,JSON.stringify(syncMeta));}catch(e){}}
+function persistPendingWrites(){
+  try{
+    const keys=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt');
+    if(!keys.length){localStorage.removeItem(PENDING_WRITES_KEY);return;}
+    const plain={};
+    keys.forEach(k=>{plain[k]=pendingCloudWrites[k];});
+    localStorage.setItem(PENDING_WRITES_KEY,JSON.stringify(plain));
+  }catch(e){}
+}
+function loadPendingWrites(){
+  try{
+    const r=localStorage.getItem(PENDING_WRITES_KEY);
+    if(!r) return {};
+    const p=JSON.parse(r);
+    return (p&&typeof p==='object'&&!Array.isArray(p))?p:{};
+  }catch(e){return{}}
+}
+let lastLocalWriteAt=0;
+let lastRemoteAt=0;
+let conflictRemote=null;
+function describeSync(){
+  const n=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length;
+  if(!navigator.onLine) return {state:'offline',label:n?('Offline · '+n+' queued'):'Offline · local only'};
+  if(syncMeta.error) return {state:'err',label:'Sync issue — retry'};
+  if(!dbRef) return {state:'offline',label:n?('Local only · '+n+' queued'):'Local only'};
+  if(n) return {state:'syncing',label:'Syncing…'};
+  if(syncMeta.lastAt) return {state:'synced',label:'Synced '+new Date(syncMeta.lastAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})};
+  return {state:'synced',label:'Synced'};
+}
+function refreshSyncChip(){
+  const d=describeSync();
+  const chip=document.getElementById('sync-chip');
+  const lbl=document.getElementById('sync-chip-label');
+  if(!chip||!lbl) return;
+  chip.style.display='flex';
+  chip.className='sync-chip '+d.state;
+  lbl.textContent=d.label;
+  chip.title=syncMeta.error?('Last error: '+syncMeta.error+' — click to retry'):(syncMeta.lastAt?('Last successful sync '+new Date(syncMeta.lastAt).toLocaleString()):'Not synced yet');
+}
+function retrySyncNow(){
+  if(!dbRef){toast('Cloud sync is off — sign in first. Local data is safe.');return;}
+  if(!navigator.onLine){toast('Still offline. Changes stay queued and save locally.');refreshSyncChip();return;}
+  syncMeta.error=null;saveSyncMeta();
+  Object.assign(pendingCloudWrites,loadPendingWrites());
+  flushCloudWrites();
+  toast('Retrying sync…');
+}
+function showConflict(remote){
+  conflictRemote=remote;
+  const el=document.getElementById('conflict-banner');
+  if(!el) return;
+  const at=remote&&remote.__remoteAt?new Date(remote.__remoteAt).toLocaleString():'another device';
+  el.innerHTML=`<b>Another device changed your data.</b> This device also has unsynced edits, so nothing was overwritten.
+    Cloud copy updated ${escapeHtml(at)}.
+    <div class="conflict-actions">
+      <button type="button" onclick="resolveConflict('cloud')">Use the cloud version</button>
+      <button type="button" onclick="resolveConflict('local')">Keep this device and upload</button>
+      <button type="button" onclick="resolveConflict('dismiss')">Decide later</button>
+    </div>`;
+  el.style.display='block';
+}
+function hideConflict(){
+  conflictRemote=null;
+  const el=document.getElementById('conflict-banner');
+  if(el){el.style.display='none';el.innerHTML='';}
+}
+function resolveConflict(choice){
+  const remote=conflictRemote;
+  if(choice==='cloud'&&remote){
+    const clean=Object.assign({},remote);
+    delete clean.__remoteAt;
+    applyCloudData(clean);
+    pendingCloudWrites={};
+    persistPendingWrites();
+    lastRemoteAt=remote.__remoteAt||Date.now();
+    syncMeta.lastAt=Date.now();syncMeta.error=null;saveSyncMeta();
+    hideConflict();
+    renderLegend();renderTabs();renderDateBar();render();renderStreak();
+    toast('Cloud version loaded for this device.');
+  }else if(choice==='local'){
+    pendingCloudWrites=Object.assign({},loadPendingWrites(),{
+      schedule:D,dayGroups:dayGroups,categories:categories,dayTasks:dayTasks,
+      completion:store,scoreArchive:scoreArchive,lateMarks:lateMarks,prefs:prefs
+    });
+    hideConflict();
+    flushCloudWrites();
+    toast('This device\'s version is being uploaded.');
+  }else{
+    hideConflict();
+    toast('Keeping both for now — nothing was lost. Use Restore points to compare.');
+  }
+}
+
+/* ── PWA ─────────────────────────────────────────────────────── */
+function registerServiceWorker(){
+  if(!('serviceWorker' in navigator)) return;
+  if(location.protocol!=='https:'&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1') return;
+  navigator.serviceWorker.register('sw.js').catch(err=>console.warn('Offline caching unavailable:',err&&err.message));
+}
+function installApp(){
+  if(window.__deferredInstall){
+    window.__deferredInstall.prompt();
+    window.__deferredInstall=null;
+    return;
+  }
+  toast('Use your browser menu → “Install app” or “Add to Home screen”.');
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__deferredInstall=e;});
+
+/* ── account / device ───────────────────────────────────────── */
+function deviceLabel(){
+  const ua=navigator.userAgent||'';
+  if(/Android/i.test(ua)) return 'Android browser';
+  if(/iPhone|iPad/i.test(ua)) return 'iOS browser';
+  if(/Mac/i.test(ua)) return 'Mac browser';
+  if(/Windows/i.test(ua)) return 'Windows browser';
+  if(/Linux/i.test(ua)) return 'Linux browser';
+  return 'This browser';
+}
+function signOutThisDevice(){
+  if(!auth){toast('Not signed in.');return;}
+  try{auth.signOut().then(()=>toast('Signed out on this device. Local data stays here.'));}
+  catch(e){toast('Sign-out failed.');}
+}
+
+/* ── preferences (local + cloud) ─────────────────────────────── */
+const PREFS_KEY='sched_prefs_v1';
+const ACCENT_THEMES={
+  azure:{n:'Azure',  a:'#5ce8ff', b:'#2aaa8e'},
+  violet:{n:'Violet',a:'#b39cff', b:'#7c6ec7'},
+  amber:{n:'Amber',  a:'#ffc36b', b:'#c9893a'},
+  rose:{n:'Rose',    a:'#ff9bb5', b:'#c9556f'},
+  mint:{n:'Mint',    a:'#8ff0c8', b:'#2aaa8e'}
+};
+const DEFAULT_PREFS={
+  accent:'azure', fontScale:1, density:'comfortable', animations:'full', contrast:'normal',
+  sections:['stats','insights','extra'], hiddenSections:[],
+  goals:{weeklyHours:10,weeklyTasks:20}, trendWeeks:8,
+  quiet:{on:false,from:'22:00',to:'07:00'}, reminders:false,
+  carryForward:'leave', gcalClientId:'', gcalOn:false
+};
+function normalizePrefs(raw){
+  const out=JSON.parse(JSON.stringify(DEFAULT_PREFS));
+  if(!raw||typeof raw!=='object') return out;
+  if(ACCENT_THEMES[raw.accent]) out.accent=raw.accent;
+  if([0.9,1,1.08,1.18].includes(raw.fontScale)) out.fontScale=raw.fontScale;
+  if(['compact','comfortable'].includes(raw.density)) out.density=raw.density;
+  if(['full','reduced','off'].includes(raw.animations)) out.animations=raw.animations;
+  if(['normal','high'].includes(raw.contrast)) out.contrast=raw.contrast;
+  if(Array.isArray(raw.sections)){
+    const allowed=['stats','insights','extra'];
+    const seen=[];
+    raw.sections.forEach(x=>{if(allowed.includes(x)&&!seen.includes(x))seen.push(x);});
+    allowed.forEach(x=>{if(!seen.includes(x))seen.push(x);});
+    out.sections=seen;
+  }
+  if(Array.isArray(raw.hiddenSections)) out.hiddenSections=raw.hiddenSections.filter(x=>['stats','insights','extra'].includes(x));
+  if(raw.goals&&typeof raw.goals==='object'){
+    const h=Number(raw.goals.weeklyHours), t=Number(raw.goals.weeklyTasks);
+    if(isFinite(h)&&h>=0&&h<=168) out.goals.weeklyHours=h;
+    if(isFinite(t)&&t>=0&&t<=500) out.goals.weeklyTasks=t;
+  }
+  if([4,8,12].includes(raw.trendWeeks)) out.trendWeeks=raw.trendWeeks;
+  if(raw.quiet&&typeof raw.quiet==='object'){
+    const ok=v=>/^\d{2}:\d{2}$/.test(String(v||''));
+    out.quiet={on:!!raw.quiet.on,from:ok(raw.quiet.from)?raw.quiet.from:'22:00',to:ok(raw.quiet.to)?raw.quiet.to:'07:00'};
+  }
+  out.reminders=!!raw.reminders;
+  if(['leave','reschedule','skip'].includes(raw.carryForward)) out.carryForward=raw.carryForward;
+  if(typeof raw.gcalClientId==='string'&&/^[\w.-]+\.apps\.googleusercontent\.com$/.test(raw.gcalClientId.trim())) out.gcalClientId=raw.gcalClientId.trim();
+  out.gcalOn=!!raw.gcalOn;
+  return out;
+}
+function loadPrefs(){
+  try{const r=localStorage.getItem(PREFS_KEY);if(r) return normalizePrefs(JSON.parse(r));}catch(e){}
+  return JSON.parse(JSON.stringify(DEFAULT_PREFS));
+}
+let prefs=loadPrefs();
+function savePrefs(sync){
+  try{localStorage.setItem(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
+  if(sync!==false) cloudSyncField('prefs',prefs);
+}
+function setPref(patch,rerender){
+  prefs=normalizePrefs(Object.assign({},prefs,patch));
+  savePrefs();
+  applyPrefs();
+  if(rerender!==false){render();applyDashboardLayout();}
+}
+function resetPrefs(){
+  const backup=prefs;
+  prefs=JSON.parse(JSON.stringify(DEFAULT_PREFS));
+  savePrefs();applyPrefs();applyDashboardLayout();render();
+  toast('Appearance reset to defaults.','Restore',()=>{prefs=backup;savePrefs();applyPrefs();applyDashboardLayout();render();});
+}
+function applyPrefs(){
+  const t=ACCENT_THEMES[prefs.accent]||ACCENT_THEMES.azure;
+  const root=document.documentElement;
+  root.style.setProperty('--cyan',t.a);
+  root.style.setProperty('--accent-1',t.a);
+  root.style.setProperty('--accent-2',t.b);
+  const body=document.body;
+  body.dataset.density=prefs.density;
+  body.dataset.contrast=prefs.contrast;
+  const prefersReduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  body.dataset.anim=prefersReduced&&prefs.animations==='full'?'reduced':prefs.animations;
+  try{
+    const wrap=document.querySelector('.wrap');
+    if(wrap) wrap.style.zoom=prefs.fontScale!==1?String(prefs.fontScale):'';
+  }catch(e){/* browsers without zoom support keep the default size */}
+}
+
+/* ── dashboard sections: reorder / hide, heatmap always visible ── */
+const SECTION_NODES={stats:()=>document.getElementById('stats'),insights:()=>document.getElementById('insights'),extra:()=>document.getElementById('extra')};
+function applyDashboardLayout(){
+  const host=document.getElementById('day-view')||document.querySelector('.wrap');
+  if(!host) return;
+  prefs.sections.forEach(id=>{
+    const el=SECTION_NODES[id]?SECTION_NODES[id]():null;
+    if(!el) return;
+    el.style.display=prefs.hiddenSections.includes(id)?'none':'';
+    host.appendChild(el);   // re-append in the configured order
+  });
+  const streak=document.querySelector('.streak-section');
+  if(streak){streak.style.display='';} // the heatmap is never hideable
+}
+
+/* ── search + status filters ─────────────────────────────────── */
+let taskSearch='';
+let statusFilter='all';
+function setTaskSearch(v){
+  taskSearch=String(v||'');
+  const inp=document.getElementById('task-search');
+  if(inp&&inp.value!==taskSearch) inp.value=taskSearch;
+  render();
+}
+function setStatusFilter(v){
+  statusFilter=['all','pending','done','missed'].includes(v)?v:'all';
+  render();
+}
+function taskMatchesSearch(it,q){
+  const b=it.b;
+  const cat=getCatByVal(b.c);
+  const hay=[b.ti,b.d,b.notes||'',cat.label||''].join(' ').toLowerCase();
+  if(hay.includes(q)) return true;
+  return (Array.isArray(b.links)?b.links:[]).some(l=>(String(l.label||'')+' '+String(l.url||'')).toLowerCase().includes(q));
+}
+function filterDayItems(items,dateKey,groupName){
+  let out=items;
+  if(catFilter) out=out.filter(it=>it.b.c===catFilter);
+  const q=taskSearch.trim().toLowerCase();
+  if(q) out=out.filter(it=>taskMatchesSearch(it,q));
+  if(statusFilter!=='all'){
+    out=out.filter(it=>{
+      const st=statusFor(dateKey,it.key,it.b,groupName);
+      if(statusFilter==='done') return st==='done'||st==='done-late'||st==='done-locked';
+      if(statusFilter==='missed') return st==='missed'||st==='missed-late';
+      return st==='open'||st==='locked'||st==='untracked';
+    });
+  }
+  return out;
+}
+function renderToolbar(){
+  document.querySelectorAll('.vs-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===dashView?'true':'false'));
+  document.querySelectorAll('.status-chips .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.status===statusFilter?'true':'false'));
+  document.querySelectorAll('.status-chips .chip').forEach(b=>b.classList.toggle('on',b.dataset.status===statusFilter));
+  const u=document.getElementById('undo-btn');
+  if(u) u.disabled=undoStack.length===0;
+}
+
+/* ── day / week / calendar views ─────────────────────────────── */
+let dashView='day';
+function setDashView(v){
+  dashView=['day','week','calendar'].includes(v)?v:'day';
+  render();
+}
+function weekDatesFor(anchorKey){
+  const st=weekStartOf(parseLocalDate(anchorKey));
+  const out=[];
+  for(let i=0;i<7;i++) out.push(todayKey(new Date(st.getFullYear(),st.getMonth(),st.getDate()+i)));
+  return out;
+}
+function renderWeekView(){
+  const host=document.getElementById('week-view');
+  if(!host) return;
+  const dates=weekDatesFor(viewK);
+  host.innerHTML=dates.map(k=>{
+    const g=baseGroupForDate(k);
+    const items=getDayItems(k,g);
+    const shown=taskSearch.trim()?items.filter(it=>taskMatchesSearch(it,taskSearch.trim().toLowerCase())):items;
+    const sc=getDayScore(k);
+    const isToday=k===todayK;
+    const rows=shown.length?shown.slice(0,12).map(it=>{
+      const st=statusFor(k,it.key,it.b,g);
+      const cls=(st==='done'||st==='done-late'||st==='done-locked')?'done':((st==='missed'||st==='missed-late')?'missed':'');
+      const cat=getCatByVal(it.b.c);
+      return `<div class="wk-item ${cls}" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><span class="t">${fmtTime(it.b.s)} · ${escapeHtml(cat.label)}</span>${escapeHtml(it.b.ti)}</div>`;
+    }).join(''):`<div class="wk-empty">${items.length?'No matches':'Nothing planned'}</div>`;
+    return `<div class="wk-col${isToday?' is-today':''}">
+      <button class="wk-head" type="button" onclick="setViewDate('${k}')" aria-label="Open ${escapeAttr(fmtDateLabel(k))}">
+        <span class="wk-day">${WEEKDAY_NAMES[parseLocalDate(k).getDay()]}</span>
+        <span class="wk-date">${parseLocalDate(k).getDate()} ${MONTH_LONG[parseLocalDate(k).getMonth()]}</span>
+        <span class="wk-pct">${sc.total?Math.round(sc.ratio*100)+'% · '+sc.done+'/'+sc.total:'—'}</span>
+      </button>${rows}</div>`;
+  }).join('');
+}
+let calMonthKey=null;
+function renderCalendarView(){
+  const host=document.getElementById('calendar-view');
+  if(!host) return;
+  const base=calMonthKey?parseLocalDate(calMonthKey+'-01'):parseLocalDate(viewK);
+  const y=base.getFullYear(),m=base.getMonth();
+  const first=new Date(y,m,1);
+  const start=weekStartOf(first);
+  const cells=[];
+  for(let i=0;i<42;i++){
+    const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i);
+    const k=todayKey(d);
+    const inMonth=d.getMonth()===m;
+    const sc=inMonth?getDayScore(k):{done:0,total:0,ratio:0};
+    const pct=sc.total?Math.round(sc.ratio*100):null;
+    const cls='cal-cell'+(inMonth?'':' out')+(k===todayK?' today':'');
+    const pctCls=pct===null?'none':(pct>=80?'':(pct>=40?'low':'low'));
+    cells.push(`<div class="${cls}" ${inMonth?`role="button" tabindex="0" onclick="openDayFromCalendar('${k}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDayFromCalendar('${k}')}" aria-label="${escapeAttr(fmtDateLabel(k)+(pct===null?'':', '+pct+'% complete'))}"`:'aria-hidden="true"'}>
+      <span class="dn">${d.getDate()}</span>${inMonth?`<span class="pct ${pctCls}">${pct===null?'—':pct+'%'}</span>`:''}</div>`);
+  }
+  const monthLabel=MONTH_FULL[m]+' '+y;
+  host.innerHTML=`<div class="cal-head">
+      <span class="cal-title">${monthLabel}</span>
+      <div class="cal-nav">
+        <button class="ed-mini-btn" type="button" onclick="shiftCalendarMonth(-1)" aria-label="Previous month">&#8249;</button>
+        <button class="ed-mini-btn" type="button" onclick="calMonthKey=null;renderCalendarView()" aria-label="This month">Today</button>
+        <button class="ed-mini-btn" type="button" onclick="shiftCalendarMonth(1)" aria-label="Next month">&#8250;</button>
+      </div>
+    </div>
+    <div class="cal-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="cal-dow">${d}</div>`).join('')}${cells.join('')}</div>`;
+}
+function shiftCalendarMonth(delta){
+  const base=calMonthKey?parseLocalDate(calMonthKey+'-01'):parseLocalDate(viewK);
+  const d=new Date(base.getFullYear(),base.getMonth()+delta,1);
+  calMonthKey=todayKey(d).slice(0,7);
+  renderCalendarView();
+}
+function openDayFromCalendar(k){
+  setViewDate(k);
+  setDashView('day');
+}
+
+/* ── undo ────────────────────────────────────────────────────── */
+const undoStack=[];
+function pushUndo(label,fn){
+  undoStack.push({label,fn,at:Date.now()});
+  while(undoStack.length>25) undoStack.shift();
+  renderToolbar();
+}
+function undoLast(){
+  const u=undoStack.pop();
+  if(!u) return;
+  try{u.fn();}catch(e){console.error(e);}
+  renderToolbar();
+  toast('Undone: '+u.label);
+}
+function undoStoreSnapshot(dateKey){
+  const prev=JSON.parse(JSON.stringify(store[dateKey]||{}));
+  return ()=>{
+    if(Object.keys(prev).length) store[dateKey]=JSON.parse(JSON.stringify(prev));
+    else delete store[dateKey];
+    saveStore(store);cloudSyncField('completion',store);
+    render();renderStreakCounter();renderDateBar();renderInsights();
+  };
+}
+
+/* ── toast ───────────────────────────────────────────────────── */
+function toast(msg,actionLabel,action){
+  const wrap=document.getElementById('toast-wrap');
+  if(!wrap) return;
+  const el=document.createElement('div');
+  el.className='toast';
+  el.setAttribute('role','status');
+  const span=document.createElement('span');
+  span.textContent=plainText(msg,180);
+  el.appendChild(span);
+  if(actionLabel&&typeof action==='function'){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=actionLabel;
+    b.addEventListener('click',()=>{action();el.remove();});
+    el.appendChild(b);
+  }
+  wrap.appendChild(el);
+  setTimeout(()=>{try{el.remove();}catch(e){}},actionLabel?9000:4200);
+}
+
+/* ── per-row tools (focus, reminder, carry-forward) ─────────── */
+function clearTaskFilters(){
+  taskSearch='';statusFilter='all';catFilter=null;
+  const inp=document.getElementById('task-search');
+  if(inp) inp.value='';
+  render();
+}
+function rowToolsHTML(it,dateKey,groupName,status){
+  const isToday=dateKey===todayK;
+  const open=status==='open';
+  const missed=(status==='missed'||status==='missed-late');
+  const rem=reminderOn(dateKey,it.key);
+  const tools=[];
+  if(isToday&&open) tools.push(`<button class="mini-tool" type="button" onclick="openFocus(${jsArg(it.key)})" aria-label="Focus on ${escapeAttr(it.b.ti)}">Focus</button>`);
+  if(isToday&&open) tools.push(`<button class="mini-tool${rem?' on':''}" type="button" aria-pressed="${rem?'true':'false'}" onclick="toggleReminder(${jsArg(dateKey)},${jsArg(it.key)})" title="Reminder 5 minutes before this task starts (needs notification permission)">${rem?'Bell on':'Remind'}</button>`);
+  if(missed||(!isToday&&status!=='done'&&status!=='done-late'&&status!=='done-locked')) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})">Carry forward</button>`);
+  if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
+  if(!tools.length) return '';
+  return `<div class="row-tools">${tools.join('')}</div>`;
+}
+
+/* ── task details: notes, links, checklist ───────────────────── */
+const CHECK_STATES_KEY='sched_check_states_v1';
+function loadCheckStates(){try{const r=localStorage.getItem(CHECK_STATES_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object'&&!Array.isArray(p))?p:{}}catch(e){return{}}}
+let checkStates=loadCheckStates();
+function saveCheckStates(){try{localStorage.setItem(CHECK_STATES_KEY,JSON.stringify(checkStates));}catch(e){}}
+function checkKey(dateKey,key,i){return dateKey+'#'+key+'#'+i;}
+function toggleCheckState(dateKey,key,i){
+  const k=checkKey(dateKey,key,i);
+  if(checkStates[k]) delete checkStates[k]; else checkStates[k]=true;
+  saveCheckStates();
+  render();
+}
+function taskExtraHTML(it,dateKey){
+  const b=it.b;
+  const notes=String(b.notes||'');
+  const links=Array.isArray(b.links)?b.links:[];
+  const list=Array.isArray(b.checklist)?b.checklist:[];
+  if(!notes&&!links.length&&!list.length) return '';
+  const open=!!expandedTasks[dateKey+'#'+it.key];
+  const count=[notes?1:0,links.length,list.length].reduce((a,c)=>a+c,0);
+  let body='';
+  if(open){
+    body=`<div class="task-extra">
+      ${notes?`<div class="task-notes">${escapeHtml(notes)}</div>`:''}
+      ${links.length?`<div class="task-links">${links.map(l=>safeLinkHTML(l.url,l.label)).join('')}</div>`:''}
+      ${list.length?`<ul class="task-checklist">${list.map((c,i)=>{
+        const done=!!checkStates[checkKey(dateKey,it.key,i)];
+        return `<li class="${done?'done':''}"><input type="checkbox" ${done?'checked':''} aria-label="${escapeAttr(c.t||'Item '+(i+1))}" onchange="toggleCheckState(${jsArg(dateKey)},${jsArg(it.key)},${i})"><span>${escapeHtml(c.t||'')}</span></li>`;
+      }).join('')}</ul>`:''}
+    </div>`;
+  }
+  return `<button class="detail-toggle" type="button" aria-expanded="${open?'true':'false'}" onclick="toggleTaskDetails(${jsArg(dateKey)},${jsArg(it.key)})">${open?'Hide':(count+' detail'+(count===1?'':'s'))}</button>${body}`;
+}
+let expandedTasks={};
+function toggleTaskDetails(dateKey,key){
+  const k=dateKey+'#'+key;
+  expandedTasks[k]=!expandedTasks[k];
+  render();
+}
+
+/* ── reminders state ─────────────────────────────────────────── */
+const REMINDERS_KEY='sched_reminders_v1';
+function loadReminders(){try{const r=localStorage.getItem(REMINDERS_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object'&&!Array.isArray(p))?p:{}}catch(e){return{}}}
+let reminders=loadReminders();
+function saveReminders(){try{localStorage.setItem(REMINDERS_KEY,JSON.stringify(reminders));}catch(e){}cloudSyncField('reminders',reminders);}
+function reminderKey(dateKey,key){return dateKey+'#'+key;}
+function reminderOn(dateKey,key){return !!reminders[reminderKey(dateKey,key)];}
+function toggleReminder(dateKey,key){
+  if(!('Notification' in window)){
+    toast('This browser cannot show reminders. Everything else still works.');
+    return;
+  }
+  const k=reminderKey(dateKey,key);
+  if(reminders[k]){delete reminders[k];saveReminders();render();return;}
+  if(Notification.permission==='default'){
+    Notification.requestPermission().then(p=>{
+      if(p==='granted'){reminders[k]={on:true};saveReminders();render();toast('Reminder set for this task.');}
+      else{toast('Notifications were not allowed — the reminder was not saved.');}
+    }).catch(()=>toast('Notifications could not be enabled in this browser.'));
+    return;
+  }
+  if(Notification.permission==='denied'){toast('Notifications are blocked for this site. Enable them in the browser settings.');return;}
+  reminders[k]={on:true};saveReminders();render();
+  toast('Reminder set for this task.');
+}
+
+/* ── carry-forward for missed tasks ──────────────────────────── */
+const SKIPPED_KEY='sched_skipped_v1';
+function loadSkipped(){try{const r=localStorage.getItem(SKIPPED_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object'&&!Array.isArray(p))?p:{}}catch(e){return{}}}
+let skipped=loadSkipped();
+function saveSkipped(){try{localStorage.setItem(SKIPPED_KEY,JSON.stringify(skipped));}catch(e){}cloudSyncField('skipped',skipped);}
+function isSkipped(dateKey,key){return !!skipped[dateKey+'#'+key];}
+function openCarryForward(dateKey,key){
+  const group=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
+  if(!it) return;
+  const b=it.b;
+  const html=`<div class="ed-edit-panel" style="max-width:420px;">
+    <div class="ed-list-title" style="margin-bottom:8px;">${escapeHtml(b.ti)}</div>
+    <div class="ed-list-sub" style="margin-bottom:14px;">This task was missed on ${escapeHtml(fmtDateLabel(dateKey))}. Choose what happens to it. Completion rules are unchanged — nothing here marks the missed day as done.</div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="ed-mini-btn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'tomorrow')">Reschedule to tomorrow</button>
+      <button class="ed-mini-btn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'today')">Reschedule to today</button>
+      <button class="ed-mini-btn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'skip')">Skip it (keep it marked missed)</button>
+      <button class="ed-mini-btn" type="button" onclick="closeModal()">Leave as missed</button>
+    </div></div>`;
+  openModal('CARRY FORWARD',html,'var(--amber)');
+}
+function carryForwardTo(dateKey,key,mode){
+  const group=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
+  if(!it) return;
+  const b=it.b;
+  if(mode==='skip'){
+    skipped[dateKey+'#'+key]=Date.now();saveSkipped();
+    pushUndo('Skip task',()=>{delete skipped[dateKey+'#'+key];saveSkipped();render();});
+    closeModal(true);render();
+    toast('Marked as skipped — it stays missed in the record.');
+    return;
+  }
+  const target=parseLocalDate(mode==='today'?todayK:todayK);
+  if(mode==='tomorrow') target.setDate(target.getDate()+1);
+  const targetKey=todayKey(target);
+  const task={id:newTempId(),s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c};
+  if(Array.isArray(b.links)) task.links=JSON.parse(JSON.stringify(b.links));
+  if(Array.isArray(b.checklist)) task.checklist=JSON.parse(JSON.stringify(b.checklist));
+  if(b.notes) task.notes=b.notes;
+  const bucket=Array.isArray(dayTasks[targetKey])?dayTasks[targetKey]:(dayTasks[targetKey]=[]);
+  bucket.push(task);
+  saveDayTasks();
+  pushUndo('Carry task forward',()=>{
+    dayTasks[targetKey]=(dayTasks[targetKey]||[]).filter(t=>t.id!==task.id);
+    if(!dayTasks[targetKey].length) delete dayTasks[targetKey];
+    saveDayTasks();toast('Carry-forward undone.');render();
+  });
+  closeModal(true);
+  render();
+  toast('Copied to '+fmtDateLabel(targetKey)+'. The missed day keeps its record.');
+}
+
+/* ── templates ───────────────────────────────────────────────── */
+const TEMPLATES_KEY='sched_templates_v1';
+function loadTemplates(){
+  try{const r=localStorage.getItem(TEMPLATES_KEY);const p=r?JSON.parse(r):[];
+    if(!Array.isArray(p)) return [];
+    return p.filter(t=>t&&typeof t==='object'&&typeof t.name==='string'&&t.schedule&&typeof t.schedule==='object'&&t.dayGroups&&typeof t.dayGroups==='object')
+            .map(t=>({id:String(t.id||('t'+Math.random().toString(36).slice(2,8))),name:plainText(t.name,60),createdAt:t.createdAt||new Date().toISOString(),schedule:t.schedule,dayGroups:t.dayGroups}));
+  }catch(e){return[]}
+}
+let templates=loadTemplates();
+function saveTemplates(){try{localStorage.setItem(TEMPLATES_KEY,JSON.stringify(templates));}catch(e){}cloudSyncField('templates',templates);}
+function openSaveTemplate(){
+  const html=`<div class="ed-edit-panel" style="max-width:400px;">
+    <div class="ed-list-title" style="margin-bottom:8px;">Save this routine as a template</div>
+    <div class="ed-list-sub" style="margin-bottom:12px;">Templates store the weekly groups and their tasks. Categories, one-day tasks and history are not touched.</div>
+    <label class="ed-field" style="display:block;">
+      <span style="display:block;font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px;">Template name</span>
+      <input type="text" id="tpl-name" maxlength="60" placeholder="Exam week" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.04);color:var(--text);font-family:'Rajdhani',sans-serif;font-size:13px;">
+    </label>
+    <div class="ed-actions-bar" style="position:static;background:none;padding:14px 0 0;">
+      <button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>
+      <button class="ed-save-btn" type="button" onclick="commitSaveTemplate()">Save template</button>
+    </div></div>`;
+  openModal('SAVE TEMPLATE',html,'var(--cyan)');
+  setTimeout(()=>{const el=document.getElementById('tpl-name');if(el) el.focus();},250);
+}
+function commitSaveTemplate(){
+  const input=document.getElementById('tpl-name');
+  const name=plainText((input&&input.value||'').trim(),60);
+  if(!name){toast('Give the template a name first.');return;}
+  templates.push({id:'t'+Date.now().toString(36),name:name,createdAt:new Date().toISOString(),
+    schedule:deepClone(D),dayGroups:deepCloneGroups(dayGroups)});
+  saveTemplates();
+  closeModal(true);
+  toast('Template "'+name+'" saved.');
+  if(document.getElementById('ed-section-body')) renderEditorSection();
+}
+function openApplyTemplate(id){
+  const t=templates.find(x=>x.id===id);
+  if(!t) return;
+  const taskCount=Object.keys(t.schedule).reduce((n,k)=>n+((t.schedule[k].blocks||[]).length),0);
+  const curCount=Object.keys(D).reduce((n,k)=>n+((D[k].blocks||[]).length),0);
+  const html=`<div class="ed-edit-panel" style="max-width:430px;">
+    <div class="ed-list-title" style="margin-bottom:8px;">Apply "${escapeHtml(t.name)}"</div>
+    <div class="ed-list-sub" style="margin-bottom:12px;">This replaces the weekly groups and their tasks with the template's version.
+      It does <b>not</b> touch categories, one-day tasks, completion history or the streak archive.</div>
+    <div class="restore-box" style="margin-top:0;">
+      <ul class="restore-facts">
+        <li>${taskCount} task${taskCount===1?'':'s'} in ${Object.keys(t.schedule).length} group${Object.keys(t.schedule).length===1?'':'s'}</li>
+        <li>currently ${curCount} task${curCount===1?'':'s'} in ${Object.keys(D).length} group${Object.keys(D).length===1?'':'s'}</li>
+      </ul>
+      <div class="restore-warn">A snapshot of your current data is saved first, so this can be undone.</div>
+      <div class="restore-actions">
+        <button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>
+        <button class="ed-save-btn" type="button" onclick="applyTemplate(${jsArg(id)})">Apply template</button>
+      </div>
+    </div></div>`;
+  openModal('APPLY TEMPLATE',html,'var(--amber)');
+}
+function applyTemplate(id){
+  const t=templates.find(x=>x.id===id);
+  if(!t){closeModal(true);return;}
+  const snap=captureSnapshot('Before applying template');
+  D=deepClone(t.schedule);
+  dayGroups=deepCloneGroups(t.dayGroups);
+  Object.keys(dayGroups).forEach(k=>{if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};});
+  DAY_TYPE=buildDayTypeMap(dayGroups);
+  todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];
+  if(!D[active]||!dayGroups[active]) active=todayDayType;
+  saveSchedule();saveDayGroups();flushCloudWrites();
+  closeModal(true);
+  renderLegend();renderTabs();renderDateBar();render();renderStreak();
+  toast('Template applied. A snapshot of the previous version was saved.',snap?'Undo':'',snap?()=>restoreSnapshot(snap.id):null);
+}
+
+function tick(){
+  now=new Date();
+  const newTodayK=todayKey(now);
+  if(newTodayK!==todayK){
+    // If the user was sitting on "today", follow the date rollover. If they
+    // were browsing another date, keep them there.
+    const wasFollowingToday=(viewK===todayK);
+    foldLiveIntoArchive(todayK);   // the day that just ended keeps its frozen part
+    todayK=newTodayK;
+    if(wasFollowingToday) viewK=todayK;
+    DAY_TYPE=buildDayTypeMap(dayGroups);
+    todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
+    if(viewK===todayK) active=todayDayType;
+    renderLegend();renderTabs();renderDateBar();render();renderStreak();}
+  nowMin=now.getHours()*60+now.getMinutes();
+  updateClock();
+  if(focusState) updateFocusUI();}
