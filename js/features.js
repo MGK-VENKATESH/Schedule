@@ -1081,10 +1081,7 @@ function syncPrefsNow(){
   flushCloudWrites();
   toast('Uploading this layout to your account…');
 }
-function openCardSettings(){
-  openEditor();
-  setTimeout(()=>{if(typeof switchEditorSection==='function') switchEditorSection('settings');},60);
-}
+function openCardSettings(){ openSettingsPanel(); }
 function resetPrefs(){
   const backup=prefs;
   prefs=JSON.parse(JSON.stringify(DEFAULT_PREFS));
@@ -1385,6 +1382,119 @@ function openDayFromCalendar(k){
   setDashView('day');
 }
 
+/* ═══════════════════════════════════════════════════════════════
+   QUICK ADD (home-page "+" button)
+   ---------------------------------------------------------------
+   Adds a task without opening the whole editor: either a ONE-DAY task
+   (lives on the chosen date only) or a REPEATING task (lives on a day
+   group and repeats every week). It writes through the same stores and
+   savers the editor uses, so the shapes are identical, and it is
+   undoable like every other change.
+   ═══════════════════════════════════════════════════════════════ */
+function quickAddTime(offsetMin){
+  const d=new Date();
+  const m=d.getHours()*60+d.getMinutes()+offsetMin;
+  const h=Math.round(m/30)*30;                    // round to a half hour
+  return minutesToTime(((h%1440)+1440)%1440);
+}
+function openQuickAdd(){
+  const groups=getKeys();
+  const cats=categories.map(c=>`<option value="${escapeAttr(c.v)}">${escapeHtml(c.label)}</option>`).join('');
+  const groupOpts=groups.map(g=>`<option value="${escapeAttr(g)}">${escapeHtml(g)}</option>`).join('');
+  const html=`<div class="qa-panel">
+    <div class="ed-list-title" style="margin-bottom:6px;">Add a task</div>
+    <div class="ed-list-sub" style="margin-bottom:12px;">A <b>one-day</b> task exists only on the date you pick. A <b>repeating</b> task lives on a day group and comes back every week — exactly like the ones in the editor.</div>
+    <div class="qa-grid">
+      <div class="qa-field qa-full"><label for="qa-scope">Type</label>
+        <select id="qa-scope" onchange="quickAddSyncFields()">
+          <option value="once">One-day task</option>
+          <option value="repeat">Repeating task</option>
+        </select></div>
+      <div class="qa-field" id="qa-date-field"><label for="qa-date">Date</label>
+        <input type="date" id="qa-date" value="${escapeAttr(viewK)}"></div>
+      <div class="qa-field" id="qa-group-field" style="display:none;"><label for="qa-group">Day group</label>
+        <select id="qa-group">${groupOpts}</select></div>
+      <div class="qa-field qa-full"><label for="qa-title">Task</label>
+        <input type="text" id="qa-title" maxlength="120" placeholder="What will you do?" autocomplete="off"></div>
+      <div class="qa-field"><label for="qa-start">Start</label>
+        <input type="time" id="qa-start" value="${escapeAttr(quickAddTime(0))}"></div>
+      <div class="qa-field"><label for="qa-end">End</label>
+        <input type="time" id="qa-end" value="${escapeAttr(quickAddTime(60))}"></div>
+      <div class="qa-field qa-full"><label for="qa-cat">Category</label>
+        <select id="qa-cat">${cats||'<option value="">No categories yet</option>'}</select></div>
+    </div>
+    <div class="qa-error" id="qa-error" role="alert"></div>
+    <div class="ed-backup-row" style="margin-top:12px;">
+      <button class="mini-tool" type="button" onclick="closeModal(true)">Cancel</button>
+      <button class="ed-save-btn" type="button" onclick="saveQuickAdd()" style="flex:1;min-width:140px;">Add task</button>
+    </div>
+    <div class="qa-note">Times are 24-hour (HH:MM). Nothing is deleted — this only adds.</div>
+  </div>`;
+  openModal('ADD A TASK',html,'var(--cyan)');
+  quickAddSyncFields();
+  setTimeout(()=>{const t=document.getElementById('qa-title');if(t) t.focus();},80);
+}
+function quickAddSyncFields(){
+  const scope=(document.getElementById('qa-scope')||{}).value||'once';
+  const df=document.getElementById('qa-date-field');
+  const gf=document.getElementById('qa-group-field');
+  if(df) df.style.display=scope==='once'?'':'none';
+  if(gf) gf.style.display=scope==='repeat'?'':'none';
+}
+function quickAddError(msg){
+  const el=document.getElementById('qa-error');
+  if(el) el.textContent=msg||'';
+  return false;
+}
+function saveQuickAdd(){
+  const val=id=>{const el=document.getElementById(id);return el?String(el.value||''):'';};
+  const scope=val('qa-scope')==='repeat'?'repeat':'once';
+  const title=plainText(val('qa-title').trim(),120);
+  const s=val('qa-start'), e=val('qa-end');
+  const cat=val('qa-cat');
+  if(!title) return quickAddError('Give the task a name.');
+  if(!/^\d{1,2}:\d{2}$/.test(s)||!/^\d{1,2}:\d{2}$/.test(e)) return quickAddError('Start and end are required (HH:MM).');
+  if(toMinutes(e)<=toMinutes(s)) return quickAddError('The end time must be after the start time.');
+  if(!cat||!categories.some(c=>c.v===cat)) return quickAddError('Pick a category first — add one in Edit → Categories.');
+
+  if(scope==='once'){
+    const date=val('qa-date');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return quickAddError('Pick a date for the one-day task.');
+    const before=deepClone(dayTasks);
+    const task={id:newTempId(),s:s,e:e,ti:title,d:'',c:cat};
+    if(!Array.isArray(dayTasks[date])) dayTasks[date]=[];
+    dayTasks[date].push(task);
+    saveDayTasks();
+    pushUndo('add a one-day task',()=>{dayTasks=before;saveDayTasks();render();});
+    closeModal(true);
+    setViewDate(date);
+    if(typeof setDashView==='function') setDashView('day');
+    toast('Added "'+plainText(title,40)+'" on '+fmtDateLabel(date)+'.');
+    return true;
+  }
+
+  const group=val('qa-group');
+  if(!group||!dayGroups[group]) return quickAddError('Pick a day group for the repeating task.');
+  const before=deepClone(D);
+  if(!D[group]) D[group]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
+  if(!Array.isArray(D[group].blocks)) D[group].blocks=[];
+  D[group].blocks.push({s:s,e:e,ti:title,d:'',c:cat,id:newBlockId()});
+  saveSchedule();
+  pushUndo('add a repeating task',()=>{D=before;saveSchedule();render();});
+  closeModal(true);
+  const target=nextOccurrenceForGroup(group);
+  setViewDate(target);
+  if(typeof setDashView==='function') setDashView('day');
+  toast('Added "'+plainText(title,40)+'" to '+(groupDayNames(group)||group)+'.');
+  return true;
+}
+
+/* The gear on the home page: straight to the editor's Settings tab. */
+function openSettingsPanel(){
+  openEditor();
+  switchEditorSection('settings');
+}
+
 /* ── undo ────────────────────────────────────────────────────── */
 const undoStack=[];
 function pushUndo(label,fn){
@@ -1470,13 +1580,24 @@ function rowToolsHTML(it,dateKey,groupName,status){
   const rem=reminderOn(dateKey,it.key);
   const tools=[];
   const pinned=isItemPinned(it);
-  tools.push(`<button class="mini-tool pin-tool${pinned?' on':''}" type="button" aria-pressed="${pinned?'true':'false'}"`
-    +` onclick="togglePin(${jsArg(dateKey)},${jsArg(it.key)})" aria-label="${pinned?'Unpin':'Pin'} ${escapeAttr(taskTitleOf(it))}"`
-    +` title="${pinned?'Unpin this task':'Pin this task to the top of the day'}">${pinned?'Pinned':'Pin'}</button>`);
+  /* Pin and Reschedule only make sense for tasks that actually count toward the
+     streak / streak map. A break, lunch or other untracked category is neutral
+     by design, so those two actions are just noise on its row. (A task that was
+     rescheduled counts even in an untracked category — see liveDayScore — so it
+     keeps them.) */
+  const countedForStreak=getTrackedCats().has(it.b.c)||!!it.b.moved;
+  if(countedForStreak&&(!done||pinned)){
+    // Completed rows lose the Pin action; a row that is ALREADY pinned keeps it,
+    // so a pin can never become impossible to remove.
+    tools.push(`<button class="mini-tool pin-tool${pinned?' on':''}" type="button" aria-pressed="${pinned?'true':'false'}"`
+      +` onclick="togglePin(${jsArg(dateKey)},${jsArg(it.key)})" aria-label="${pinned?'Unpin':'Pin'} ${escapeAttr(taskTitleOf(it))}"`
+      +` title="${pinned?'Unpin this task':'Pin this task to the top of the day'}">${pinned?'Pinned':'Pin'}</button>`);
+  }
   if(isToday&&open) tools.push(`<button class="mini-tool" type="button" onclick="openFocus(${jsArg(it.key)})" aria-label="Focus on ${escapeAttr(it.b.ti)}">Focus</button>`);
   if(isToday&&open) tools.push(`<button class="mini-tool${rem?' on':''}" type="button" aria-pressed="${rem?'true':'false'}" onclick="toggleReminder(${jsArg(dateKey)},${jsArg(it.key)})" title="Reminder 5 minutes before this task starts (needs notification permission)">${rem?'Bell on':'Remind'}</button>`);
-  if(!done) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
+  if(countedForStreak&&!done) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
+  if(!tools.length) return '';   // nothing useful to offer on this row
   return `<div class="row-tools">${tools.join('')}</div>`;
 }
 

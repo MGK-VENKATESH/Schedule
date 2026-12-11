@@ -143,7 +143,25 @@ focus timer all work offline. Cloud data is never written into the shared cache.
 
 ## 4. Everyday behaviour worth knowing
 
-* **Reschedule** (the button on every task that is not done) opens a picker with
+* **Three home-page actions, side by side.** **＋ Add**, **✎ Edit** and
+  **⚙ Settings** sit next to the clock as icons; hovering (or focusing with the
+  keyboard) expands the icon into **icon + word**. On touch screens the words
+  are always visible, and each button keeps an `aria-label`, so an icon is never
+  a guess.
+  * **＋** opens **Add a task**: pick *one-day* (with a date) or *repeating*
+    (with a day group), then name, start, end and category. It validates the
+    times, writes through the same stores the editor uses, jumps to the date
+    where the task now lives, and is undoable — no need to open the editor.
+  * **✎** opens the editor on **Tasks**, and the tabs read **Tasks →
+    Categories → Groups → Settings**.
+  * **⚙** goes straight to the editor's **Settings** tab.
+* **Only meaningful row actions are shown.** A task whose category does **not**
+  count for the streak/heatmap (breaks, lunch, sleep …) gets no **Pin** and no
+  **Reschedule** button — those actions are noise on a neutral block. A task
+  that is already **completed** loses the Pin action too (a task pinned *before*
+  it was completed keeps its button, so a pin can always be removed). Any task
+  that was **rescheduled** keeps both, because it does count.
+* **Reschedule** (the button on every counted task that is not done) opens a picker with
   a **new date, start and end time**. Only future moments are accepted: the date
   must be today or later, and a start time that has already passed today is
   rejected with an explanation. `Today` / `Tomorrow` / `In a week` fill the
@@ -171,7 +189,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r10`), and the service worker is **network-first for its
+  a version query (`?v=r12`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
@@ -186,7 +204,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   The category filter narrows results too (the status chips stay a day-view
   filter), results are capped at 60, the count is announced to screen readers,
   and clearing the box restores the normal day view.
-* **Pin tasks.** Every row has a **Pin** button (also on past days). Pinned
+* **Pin tasks.** Every counted row has a **Pin** button (also on past days). Pinned
   tasks float to the top of their day in time order, get a badge, and stay
   pinned when you reorder blocks in the editor — pins are keyed by a stable,
   additive task id, never by position. Unpinning (or Undo) puts the task back
@@ -197,8 +215,9 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   **Deep work** shows this week's focus hours, the session count and the change
   against last week, with a **History** button listing the last 10 sessions
   (✓ done / ✗ stopped). The log is trimmed to the 200 newest sessions.
-* **Streak records.** The streak badge also shows **Best: N (date)**, and
-  **Records** opens the best streak, the days on record, the **breaks**
+* **Streak records.** The home page shows the **current** streak only; the best
+  streak lives in **Records** (next to the streak), which opens the best streak,
+  the days on record, the **breaks**
   (a day that ended a streak) and the **recoveries** (getting back to that
   length), newest first. History is backfilled once from the days already in
   the heatmap range and is then updated incrementally — never recomputed

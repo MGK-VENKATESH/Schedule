@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="Scheduler">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="css/styles.css?v=r11">
+<link rel="stylesheet" href="css/styles.css?v=r12">
 
 <!-- ══ FIREBASE (Cloud Sync) ══
      Fill in YOUR_FIREBASE_CONFIG below with the values from
@@ -83,10 +83,20 @@
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
       <button class="sync-chip offline" id="sync-chip" style="display:none;" type="button" onclick="retrySyncNow()" title="Cloud sync status — click to retry"><span class="sync-dot"></span><span id="sync-chip-label">Local only</span></button>
       <span class="auth-user-chip" id="auth-user-chip" style="display:none;"></span>
-      <button class="edit-btn" onclick="openEditor()" aria-label="Edit schedule">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        EDIT
-      </button>
+      <div class="home-actions" role="group" aria-label="Quick actions">
+        <button class="ha-btn ha-add" type="button" onclick="openQuickAdd()" aria-label="Add a task for one day or a repeating one" title="Add a task">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="ha-label">Add</span>
+        </button>
+        <button class="ha-btn ha-edit" type="button" onclick="openEditor()" aria-label="Edit tasks, categories and groups" title="Edit tasks, categories and groups">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span class="ha-label">Edit</span>
+        </button>
+        <button class="ha-btn ha-settings" type="button" onclick="openSettingsPanel()" aria-label="Open settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 8.9v.1a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+          <span class="ha-label">Settings</span>
+        </button>
+      </div>
       <button class="signout-btn" id="signout-btn" onclick="signOutUser()" style="display:none;">Sign out</button>
     </div>
   </div>
@@ -185,11 +195,11 @@
   </div>
 </div>
 
-<script src="js/storage-sync.js?v=r11"></script>
-<script src="js/schedule-logic.js?v=r11"></script>
-<script src="js/rendering.js?v=r11"></script>
-<script src="js/features.js?v=r11"></script>
-<script src="js/effects.js?v=r11"></script>
-<script src="js/main.js?v=r11"></script>
+<script src="js/storage-sync.js?v=r12"></script>
+<script src="js/schedule-logic.js?v=r12"></script>
+<script src="js/rendering.js?v=r12"></script>
+<script src="js/features.js?v=r12"></script>
+<script src="js/effects.js?v=r12"></script>
+<script src="js/main.js?v=r12"></script>
 </body>
 </html>
