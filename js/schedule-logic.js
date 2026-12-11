@@ -50,7 +50,7 @@ function updateClock(){const n=new Date();let h=n.getHours();const ap=h>=12?'PM'
 const QUOTES=["Discipline beats motivation.","Small progress every day compounds.","Consistency creates opportunities.","Do the work even when you don't feel like it.","Success is earned daily.","The grind is the goal.","One more application. One more question.","Future you is watching. Don't embarrass him.","Comfort is the enemy of achievement.","Show up. Every single day.","Results don't care about your mood.","Be the person who didn't quit.","Hard work quietly defeats talent.","Every expert was once a beginner.","The gap between where you are and where you want to be is called work.","Stack small wins. Build momentum.","Tired is temporary. Regret lasts forever.","Your future self is built today.","No shortcuts. No excuses. No regrets.","Pressure creates diamonds.","One focused hour beats five distracted ones.","Chase progress, not perfection.","Rejection is redirection.","The best time to start was yesterday. The next best time is now.","Outwork your doubts.","Make today's effort tomorrow's advantage.","Ambition without action is daydreaming.","Every no is closer to a yes.","Earn the right to rest.","Mission incomplete. Keep going."];
 const QUOTE_STORE_KEY='mc_quote_state_v1';
 function getQuoteState(){try{const r=localStorage.getItem(QUOTE_STORE_KEY);if(r){const p=JSON.parse(r);if(p&&typeof p.idx==='number'&&p.ts)return p;}}catch(e){}return{idx:0,ts:Date.now()};}
-function saveQuoteState(s){try{localStorage.setItem(QUOTE_STORE_KEY,JSON.stringify(s));}catch(e){}cloudSyncField('quote',s);}
+function saveQuoteState(s){try{lsSet(QUOTE_STORE_KEY,JSON.stringify(s));}catch(e){}cloudSyncField('quote',s);}
 function getCurrentQuote(){let state=getQuoteState();const now=Date.now();const hoursPassed=Math.floor((now-state.ts)/(1000*60*60));if(hoursPassed>0){state.idx=(state.idx+hoursPassed)%QUOTES.length;state.ts=state.ts+(hoursPassed*60*60*1000);saveQuoteState(state);}return{idx:state.idx,quote:QUOTES[state.idx]};}
 function getMinutesUntilNextQuote(){const state=getQuoteState();const now=Date.now();const msUntilNext=3600000-((now-state.ts)%3600000);return Math.ceil(msUntilNext/60000);}
 
@@ -123,6 +123,38 @@ function normalizeCategory(cat){
   };
 }
 
+/* ── storage writes ───────────────────────────────────────────────
+   Every setter below used to swallow a QuotaExceededError, so the app said
+   "saved" while nothing had been written (a full device silently lost the
+   change). Writes go through lsSet(), which reports the failure once, and the
+   core saves retry after freeing the cheapest data (old snapshots).
+   localStorage is the only contract here: same keys, same JSON shapes. */
+let storageWarnedAt=0;
+function storageWriteFailed(key,e){
+  const quota=!!(e&&(e.name==='QuotaExceededError'||e.name==='NS_ERROR_DOM_QUOTA_REACHED'||e.code===22||e.code===1014));
+  if(!quota) return;
+  const t=Date.now();
+  if(t-storageWarnedAt<20000) return;   // one message per burst of writes
+  storageWarnedAt=t;
+  try{console.warn('localStorage write failed for',key,e);}catch(_){}
+  if(typeof toast==='function'){
+    toast('This device is out of storage — the last change was not saved. Export a backup, then clear old snapshots in Settings → Backups.');
+  }
+}
+function lsSet(key,value){
+  try{localStorage.setItem(key,value);return true;}
+  catch(e){storageWriteFailed(key,e);return false;}
+}
+/* Core data gets one more try after dropping the recoverable extras. */
+function lsSetWithRetry(key,value){
+  if(lsSet(key,value)) return true;
+  try{
+    localStorage.removeItem('sched_snapshots_v1');
+    localStorage.removeItem('sched_reminder_log_v1');
+  }catch(e){}
+  return lsSet(key,value);
+}
+
 function loadCategories(){
   try{
     const r=localStorage.getItem(CAT_STORE_KEY);
@@ -134,7 +166,7 @@ function loadCategories(){
 }
 function saveCategories(){
   const normalized=categories.map(normalizeCategory);
-  try{localStorage.setItem(CAT_STORE_KEY,JSON.stringify(normalized));}catch(e){}
+  lsSetWithRetry(CAT_STORE_KEY,JSON.stringify(normalized));
   cloudSyncField('categories',normalized);
 }
 let categories=loadCategories();
@@ -198,7 +230,7 @@ function loadDayGroups(){
   }catch(e){}
   return deepCloneGroups(DEFAULT_DAY_GROUPS);
 }
-function saveDayGroups(){try{localStorage.setItem(GROUP_CONFIG_KEY,JSON.stringify(dayGroups));}catch(e){}cloudSyncField('dayGroups',dayGroups);}
+function saveDayGroups(){lsSetWithRetry(GROUP_CONFIG_KEY,JSON.stringify(dayGroups));cloudSyncField('dayGroups',dayGroups);}
 let dayGroups=loadDayGroups();
 function buildDayTypeMap(groups){
   const map={};
@@ -316,7 +348,7 @@ function saveSchedule(){
   // Additive ids are minted in memory at load and persisted by this ordinary
   // save — an existing id is never regenerated (pins are keyed by it).
   ensureBlockIds();
-  try{localStorage.setItem(SCHEDULE_STORE_KEY,JSON.stringify(D));}catch(e){}
+  lsSetWithRetry(SCHEDULE_STORE_KEY,JSON.stringify(D));
   cloudSyncField('schedule',D);
 }
 /* Optional stable id for schedule blocks (round 11). Old data simply lacks it;
@@ -367,7 +399,7 @@ function loadStore(){
     return out;
   }catch(e){return{}}
 }
-function saveStore(s){try{localStorage.setItem(STORE_KEY,JSON.stringify(s))}catch(e){}}
+function saveStore(s){lsSetWithRetry(STORE_KEY,JSON.stringify(s));}
 /* Completion data is synced as a single 'completion' field (the whole map,
    keyed by date) rather than dotted per-day paths — Firestore's set(...,
    {merge:true}) does NOT treat dotted keys in a plain object as nested
@@ -446,6 +478,12 @@ function normalizeDayTasks(raw){
           toE:time(t.moved.toE)||'',
           at:String(t.moved.at||'').slice(0,40)
         };
+        /* Round 18 provenance — additive, and it must survive a reload: the
+           "one reschedule per task" rule looks for exactly these two fields. */
+        const fromId=String(t.moved.fromId||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,40);
+        if(fromId) task.moved.fromId=fromId;
+        const fromKey=String(t.moved.fromKey==null?'':t.moved.fromKey).slice(0,40);
+        if(fromKey) task.moved.fromKey=fromKey;
       }
       list.push(task);
     });
@@ -462,8 +500,107 @@ function saveDayTasks(){
   Object.keys(dayTasks).forEach(k=>{
     if(!Array.isArray(dayTasks[k])||!dayTasks[k].length) delete dayTasks[k];
   });
-  try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
+  lsSetWithRetry(DAY_TASKS_KEY,JSON.stringify(dayTasks));
   cloudSyncField('dayTasks',dayTasks);
+}
+/* ── TASK POSITIONS ────────────────────────────────────────────────
+   Completion (store), late marks, reminders, checklist ticks and skips are
+   keyed by a recurring task's POSITION inside its day group (one-day tasks
+   are keyed by their id). The editor can re-sort, insert, delete or move a
+   task, so those positions move — and an unmapped key would silently move a
+   tick (and a whole day's percentage) to a different task. This walks every
+   stored date and rewrites the key through the task's stable id, dropping
+   keys whose task is gone. Called by saveEditor(), the only place the editor
+   commits. */
+function blockIdsOfSchedule(schedule,group){
+  const blocks=(schedule&&schedule[group]&&Array.isArray(schedule[group].blocks))?schedule[group].blocks:[];
+  return blocks.map(b=>String((b&&b.id)||''));
+}
+function remapTaskPositions(oldSchedule,oldGroups){
+  if(!oldSchedule||!oldGroups) return false;
+  const oldType=buildDayTypeMap(oldGroups);
+  const newType=buildDayTypeMap(dayGroups);
+  const oldFallback=Object.keys(oldGroups)[0]||'';
+  const newFallback=getKeys()[0]||'';
+  const dateKeys=new Set();
+  const addDate=k=>{if(/^\d{4}-\d{2}-\d{2}$/.test(String(k))) dateKeys.add(String(k));};
+  Object.keys(store||{}).forEach(addDate);
+  Object.keys(dayTasks||{}).forEach(addDate);
+  [typeof lateMarks!=='undefined'?lateMarks:null,typeof reminders!=='undefined'?reminders:null,
+   typeof skipped!=='undefined'?skipped:null,typeof checkStates!=='undefined'?checkStates:null].forEach(map=>{
+    Object.keys(map||{}).forEach(k=>addDate(String(k).slice(0,10)));
+  });
+  const maps={};
+  dateKeys.forEach(dateKey=>{
+    const wd=parseLocalDate(dateKey).getDay();
+    const oldGroup=oldType[wd]||oldFallback;
+    const newGroup=newType[wd]||newFallback;
+    if(!oldGroup||!newGroup) return;
+    const oldIds=blockIdsOfSchedule(oldSchedule,oldGroup);
+    const newIds=blockIdsOfSchedule(D,newGroup);
+    const map={};
+    let useful=false;
+    for(let i=0;i<oldIds.length;i++){
+      const id=oldIds[i];
+      if(!id) continue;
+      const j=newIds.indexOf(id);
+      map[i]=j>=0?j:-1;
+      if(j!==i) useful=true;
+    }
+    if(useful) maps[dateKey]=map;
+  });
+  let changed=false;
+  const mapped=(dateKey,rawKey)=>{
+    const m=maps[dateKey];
+    if(!m) return rawKey;
+    if(!/^\d+$/.test(String(rawKey))) return rawKey;      // one-day task id
+    const j=m[Number(rawKey)];
+    return j===undefined?rawKey:(j<0?null:j);
+  };
+  /* store: { "YYYY-MM-DD": { position|id: true } } */
+  Object.keys(store||{}).forEach(dateKey=>{
+    if(!maps[dateKey]) return;
+    const day=store[dateKey];
+    if(!day||typeof day!=='object') return;
+    const next={};
+    Object.keys(day).forEach(k=>{
+      const nk=mapped(dateKey,k);
+      if(nk===null){changed=true;return;}
+      if(nk!==k) changed=true;
+      next[nk]=day[k];
+    });
+    if(Object.keys(next).length) store[dateKey]=next;
+    else {delete store[dateKey];changed=true;}
+  });
+  /* prefixed maps: "YYYY-MM-DD#position[#item]" */
+  const rewritePrefixed=obj=>{
+    if(!obj||typeof obj!=='object') return;
+    const next={};
+    Object.keys(obj).forEach(k=>{
+      const m=/^(\d{4}-\d{2}-\d{2})#([^#]+)(#.*)?$/.exec(k);
+      if(!m){next[k]=obj[k];return;}
+      const nk=mapped(m[1],m[2]);
+      if(nk===null){changed=true;return;}
+      const out=m[1]+'#'+nk+(m[3]||'');
+      if(out!==k) changed=true;
+      next[out]=obj[k];
+    });
+    Object.keys(obj).forEach(k=>{delete obj[k];});
+    Object.assign(obj,next);
+  };
+  if(typeof lateMarks!=='undefined') rewritePrefixed(lateMarks);
+  if(typeof reminders!=='undefined') rewritePrefixed(reminders);
+  if(typeof skipped!=='undefined') rewritePrefixed(skipped);
+  if(typeof checkStates!=='undefined') rewritePrefixed(checkStates);
+  if(changed){
+    saveStore(store);
+    if(typeof cloudSyncField==='function') cloudSyncField('completion',store);
+    if(typeof saveLateMarks==='function') saveLateMarks();
+    if(typeof saveReminders==='function') saveReminders();
+    if(typeof saveSkipped==='function') saveSkipped();
+    if(typeof saveCheckStates==='function') saveCheckStates();
+  }
+  return changed;
 }
 function tempTasksFor(dateKey){const a=dayTasks[dateKey];return Array.isArray(a)?a:[];}
 function hasTempTasks(dateKey){return tempTasksFor(dateKey).length>0;}
@@ -506,7 +643,7 @@ function loadScoreArchive(){
 }
 let scoreArchive=loadScoreArchive();
 function saveScoreArchive(){
-  try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
+  try{lsSet(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
   cloudSyncField('scoreArchive',scoreArchive);
 }
 
@@ -546,7 +683,7 @@ function loadPackedTicks(){
 }
 let ticksPacked=loadPackedTicks();
 function savePackedTicks(){
-  try{localStorage.setItem(TICKS_PACKED_KEY,JSON.stringify(ticksPacked));}catch(e){}
+  try{lsSet(TICKS_PACKED_KEY,JSON.stringify(ticksPacked));}catch(e){}
   cloudSyncField('ticksPacked',ticksPacked);
 }
 function normalizeHistoryMeta(raw){
@@ -569,7 +706,7 @@ function loadHistoryMeta(){
 let historyMeta=loadHistoryMeta();
 function saveHistoryMeta(){
   try{
-    if(historyMeta) localStorage.setItem(HISTORY_META_KEY,JSON.stringify(historyMeta));
+    if(historyMeta) lsSet(HISTORY_META_KEY,JSON.stringify(historyMeta));
     else localStorage.removeItem(HISTORY_META_KEY);
   }catch(e){}
   cloudSyncField('historyMeta',historyMeta);
@@ -577,7 +714,7 @@ function saveHistoryMeta(){
 /* { "0":true, "2":true } → "101" — one character per block index. `minLen` is
    the day's block count, so an unticked tail is represented as zeros: the string
    length then equals the number of tasks, which is what the score needs. */
-function packDayBits(day,minLen){
+function packDayBits(day,minLen,oneDayIds){
   if(!day||typeof day!=='object') return '';
   let max=-1;
   Object.keys(day).forEach(k=>{
@@ -585,10 +722,18 @@ function packDayBits(day,minLen){
     const n=Number(k);
     if(n>=0&&n<PACKED_BITS_MAX&&n>max) max=n;
   });
-  const len=Math.max(max+1,Math.min(PACKED_BITS_MAX,Math.floor(Number(minLen)||0)));
+  /* Round 20: the day's one-day tasks are packed AFTER the recurring ones, so
+     their ticks are not lost when the detail is thinned (their ids are not
+     positions, so they can only be packed in a stable order — the order the
+     day stored them in). */
+  const extra=Array.isArray(oneDayIds)?oneDayIds.filter(id=>id!=null&&id!==''):[];
+  const base=Math.max(max+1,Math.floor(Number(minLen)||0));
+  const len=Math.min(PACKED_BITS_MAX,base+extra.length);
   if(len<=0) return '';
   let out='';
-  for(let i=0;i<len;i++) out+=(day[String(i)]===true?'1':'0');
+  for(let i=0;i<Math.min(base,len);i++) out+=(day[String(i)]===true?'1':'0');
+  /* one-day ticks are stored by task id, so they are read by id, not by index */
+  for(let i=0;i<len-base;i++) out+=(day[String(extra[i])]===true?'1':'0');
   return out;
 }
 function packedDoneCount(bits){
@@ -632,7 +777,7 @@ function loadPins(){
   return {};
 }
 let pins=loadPins();
-function savePinsLocal(){try{localStorage.setItem(PINS_KEY,JSON.stringify(pins));}catch(e){}}
+function savePinsLocal(){try{lsSet(PINS_KEY,JSON.stringify(pins));}catch(e){}}
 function savePins(){savePinsLocal();cloudSyncField('pins',pins);}
 function itemPinId(it){ if(!it||!it.b) return null; return it.recur?((typeof it.b.id==='string'&&it.b.id)?it.b.id:null):(it.key==null?null:String(it.key)); }
 function isItemPinned(it){ const id=itemPinId(it); return !!(id&&Object.prototype.hasOwnProperty.call(pins,id)); }
@@ -680,7 +825,7 @@ function loadFocusLog(){
 let focusLog=loadFocusLog();
 function saveFocusLogLocal(){
   focusLog=normalizeFocusLog(focusLog);
-  try{localStorage.setItem(FOCUS_LOG_KEY,JSON.stringify(focusLog));}catch(e){}
+  try{lsSet(FOCUS_LOG_KEY,JSON.stringify(focusLog));}catch(e){}
 }
 function saveFocusLog(){saveFocusLogLocal();cloudSyncField('focusLog',focusLog);}
 
@@ -712,7 +857,7 @@ function loadStreakRecords(){
   return normalizeStreakRecords(null);
 }
 let streakRecords=loadStreakRecords();
-function saveStreakRecordsLocal(){try{localStorage.setItem(STREAK_RECORDS_KEY,JSON.stringify(streakRecords));}catch(e){}}
+function saveStreakRecordsLocal(){try{lsSet(STREAK_RECORDS_KEY,JSON.stringify(streakRecords));}catch(e){}}
 function saveStreakRecords(){streakRecords.updatedAt=Date.now();saveStreakRecordsLocal();cloudSyncField('streakRecords',streakRecords);}
 
 /* FREEZES — { "<YYYY-MM-DD>": {at:<ms>} }: one grace day per calendar month.
@@ -733,7 +878,7 @@ function loadFreezes(){
   return {};
 }
 let freezes=loadFreezes();
-function saveFreezesLocal(){try{localStorage.setItem(FREEZES_KEY,JSON.stringify(freezes));}catch(e){}}
+function saveFreezesLocal(){try{lsSet(FREEZES_KEY,JSON.stringify(freezes));}catch(e){}}
 function saveFreezes(){
   // Keep the map bounded (a freeze is at most one per month).
   const keys=Object.keys(freezes).sort();
@@ -776,7 +921,16 @@ function baseGroupForDate(dateKey){
 function todayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function parseLocalDate(key){const[y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d);}
 function toMinutes(hhmm){const[h,m]=hhmm.split(':').map(Number);return h*60+m;}
-function fmtTime(hhmm){const[h,m]=hhmm.split(':').map(Number);const h12=h%12||12;return h12+':'+String(m).padStart(2,'0')+(h<12?' AM':' PM');}
+/* Tolerant: a block whose time was cleared (or hand-edited) shows “--:--”
+   instead of "12:undefined AM", and the rest of the UI keeps working. */
+function fmtTime(hhmm){
+  const m=/^(\d{1,2}):(\d{2})$/.exec(String(hhmm==null?'':hhmm).trim());
+  if(!m) return '--:--';
+  const h=Number(m[1]), mi=Number(m[2]);
+  if(h>23||mi>59) return '--:--';
+  const h12=h%12||12;
+  return h12+':'+String(mi).padStart(2,'0')+(h<12?' AM':' PM');
+}
 
 /* ═══ CATEGORY HOUR CALCULATION ═══ */
 function calcCatMinutes(blocks, catVal){
@@ -877,7 +1031,7 @@ function openCatInfoPage(catVal){
   const html=`
     <div class="cat-info-meta">
       <div>
-        <div class="cat-info-hours" style="color:${cat.color}">${dur}</div>
+        <div class="cat-info-hours" style="color:${safeColor(cat.color,'#3a7ecf')}">${dur}</div>
         <div style="font-size:11px;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;">Today's allocation</div>
       </div>
       <div style="width:1px;background:rgba(255,255,255,0.07);align-self:stretch;"></div>
@@ -885,7 +1039,7 @@ function openCatInfoPage(catVal){
     </div>
     ${body}
   `;
-  openModal(cat.label, html, cat.color);
+  openModal(cat.label, html, safeColor(cat.color,'#3a7ecf'));
 }
 
 function openQuotePanel(){
@@ -908,7 +1062,7 @@ function renderLegend(){
   // the row wrap while a hover-expanding button grew; each name lives in the tooltip.
   const html=categories.map(cat=>{
     const name=escapeAttr(cat.label);
-    return `<span class="legend-item" role="img" aria-label="${name}" title="${name}"><span class="dot" style="background:${cat.color}"></span></span>`;
+    return `<span class="legend-item" role="img" aria-label="${name}" title="${name}"><span class="dot" style="background:${safeColor(cat.color,'#3a7ecf')}"></span></span>`;
   }).join('');
   document.getElementById('legend').innerHTML=html;
 }

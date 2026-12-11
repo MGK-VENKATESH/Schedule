@@ -20,6 +20,15 @@ function init(){
       toast(thinned+' old day'+(thinned===1?'':'s')+' thinned to daily scores — streaks and the heatmap are unchanged.');
     }
   }catch(e){}
+  /* Round 20: drop per-task state (pins, reminders, skips, late marks, ticks)
+     whose task no longer exists — leftovers from deletes and reschedules used
+     to stay in localStorage and in the cloud document for ever. Only on a
+     signed-out device: a signed-in boot is still waiting for its cloud document
+     and must not prune against a half-loaded schedule (the cloud path prunes
+     itself once the real data is in). */
+  try{
+    if(typeof pruneOrphanState==='function' && !(typeof currentUser!=='undefined' && currentUser)) pruneOrphanState();
+  }catch(e){}
   setInterval(tick,1000);
   setInterval(()=>{render();renderStreakCounter();},30000);
   window.addEventListener('online',()=>{refreshSyncChip();toast('Back online — queued changes will sync.');retrySyncNow();});
