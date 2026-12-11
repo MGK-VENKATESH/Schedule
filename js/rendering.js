@@ -1005,14 +1005,11 @@ function renderStreakCounter(){
   const streak=computeStreak();
   const el=document.getElementById('streak-display');
   if(!el) return;
-  /* Reads the CACHED record only — no history walk here (this runs on every
-     30 s render and at day rollover, so it has to stay cheap). */
-  const rec=streakRecords||{best:0,bestEnd:null};
-  const best=Math.max(0,rec.best||0);
-  let text=streak+' day'+(streak===1?'':'s')+(streak>0?' \uD83D\uDD25':'');
-  if(best>0) text+=' \u00b7 Best: '+best+(rec.bestEnd?' ('+fmtDateShort(rec.bestEnd)+')':'');
-  el.textContent=text;
-  el.title=best>0?('Longest streak: '+best+' day'+(best===1?'':'s')+(rec.bestEnd?' ending '+fmtDateLabel(rec.bestEnd):'')):'';
+  /* The home page shows the CURRENT streak only — the best streak lives in the
+     Records dialog (openStreakRecords), which is a click away by design.
+     No history walk happens here: this runs on every 30 s render. */
+  el.textContent=streak+' day'+(streak===1?'':'s')+(streak>0?' \uD83D\uDD25':'');
+  el.title='';
 }
 
 /* Records dialog: best streak, days on record, breaks/recoveries, freezes. */
@@ -1275,7 +1272,7 @@ function editorAddCategory(){
 /* ═══ EDITOR OPEN ═══ */
 function openEditor(){
   editorActiveTab=active;
-  editorSection='groups';
+  editorSection='tasks';        // the editor opens on what people change most
   editorGroupEditing=null;
   editorCategoryEditingIdx=null;
   editorTaskEditing=null;editorOnceDate=null;
@@ -1301,7 +1298,9 @@ function openEditor(){
 function renderEditorSectionTabs(){
   const c=document.getElementById('ed-section-tabs');
   if(!c) return;
-  const sections=[['groups','Groups'],['categories','Categories'],['tasks','Tasks'],['settings','Settings']];
+  /* Order the owner asked for: the things you edit day to day first, the
+     structure last — Tasks → Categories → Groups → Settings. */
+  const sections=[['tasks','Tasks'],['categories','Categories'],['groups','Groups'],['settings','Settings']];
   c.innerHTML=sections.map(([id,label])=>`<button class="tab${editorSection===id?' on':''}" onclick="switchEditorSection('${id}')">${label}</button>`).join('');
 }
 function switchEditorSection(id){

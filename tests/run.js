@@ -30,6 +30,7 @@ function buildDoc() {
   });
   return html;
 }
+const CSS_TEXT = fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8');
 const DOC = buildDoc();
 
 let pass = 0, fail = 0;
@@ -633,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v3/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v4/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -825,7 +826,7 @@ eq(ev(w, 'JSON.parse(localStorage.getItem("sched_streak_records_v1")).best') >= 
 ev(w, `(function(){const g=baseGroupForDate(todayK);store[todayK]={};getDayItems(todayK,g).forEach(it=>{if(getTrackedCats().has(it.b.c)) store[todayK][it.key]=true;});saveStore(store);updateStreakRecords();})()`);
 ok(ev(w, 'streakRecords.best') >= 5, 'a longer streak updates best incrementally');
 ok(($('#toast-wrap').textContent || '').includes('New record'), 'a new record is announced');
-ok(($('#streak-display').textContent || '').includes('Best'), 'the streak counter shows the best streak', $('#streak-display').textContent);
+ok(!($('#streak-display').textContent || '').includes('Best'), 'the home-page streak counter shows no best-streak text', $('#streak-display').textContent);
 // break + recovery
 ev(w, `streakRecords.breaks=[{date:${JSON.stringify(keyOff(-1))},length:1}];saveStreakRecords();updateStreakRecords({quiet:true});`);
 ok(ev(w, 'streakRecords.recoveries.length') >= 1, 'reaching the lost length records a recovery');
@@ -901,6 +902,126 @@ ok(ev(w, "document.getElementById('insights').innerHTML.includes('vs yesterday')
 ev(w, "setCardHidden('ins:balance',true);setInsightsMode('weekly')");
 ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Category balance')"), 'the radar card respects card hiding');
 ev(w, "setCardHidden('ins:balance',false)");
+
+/* ════════════════════════════════════════════════════════════════ */
+section('Z. Home actions, editor order, quick add, slimmer row tools');
+
+mount();
+// ── the three home-page buttons: + / pencil / gear, icons first ──
+ok(!!$('.home-actions'), 'the home page has a quick-actions group');
+eq($$('.home-actions .ha-btn').length, 3, 'there are exactly three actions, side by side');
+eq($$('.home-actions .ha-btn svg').length, 3, 'each action is an icon');
+eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Settings', 'each icon carries its word for the hover expansion');
+eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1', 'every icon-only button keeps an accessible name');
+eq($('.ha-add').getAttribute('onclick'), 'openQuickAdd()', 'the + icon opens quick add');
+eq($('.ha-edit').getAttribute('onclick'), 'openEditor()', 'the pencil opens the editor');
+eq($('.ha-settings').getAttribute('onclick'), 'openSettingsPanel()', 'the gear opens settings');
+ok(!/EDIT/.test($('.home-actions').textContent.trim()) || $$('.ha-label').length === 3, 'no leftover full-width EDIT button');
+ok(/\.ha-btn:hover \.ha-label/.test(CSS_TEXT) && /prefers|hover:none/.test(CSS_TEXT), 'the icon labels expand on hover (and are always shown on touch)');
+// ── editor order: Tasks, Categories, Groups, Settings ──
+ev(w, 'openEditor()');
+ev(w, 'renderEditorSectionTabs()');   // the panel paints its tabs on the next frame
+eq($$('#ed-section-tabs .tab').map(b => b.textContent.trim()).join(','), 'Tasks,Categories,Groups,Settings', 'the editor tabs are in the requested order');
+eq(ev(w, 'editorSection'), 'tasks', 'the editor opens on Tasks');
+ev(w, "switchEditorSection('groups')");
+eq($$('#ed-section-tabs .tab.on').map(b => b.textContent.trim()).join(','), 'Groups', 'switching still works');
+ev(w, 'closeModal(true)');
+// the gear lands on Settings, synchronously
+ev(w, 'openSettingsPanel()');
+eq(ev(w, 'editorSection'), 'settings', 'the gear opens the Settings tab directly');
+eq($$('#ed-section-tabs .tab.on').map(b => b.textContent.trim()).join(','), 'Settings', 'and marks it as the active tab');
+ev(w, 'closeModal(true)');
+
+// ── quick add: a one-day task without opening the editor ──
+ev(w, "setViewDate('2026-12-14');openQuickAdd()");
+ok(!!doc.getElementById('qa-title') && !!doc.getElementById('qa-date'), 'the + button opens a real add form');
+const qaBefore = ev(w, 'Object.keys(dayTasks).length');
+doc.getElementById('qa-title').value = '';
+ev(w, 'saveQuickAdd()');
+ok(doc.getElementById('qa-error').textContent.length > 0, 'an empty title is refused with a reason');
+doc.getElementById('qa-title').value = 'Quick one-day';
+doc.getElementById('qa-scope').value = 'once';
+ev(w, 'quickAddSyncFields()');
+doc.getElementById('qa-date').value = '2026-12-15';
+doc.getElementById('qa-start').value = '11:00';
+doc.getElementById('qa-end').value = '10:00';
+ev(w, 'saveQuickAdd()');
+ok(doc.getElementById('qa-error').textContent.toLowerCase().includes('after'), 'an end before the start is refused');
+doc.getElementById('qa-end').value = '12:00';
+doc.getElementById('qa-cat').value = 'study';
+ev(w, 'saveQuickAdd()');
+eq(ev(w, "(dayTasks['2026-12-15']||[]).length"), 1, 'the one-day task is written to that date');
+eq(ev(w, 'viewK'), '2026-12-15', 'and the app jumps to the date so you can see it');
+ok(ev(w, "(dayTasks['2026-12-15'][0]||{}).id !== undefined"), 'it gets a real task id');
+eq(ev(w, "Number(Object.keys(dayTasks).length)"), qaBefore + 1, 'no other date was touched');
+ok(ev(w, "document.getElementById('blocks').textContent.includes('Quick one-day')"), 'the new task is on screen');
+// ── quick add: a repeating task ──
+ev(w, 'openQuickAdd()');
+doc.getElementById('qa-scope').value = 'repeat';
+ev(w, 'quickAddSyncFields()');
+eq(doc.getElementById('qa-date-field').style.display, 'none', 'the date field hides for a repeating task');
+eq(doc.getElementById('qa-group-field').style.display, '', 'the day-group field appears instead');
+doc.getElementById('qa-title').value = 'Quick repeat';
+doc.getElementById('qa-group').value = 'Tue';
+doc.getElementById('qa-start').value = '07:00';
+doc.getElementById('qa-end').value = '08:00';
+doc.getElementById('qa-cat').value = 'study';
+ev(w, 'saveQuickAdd()');
+ok(ev(w, "D.Tue.blocks.some(b=>b.ti==='Quick repeat'&&typeof b.id==='string')"), 'the repeating task lands on its group with an id');
+eq(ev(w, "parseLocalDate(viewK).getDay()"), 2, 'and the app jumps to the next Tuesday');
+// undo
+const tueCount = ev(w, 'D.Tue.blocks.length');
+ev(w, 'undoLast()');
+eq(ev(w, 'D.Tue.blocks.length'), tueCount - 1, 'adding a task is undoable');
+// hostile title
+ev(w, "openQuickAdd()");
+doc.getElementById('qa-title').value = 'Evil <img src=x onerror="window.__xss=61">';
+doc.getElementById('qa-scope').value = 'once';
+ev(w, 'quickAddSyncFields()');
+doc.getElementById('qa-date').value = '2026-12-16';
+doc.getElementById('qa-start').value = '09:00';
+doc.getElementById('qa-end').value = '10:00';
+doc.getElementById('qa-cat').value = 'study';
+ev(w, 'saveQuickAdd()');
+ok(ev(w, 'typeof window.__xss') === 'undefined', 'a hostile quick-add title cannot execute');
+ok(!/<img/i.test(ev(w, "document.getElementById('blocks').innerHTML")), 'it renders as text, not markup');
+ok(ev(w, "document.getElementById('blocks').textContent.includes('Evil')"), 'and it is still visible as text');
+
+// ── row tools: untracked categories and completed tasks ──
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'08:00',e:'08:30',ti:'Break block',d:'',c:'life'},{s:'09:00',e:'10:00',ti:'Work block',d:'',c:'study'}];
+  ensureBlockIds();store[todayK]={};saveStore(store);setViewDate(todayK);render();
+})()`);
+const rowOf = (txt) => $$('#blocks .bl').filter(el => el.textContent.includes(txt))[0];
+const breakRow = rowOf('Break block');
+ok(!!breakRow, 'the untracked row renders');
+ok(breakRow && !breakRow.querySelector('.pin-tool'), 'a task that does not count for the streak has no Pin button');
+ok(breakRow && !/Reschedule/.test(breakRow.textContent), 'and no Reschedule button');
+ok(!breakRow || !breakRow.querySelector('.row-tools'), 'the row is left clean instead of showing useless actions');
+const workRow = rowOf('Work block');
+ok(workRow && !!workRow.querySelector('.pin-tool'), 'a tracked task keeps its Pin button');
+ok(workRow && /Reschedule/.test(workRow.textContent), 'and its Reschedule button');
+// a completed task offers no Pin and no Reschedule
+ev(w, `store[todayK]={'1':true};saveStore(store);render();`);
+const doneRow = rowOf('Work block');
+ok(doneRow && !doneRow.querySelector('.pin-tool'), 'a completed, unpinned task has no Pin button');
+ok(doneRow && !/Reschedule/.test(doneRow.textContent), 'a completed task has no Reschedule button');
+ok(doneRow && !doneRow.textContent.includes('Pinned'), 'and no pin badge');
+// but a task that was pinned BEFORE it was completed keeps the control to unpin it
+ev(w, `store[todayK]={};saveStore(store);render();togglePin(todayK,'1');`);
+ok(ev(w, "isItemPinned(getDayItems(todayK,baseGroupForDate(todayK)).find(i=>String(i.key)==='1'))") === true, 'the tracked task is pinned');
+ev(w, `store[todayK]={'1':true};saveStore(store);render();`);
+const donePinned = rowOf('Work block');
+ok(donePinned && !!donePinned.querySelector('.pin-tool'), 'a pinned task keeps the control needed to unpin it after completion');
+eq(ev(w, "document.querySelectorAll('#blocks .bl.pinned').length"), 1, 'and it still shows the pinned badge');
+ev(w, `store[todayK]={};togglePin(todayK,'1');saveStore(store);render();`);
+
+// ── the best streak is not on the home page any more ──
+ok(!($('#streak-display').textContent || '').includes('Best'), 'the home page streak line shows the current streak only');
+ev(w, 'openStreakRecords()');
+ok(($('#modal-body').textContent || '').toLowerCase().includes('best'), 'the best streak is still available in Records');
+ev(w, 'closeModal(true)');
 
 /* ════════════════════════════════════════════════════════════════ */
 console.log('\n' + '═'.repeat(64));
