@@ -1538,15 +1538,16 @@ function openQuickAdd(){
           <option value="repeat">Repeating task</option>
         </select></div>
       <div class="qa-field" id="qa-date-field"><label for="qa-date">Date</label>
-        <input type="date" id="qa-date" value="${escapeAttr(viewK)}"></div>
+        <input type="date" id="qa-date" value="${escapeAttr(viewK)}" oninput="quickAddSyncFields()"></div>
       <div class="qa-field" id="qa-group-field" style="display:none;"><label for="qa-group">Day group</label>
         <select id="qa-group">${groupOpts}</select></div>
       <div class="qa-field qa-full"><label for="qa-title">Task</label>
         <input type="text" id="qa-title" maxlength="120" placeholder="What will you do?" autocomplete="off"></div>
       <div class="qa-field"><label for="qa-start">Start</label>
-        <input type="time" id="qa-start" value="${escapeAttr(quickAddTime(0))}"></div>
+        <input type="time" id="qa-start" value="${escapeAttr(quickAddTime(0))}" oninput="quickAddSyncFields()"></div>
       <div class="qa-field"><label for="qa-end">End</label>
-        <input type="time" id="qa-end" value="${escapeAttr(quickAddTime(60))}"></div>
+        <input type="time" id="qa-end" value="${escapeAttr(quickAddTime(60))}" oninput="quickAddSyncFields()"></div>
+      <div class="qa-field qa-full"><div class="qa-hint" id="qa-overnight-note" role="status" aria-live="polite"></div></div>
       <div class="qa-field qa-full"><label for="qa-cat">Category</label>
         <select id="qa-cat">${cats||'<option value="">No categories yet</option>'}</select></div>
       <div class="qa-field qa-full"><label for="qa-notes">Notes <span class="qa-opt">optional</span></label>
@@ -1574,6 +1575,35 @@ function quickAddSyncFields(){
   const gf=document.getElementById('qa-group-field');
   if(df) df.style.display=scope==='once'?'':'none';
   if(gf) gf.style.display=scope==='repeat'?'':'none';
+  /* End before start is an overnight task, not a mistake: say so while the
+     times are being typed, so nobody has to discover the rule by failing. */
+  const note=document.getElementById('qa-overnight-note');
+  if(!note) return;
+  const s=(document.getElementById('qa-start')||{}).value||'';
+  const e=(document.getElementById('qa-end')||{}).value||'';
+  const okTimes=/^\d{1,2}:\d{2}$/.test(s)&&/^\d{1,2}:\d{2}$/.test(e);
+  note.textContent='';
+  note.classList.remove('qa-hint-warn');
+  if(!okTimes) return;
+  if(toMinutes(e)===toMinutes(s)){
+    note.textContent='Start and end are the same time — pick a later end, or the same clock time tomorrow for a full day.';
+    note.classList.add('qa-hint-warn');
+    return;
+  }
+  if(toMinutes(e)<toMinutes(s)){
+    let when='';
+    if(scope==='once'){
+      const dv=(document.getElementById('qa-date')||{}).value||'';
+      if(/^\d{4}-\d{2}-\d{2}$/.test(dv)){
+        const d=parseLocalDate(dv);
+        when=' ('+fmtDateLabel(todayKey(new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)))+')';
+      }
+    }
+    note.textContent='Overnight task — it ends at '+fmtTime(e)+' the next day'+when+'.';
+    note.classList.add('qa-hint-ok');
+  } else {
+    note.classList.remove('qa-hint-ok');
+  }
 }
 function quickAddError(msg){
   const el=document.getElementById('qa-error');
@@ -1588,7 +1618,9 @@ function saveQuickAdd(){
   const cat=val('qa-cat');
   if(!title) return quickAddError('Give the task a name.');
   if(!/^\d{1,2}:\d{2}$/.test(s)||!/^\d{1,2}:\d{2}$/.test(e)) return quickAddError('Start and end are required (HH:MM).');
-  if(toMinutes(e)<=toMinutes(s)) return quickAddError('The end time must be after the start time.');
+  /* An end before the start is an overnight task (the editor has always read it
+     that way); only a zero-length span is refused. */
+  if(toMinutes(e)===toMinutes(s)) return quickAddError('Start and end are the same time — pick a different end time.');
   if(!cat||!categories.some(c=>c.v===cat)) return quickAddError('Pick a category first — add one in Edit → Categories.');
   /* Round 18: the home-page dialog carries the same three detail fields as the
      editor's task form — notes, links and checklist. */
@@ -1613,7 +1645,7 @@ function saveQuickAdd(){
     closeModal(true);
     setViewDate(date);
     if(typeof setDashView==='function') setDashView('day');
-    toast('Added "'+plainText(title,40)+'" on '+fmtDateLabel(date)+'.'+(noteDroppedLinks?' '+noteDroppedLinks+' link'+(noteDroppedLinks===1?' was':'s were')+' dropped — only http:// and https:// are allowed.':''));
+    toast('Added "'+plainText(title,40)+'" on '+fmtDateLabel(date)+(toMinutes(e)<toMinutes(s)?' and it runs overnight to '+fmtTime(e)+' the next day':'' )+'.'+(noteDroppedLinks?' '+noteDroppedLinks+' link'+(noteDroppedLinks===1?' was':'s were')+' dropped — only http:// and https:// are allowed.':''));
     return true;
   }
 
