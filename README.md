@@ -197,7 +197,12 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   narrow window (and on phones, where words are always visible) the labels do not
   grow at all, so hovering can never reflow the header.
   * **＋** opens **Add a task**: pick *one-day* (with a date) or *repeating*
-    (with a day group), then name, start, end and category. It validates the
+    (with a day group), then name, start, end and category — plus the same
+    optional detail fields the editor's task form has: **Notes**, **Links &
+    resources** (`label | https://…`, one per line) and a **Checklist** (one
+    item per line). They are validated by the same parser as the editor, so
+    only `http://`/`https://` links survive (the toast says how many were
+    dropped) and a `javascript:` line can never become a link. It validates the
     times, writes through the same stores the editor uses, jumps to the date
     where the task now lives, and is undoable — no need to open the editor.
   * **✎** opens the editor on **Tasks**, and the tabs read **Tasks →
@@ -222,6 +227,13 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   * The new card shows **“Rescheduled from <date, time> to <date, time>”**, and
     the task **always counts in that day's streak/heatmap maths** — even when its
     category is normally excluded.
+  * **One reschedule per task.** Once a copy exists the source card stops
+    offering **Reschedule** (the copy itself never offers it either), so a task
+    cannot be duplicated by pressing the button twice. **Delete that copy** and
+    the button comes back on the original by itself — nothing to clean up. The
+    copy remembers where it came from inside its existing `moved` object (two
+    additive fields, `fromId` and `fromKey`); older rescheduled tasks without
+    them keep working exactly as before.
   * Reschedule is undoable from the toolbar's Undo button.
 * **Home cards** can be chosen in two places:
   * **Settings → Home cards** — every row has a **Shown / Hidden dropdown**, not a
@@ -240,11 +252,15 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r17`), and the service worker is **network-first for its
+  a version query (`?v=r18`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
 
+* **Undo lasts fifteen seconds.** The toolbar's **Undo** button switches
+  **itself off after 15 s** — no reload, no other action. The entry is dropped
+  on a timer and again whenever the toolbar is painted, so a stale undo can
+  never fire.
 * **Search all tasks.** Two or more characters turn the search box into a
   global search: results come from **every repeating block in every day group**
   and **every one-day task on every date**, grouped as *Matches in repeating
@@ -306,6 +322,12 @@ sign-in flow against a stand-in Firestore: an account switch wipes and reloads
 instead of uploading someone else's schedule, an unclaimed local copy is only
 imported after an explicit answer, applied cloud documents are never echoed
 back up, and an unscheduled queue never pretends to be `Syncing…`.
+Round-17 suite **AE** proves the thinning keeps every score identical, packs the
+ticks and leaves a thinned day read-only; round-18 suite **AF** proves the
+home-page dialog saves notes/links/checklist into both one-day and repeating
+tasks (escaped, with `javascript:` links dropped), that Undo switches itself off
+after 15 s without a reload, and that a task accepts exactly one reschedule —
+with the button coming back when the copy is deleted.
 
 ## 6. Data safety
 
