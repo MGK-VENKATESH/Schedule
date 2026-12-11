@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v6/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v7/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -1113,6 +1113,7 @@ function fakeRef(uid) {
     exists: false, data: null, sets: [], unsubscribed: false,
     get() { return Promise.resolve({ exists: this.exists, data: () => this.data }); },
     set(payload, opts) { this.sets.push({ payload, opts }); this.exists = true; this.data = Object.assign({}, this.data || {}, payload); return Promise.resolve(); },
+    delete() { this.deleted = true; this.exists = false; this.data = null; return Promise.resolve(); },
     onSnapshot(opts, next, err) { this.listener = next; this.errorCb = err; return () => { this.unsubscribed = true; }; }
   };
   return refs[uid];
@@ -1174,6 +1175,58 @@ ev(w, "clearTimeout(cloudWriteTimer);cloudWriteTimer=null;");
 eq(ev(w, "describeSync().state"), 'err', 'an unscheduled queue is reported as an issue, not as progress');
 ok(/unsent/.test(ev(w, "describeSync().label")), 'and says how many changes are unsent so the retry is obvious');
 ev(w, "pendingCloudWrites={};persistPendingWrites();syncMeta={lastAt:null,error:null};saveSyncMeta();dbRef=null;flushInFlight=false;");
+
+// ── a brand-new account starts empty, not with the demo plan ──
+section('AC. A new account starts blank');
+const blank = ev(w, "JSON.stringify(buildBlankCloudDoc())");
+ok(blank.indexOf('SSC CGL') === -1, 'the blank starter carries none of the demo schedule');
+ok(blank.indexOf('Morning routine') === -1, 'and none of the demo tasks');
+eq(ev(w, "buildBlankCloudDoc().categories.length"), 1, 'it has exactly one category');
+eq(ev(w, "buildBlankCloudDoc().categories[0].label"), 'GENERAL', 'a neutral GENERAL category, so a first task can be created');
+ok(ev(w, "Object.keys(buildBlankCloudDoc().schedule).every(function(k){return buildBlankCloudDoc().schedule[k].blocks.length===0;})"), 'every day group starts with no blocks');
+eq(ev(w, "Object.keys(buildBlankCloudDoc().completion).length"), 0, 'no completion history');
+eq(ev(w, "buildBlankCloudDoc().templates.length"), 0, 'no templates');
+eq(ev(w, "buildBlankCloudDoc().focusLog.length"), 0, 'no focus sessions');
+
+// fresh device, brand-new account: the document written is the blank one
+['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','sched_categories_v1','sched_groups_v1',
+ 'sched_score_archive_v1','sched_late_marks_v1','sched_prefs_v1','sched_templates_v1','sched_reminders_v1',
+ 'sched_skipped_v1','sched_pins_v1','sched_focus_log_v1','sched_streak_records_v1','sched_freezes_v1',
+ 'sched_local_owner_v1'].forEach(k => w.localStorage.removeItem(k));
+const refE = fakeRef('acctE');
+await w.startAppForUser({ uid: 'acctE', email: 'e@example.com' });
+eq(refE.sets.length, 1, 'a first sign-in writes exactly one cloud document');
+ok(/SSC CGL/.test(String(refE.sets[0] && JSON.stringify(refE.sets[0].payload))) === false, 'that document is blank — no demo tasks, categories or notes');
+eq(ev(w, "categories.length"), 1, 'the page shows a single GENERAL category');
+eq(ev(w, "document.querySelectorAll('#legend .legend-item').length"), 1, 'and one legend dot');
+eq(ev(w, "document.querySelectorAll('#blocks .bl').length"), 0, 'and no tasks at all');
+ok(ev(w, "(document.querySelector('#blocks').textContent||'').indexOf('Nothing scheduled')!==-1"), 'the empty day explains what to do next');
+ok(ev(w, "(document.querySelector('#blocks').textContent||'').indexOf('Add')!==-1"), 'pointing at the Add button');
+
+// the same account, cloud copy missing, this device still has its data: upload it
+const refF = fakeRef('acctF');
+w.localStorage.setItem('sched_data_v1', '{"Mon":{"blocks":[]}}');
+ev(w, "D.Mon.blocks=[{s:'09:00',e:'10:00',ti:'LOCAL ONLY',c:'gen'}];");
+ev(w, "setLocalOwner({uid:'acctF',displayName:'F',email:'f@example.com'});");
+await w.startAppForUser({ uid: 'acctF', email: 'f@example.com' });
+eq(refF.sets.length, 1, 'a matching account with local data publishes it instead of starting empty');
+ok(!!refF.sets[0] && refF.sets[0].payload.schedule.Mon.blocks[0].ti === 'LOCAL ONLY', 'the local tasks are kept');
+
+// “start this account from scratch” deletes the cloud copy, the local copy, and reloads
+const refG = fakeRef('acctG');
+['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','sched_categories_v1','sched_pins_v1','sched_local_owner_v1']
+  .forEach(k => w.localStorage.removeItem(k));
+await w.startAppForUser({ uid: 'acctG', email: 'g@example.com' });
+const reloadsBefore = w.__reloads;
+w.localStorage.setItem('sched_data_v1', '{"Mon":{"blocks":[]}}');
+ev(w, "startAccountFromScratch();");
+ok(ev(w, "document.getElementById('modal-title').textContent.indexOf('SCRATCH')!==-1"), 'the action asks before deleting anything');
+ev(w, 'confirmStartAccountFromScratch();');
+await new Promise(r => setTimeout(r, 30));
+eq(refG.deleted, true, 'confirming deletes the account’s cloud document');
+eq(w.localStorage.getItem('sched_data_v1'), null, 'and the local copy with it');
+eq(w.__reloads, reloadsBefore + 1, 'then reloads into an empty dashboard');
+ok(!!w.localStorage.getItem('sched_account_backup_v1'), 'a device backup is kept so the deletion can be undone');
 
 // ── the device backup is validated, not trusted ──
 w.localStorage.setItem('sched_account_backup_v1', '{"nope":true}');

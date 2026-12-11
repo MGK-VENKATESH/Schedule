@@ -343,8 +343,9 @@ function renderFilterBar(shown,total){
 function emptyDayHTML(isToday){
   const hasCats=categories.length>0;
   let sub='';
-  if(hasCats&&isToday) sub='Open <b>EDIT &rarr; Tasks</b> to add tasks — repeating or one-day only.';
+  if(hasCats&&isToday) sub='Press <b>＋ Add</b> to create your first task — one-day or repeating. <b>✎ Edit</b> opens the full editor.';
   else if(hasCats) sub='No tasks were planned for this day.';
+  else if(isToday) sub='Add a category in <b>✎ Edit &rarr; Categories</b>, then press <b>＋ Add</b> for your first task.';
   return `<div class="empty-state"><div class="empty-t">Nothing scheduled for this day</div>${sub?`<div class="empty-s">${sub}</div>`:''}</div>`;
 }
 
@@ -2171,7 +2172,9 @@ function renderSettingsSection(){
         <button class="ed-mini-btn" onclick="retrySyncNow()">Retry sync now</button>
         <button class="ed-mini-btn" onclick="installApp()">Install app</button>
         ${currentUser?'<button class="ed-mini-btn" onclick="signOutThisDevice()">Sign out this device</button>':''}
+        ${currentUser?'<button class="ed-mini-btn danger" onclick="startAccountFromScratch()">Start this account from scratch</button>':''}
       </div>
+      <div class="ed-list-sub" style="margin-top:8px;">A new account starts <b>empty</b> — one GENERAL category and no tasks — so nothing from the built-in demo or another account is ever inherited. “Start this account from scratch” deletes this account’s cloud copy and the local one, keeps a restorable device backup, and reloads empty.</div>
       ${(()=>{const b=readDeviceBackup();return b?`<div class="device-row"><span>Backup of ${escapeHtml(b.name||b.email||'another account')}’s device copy · ${escapeHtml(new Date(b.at).toLocaleDateString())}</span><button class="mini-tool" type="button" onclick="restoreDeviceBackup()">Restore</button></div>`:'';})()}
       <div class="ed-list-sub" style="margin-top:8px;">A second Google account signing in on this browser never inherits the previous account’s schedule: its copy is taken off the shared local storage, kept here as a backup, and the app reloads onto the new account’s own cloud document.</div>
       <div class="ed-list-sub" style="margin-top:8px;">Signing out here ends the session on this device only. Browser code cannot revoke sessions on other devices — that must be done from your Google Account page.</div>

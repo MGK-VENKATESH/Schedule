@@ -87,6 +87,17 @@ match /{document=**} { allow read, write: if false; }
   `Sync issue — 2 unsent`. Click it to retry; hover for the last error and last
   successful sync time. `Syncing…` is only shown while a write is actually on
   its way — a queue that nothing is sending says so instead of blinking forever.
+* **A brand-new account starts empty.** The dashboard's built-in sample plan
+  (SSC CGL, job hunting, loopholes…) is one person's real schedule, so it is
+  never written into a new account. A new account's first document contains
+  **one GENERAL category, the day groups, and no tasks** — press **＋ Add** to
+  build your own. (The sample still shows in signed-out local-only mode; it is
+  never uploaded.) The same account re-publishing its own missing cloud copy
+  keeps its data instead of being blanked.
+  * **Settings → Account & devices → Start this account from scratch** deletes
+    that account's cloud copy *and* the local one, keeps one restorable device
+    backup, and reloads into that same empty dashboard — the way to clear a copy
+    that an older build may have uploaded for you.
 * **Several Google accounts on one browser are kept apart.** The local copy
   belongs to exactly one account (`sched_local_owner_v1`). When a *different*
   account signs in, the previous copy is taken out of the shared local storage
@@ -95,7 +106,8 @@ match /{document=**} { allow read, write: if false; }
   second account never sees or uploads the first account's schedule.
   * An account with **no cloud document** never inherits local data silently:
     if the local copy has no known owner, the app asks *“Import this device's
-    schedule?”* with **Import into this account** / **Start fresh**.
+    schedule?”* with **Import into this account** / **Start fresh**; a fresh
+    device goes straight to the empty dashboard.
   * The device backup is listed in **Settings → Account & devices → Restore**,
     so a copy is never simply thrown away.
 * **Multi-device conflicts:** if another device changed the document *and* this
@@ -210,7 +222,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r14`), and the service worker is **network-first for its
+  a version query (`?v=r15`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
