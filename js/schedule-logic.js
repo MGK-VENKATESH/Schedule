@@ -312,7 +312,26 @@ function loadSchedule(){
   }catch(e){}
   return deepClone(DEFAULT_D);
 }
-function saveSchedule(){try{localStorage.setItem(SCHEDULE_STORE_KEY,JSON.stringify(D));}catch(e){}cloudSyncField('schedule',D);}
+function saveSchedule(){
+  // Additive ids are minted in memory at load and persisted by this ordinary
+  // save — an existing id is never regenerated (pins are keyed by it).
+  ensureBlockIds();
+  try{localStorage.setItem(SCHEDULE_STORE_KEY,JSON.stringify(D));}catch(e){}
+  cloudSyncField('schedule',D);
+}
+/* Optional stable id for schedule blocks (round 11). Old data simply lacks it;
+   `id` is additive and is never used by the completion map (that still keys
+   recurring tasks by block index, exactly as before). */
+function newBlockId(){return 'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function ensureBlockIds(){
+  Object.keys(D).forEach(g=>{
+    const blocks=(D[g]&&Array.isArray(D[g].blocks))?D[g].blocks:null;
+    if(!blocks) return;
+    blocks.forEach(b=>{
+      if(b&&typeof b==='object'&&(typeof b.id!=='string'||!b.id)) b.id=newBlockId();
+    });
+  });
+}
 let D=loadSchedule();
 Object.keys(DEFAULT_D).forEach(k=>{if(!D[k])D[k]=deepClone(DEFAULT_D[k]);if(!Array.isArray(D[k].blocks))D[k].blocks=[];});
 function ensureGroupKeysInD(){
@@ -325,6 +344,7 @@ function ensureGroupKeysInD(){
   });
 }
 ensureGroupKeysInD();
+ensureBlockIds();   // in memory only; written by the next saveSchedule()
 
 const STORE_KEY='sched_tracker_v4';
 function loadStore(){
@@ -487,6 +507,150 @@ function saveScoreArchive(){
   cloudSyncField('scoreArchive',scoreArchive);
 }
 
+/* ═══════════════════════════════════════════════════════════════
+   ROUND 11 — ADDITIVE STORES (pins, focus log, streak records, freezes)
+   ---------------------------------------------------------------
+   Each one has its own key and its own additive top-level cloud field
+   ('pins' | 'focusLog' | 'streakRecords' | 'freezes'). None of the keys
+   above is renamed, reshaped or rewritten here: loading only READS, and
+   anything unreadable falls back to the default in memory — the same
+   discipline as loadStore()/normalizeDayTasks().
+   ═══════════════════════════════════════════════════════════════ */
+
+/* PINS — { "<task id>": {at: <ms>} }. Bounded by the number of tasks. */
+const PINS_KEY='sched_pins_v1';
+function normalizePins(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  Object.keys(raw).slice(0,4000).forEach(k=>{
+    const id=String(k||'');
+    if(!id||id.length>60) return;
+    const at=Number(raw[k]&&raw[k].at);
+    out[id]={at:isFinite(at)&&at>0?Math.floor(at):0};
+  });
+  return out;
+}
+function loadPins(){
+  try{const r=localStorage.getItem(PINS_KEY);if(r) return normalizePins(JSON.parse(r));}catch(e){}
+  return {};
+}
+let pins=loadPins();
+function savePinsLocal(){try{localStorage.setItem(PINS_KEY,JSON.stringify(pins));}catch(e){}}
+function savePins(){savePinsLocal();cloudSyncField('pins',pins);}
+function itemPinId(it){ if(!it||!it.b) return null; return it.recur?((typeof it.b.id==='string'&&it.b.id)?it.b.id:null):(it.key==null?null:String(it.key)); }
+function isItemPinned(it){ const id=itemPinId(it); return !!(id&&Object.prototype.hasOwnProperty.call(pins,id)); }
+
+/* FOCUS LOG — newest first, trimmed to the 200 most recent sessions. */
+const FOCUS_LOG_KEY='sched_focus_log_v1';
+const FOCUS_LOG_MAX=200;
+function normalizeFocusSession(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null;
+  const dateKey=/^\d{4}-\d{2}-\d{2}$/.test(String(raw.dateKey||''))?String(raw.dateKey):null;
+  if(!dateKey) return null;
+  const startedAt=Math.floor(Number(raw.startedAt));
+  if(!isFinite(startedAt)||startedAt<=0) return null;
+  const activeMs=Math.max(0,Math.min(24*60*60*1000,Math.floor(Number(raw.activeMs)||0)));
+  const endedAtRaw=Math.floor(Number(raw.endedAt));
+  return {
+    id:String(raw.id||('f'+startedAt.toString(36))).replace(/[^A-Za-z0-9_-]/g,'').slice(0,40)||('f'+startedAt.toString(36)),
+    dateKey:dateKey,
+    taskKey:String(raw.taskKey==null?'':raw.taskKey).slice(0,60),
+    title:String(raw.title||'').slice(0,200),
+    startedAt:startedAt,
+    endedAt:isFinite(endedAtRaw)&&endedAtRaw>0?endedAtRaw:startedAt+activeMs,
+    activeMs:activeMs,
+    completed:raw.completed===true,
+    kind:raw.kind==='break'?'break':'focus'
+  };
+}
+function normalizeFocusLog(raw){
+  if(!Array.isArray(raw)) return [];
+  const seen=Object.create(null);
+  const out=[];
+  raw.forEach(x=>{
+    const s=normalizeFocusSession(x);
+    if(!s||seen[s.id]) return;
+    seen[s.id]=true;
+    out.push(s);
+  });
+  out.sort((a,b)=>b.startedAt-a.startedAt);
+  return out.slice(0,FOCUS_LOG_MAX);
+}
+function loadFocusLog(){
+  try{const r=localStorage.getItem(FOCUS_LOG_KEY);if(r) return normalizeFocusLog(JSON.parse(r));}catch(e){}
+  return [];
+}
+let focusLog=loadFocusLog();
+function saveFocusLogLocal(){
+  focusLog=normalizeFocusLog(focusLog);
+  try{localStorage.setItem(FOCUS_LOG_KEY,JSON.stringify(focusLog));}catch(e){}
+}
+function saveFocusLog(){saveFocusLogLocal();cloudSyncField('focusLog',focusLog);}
+
+/* STREAK RECORDS — best streak plus the recent breaks/recoveries.
+   `breaks` / `recoveries` are capped at 20 entries each; `updatedAt`
+   only moves when the record actually changes. */
+const STREAK_RECORDS_KEY='sched_streak_records_v1';
+const STREAK_RECORD_MAX=20;
+function normalizeStreakEventList(raw){
+  if(!Array.isArray(raw)) return [];
+  return raw.map(x=>{
+    if(!x||typeof x!=='object') return null;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||''))) return null;
+    return {date:String(x.date),length:Math.max(0,Math.floor(Number(x.length)||0))};
+  }).filter(Boolean).slice(-STREAK_RECORD_MAX);
+}
+function normalizeStreakRecords(raw){
+  const out={best:0,bestEnd:null,breaks:[],recoveries:[],updatedAt:0};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  out.best=Math.max(0,Math.floor(Number(raw.best)||0));
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(raw.bestEnd||''))) out.bestEnd=String(raw.bestEnd);
+  out.breaks=normalizeStreakEventList(raw.breaks);
+  out.recoveries=normalizeStreakEventList(raw.recoveries);
+  out.updatedAt=Math.max(0,Math.floor(Number(raw.updatedAt)||0));
+  return out;
+}
+function loadStreakRecords(){
+  try{const r=localStorage.getItem(STREAK_RECORDS_KEY);if(r) return normalizeStreakRecords(JSON.parse(r));}catch(e){}
+  return normalizeStreakRecords(null);
+}
+let streakRecords=loadStreakRecords();
+function saveStreakRecordsLocal(){try{localStorage.setItem(STREAK_RECORDS_KEY,JSON.stringify(streakRecords));}catch(e){}}
+function saveStreakRecords(){streakRecords.updatedAt=Date.now();saveStreakRecordsLocal();cloudSyncField('streakRecords',streakRecords);}
+
+/* FREEZES — { "<YYYY-MM-DD>": {at:<ms>} }: one grace day per calendar month.
+   The day's own score is never rewritten; a freeze is an overlay that
+   computeStreak() honours and the heatmap paints frost on. */
+const FREEZES_KEY='sched_freezes_v1';
+function normalizeFreezes(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  Object.keys(raw).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)).sort().slice(-60).forEach(k=>{
+    const at=Math.floor(Number(raw[k]&&raw[k].at));
+    out[k]={at:isFinite(at)&&at>0?at:0};
+  });
+  return out;
+}
+function loadFreezes(){
+  try{const r=localStorage.getItem(FREEZES_KEY);if(r) return normalizeFreezes(JSON.parse(r));}catch(e){}
+  return {};
+}
+let freezes=loadFreezes();
+function saveFreezesLocal(){try{localStorage.setItem(FREEZES_KEY,JSON.stringify(freezes));}catch(e){}}
+function saveFreezes(){
+  // Keep the map bounded (a freeze is at most one per month).
+  const keys=Object.keys(freezes).sort();
+  if(keys.length>60){
+    const keep={};
+    keys.slice(-60).forEach(k=>{keep[k]=freezes[k];});
+    freezes=keep;
+  }
+  saveFreezesLocal();cloudSyncField('freezes',freezes);
+}
+function freezeMonthOf(dateKey){return String(dateKey||'').slice(0,7);}
+function freezesUsedInMonth(month){return Object.keys(freezes).filter(k=>freezeMonthOf(k)===month).length;}
+function isFrozenDay(dateKey){return !!freezes[dateKey];}
+
 /* Merged, ordered task list for ONE date: recurring blocks of that
    weekday's group + the one-day tasks stored for that exact date.
    `key` is what completion is recorded against — the block index for
@@ -497,6 +661,10 @@ function getDayItems(dateKey, groupName){
   const items=base.map((b,i)=>({b:b,key:i,recur:true}));
   tempTasksFor(dateKey).forEach(t=>{items.push({b:t,key:t.id,recur:false});});
   items.sort((x,y)=>{
+    // Pinned tasks float to the top of the day (time order among themselves);
+    // everything else keeps the historical time / recurring-first order.
+    const px=isItemPinned(x)?0:1, py=isItemPinned(y)?0:1;
+    if(px!==py) return px-py;
     const d=toMinutes(x.b.s)-toMinutes(y.b.s);
     if(d!==0) return d;
     return x.recur===y.recur?0:(x.recur?-1:1);

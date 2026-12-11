@@ -176,6 +176,47 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
 
+* **Search all tasks.** Two or more characters turn the search box into a
+  global search: results come from **every repeating block in every day group**
+  and **every one-day task on every date**, grouped as *Matches in repeating
+  tasks* (with the group, its time and “Repeats Mon, Wed”) and *Matches in
+  one-day tasks* (newest date first, with the date). Titles, descriptions,
+  notes, link labels and checklist text all match. Clicking a one-day result
+  jumps to that date; clicking a repeating one jumps to its next occurrence.
+  The category filter narrows results too (the status chips stay a day-view
+  filter), results are capped at 60, the count is announced to screen readers,
+  and clearing the box restores the normal day view.
+* **Pin tasks.** Every row has a **Pin** button (also on past days). Pinned
+  tasks float to the top of their day in time order, get a badge, and stay
+  pinned when you reorder blocks in the editor — pins are keyed by a stable,
+  additive task id, never by position. Unpinning (or Undo) puts the task back
+  in time order. Pins sync with your account.
+* **Deep work.** Focus sessions are logged when they end (Finish, Exit, a new
+  session starting, or midnight) with the **active time only** — paused minutes
+  are excluded and anything under 60 seconds is discarded. The Insights card
+  **Deep work** shows this week's focus hours, the session count and the change
+  against last week, with a **History** button listing the last 10 sessions
+  (✓ done / ✗ stopped). The log is trimmed to the 200 newest sessions.
+* **Streak records.** The streak badge also shows **Best: N (date)**, and
+  **Records** opens the best streak, the days on record, the **breaks**
+  (a day that ended a streak) and the **recoveries** (getting back to that
+  length), newest first. History is backfilled once from the days already in
+  the heatmap range and is then updated incrementally — never recomputed
+  backwards. A new best is announced with a toast.
+* **Week comparison + category balance.** Weekly/monthly Insights start with a
+  comparison strip (“↑ 18% vs last week · 34/41 vs 29/40 tasks”, or “vs
+  yesterday” in daily mode) and the **Category balance** card draws an inline
+  SVG radar of completed minutes per category, with the previous period as a
+  faint ghost outline and a screen-reader list of “category: 2h 30m (35% of
+  total)”. Nothing is loaded from a chart library.
+* **Streak freeze (one grace day per month).** When today or yesterday missed
+  the 80% mark, a banner offers **Use freeze** (dismissable, and it can be
+  spent automatically at midnight via Settings → *Streak freeze*). A frozen day
+  counts toward the streak and gets a frost ring on the heatmap, but **its own
+  score, colour and ticks are never rewritten** — the freeze is an overlay.
+  The records dialog shows “Freezes used this month: 0/1”, and using one is
+  undoable.
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:
@@ -187,7 +228,10 @@ npm test
 
 It covers date changes, overnight blocks, one-day tasks, completion states,
 search/filter, undo, backup/restore validation, hostile input (XSS/`javascript:`
-links), the offline queue and cloud conflict handling.
+links), the offline queue and cloud conflict handling — plus the round-11
+features: a **legacy-seed regression** (an old store boots with zero errors and
+every seeded key byte-identical), global search, pinning, the focus log, streak
+records, freezes and the comparison/radar charts.
 
 ## 6. Data safety
 
@@ -195,6 +239,27 @@ links), the offline queue and cloud conflict handling.
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,
   `sched_skipped_v1`, `sched_check_states_v1`, `sched_snapshots_v1`,
   `sched_sync_meta_v1`, `sched_pending_writes_v1`).
+* Round-11 state lives in four more keys, each with an additive top-level cloud
+  field of the same meaning:
+  * `sched_pins_v1` → `pins` — `{ "<task id>": {at} }`, bounded by task count.
+  * `sched_focus_log_v1` → `focusLog` — newest-first sessions, capped at 200.
+  * `sched_streak_records_v1` → `streakRecords` — best streak + `breaks` /
+    `recoveries`, each capped at 20 entries. Backfilled **once**, only when the
+    key has never existed.
+  * `sched_freezes_v1` → `freezes` — `{ "<YYYY-MM-DD>": {at} }`, one grace day
+    per calendar month.
+  Every loader validates its input and falls back to defaults in memory without
+  rewriting what is stored, and each field is applied from the cloud only when
+  the document actually carries it (“absent = leave as is”).
+* Schedule blocks gained an **optional `id`** used only by pins. It is additive,
+  minted in memory at load and written by the next ordinary save; an existing id
+  is never regenerated, and the completion map still keys recurring tasks by
+  block index exactly as before.
+* **Reset** keeps the history that describes the past — the score archive, the
+  **streak records**, the **focus log** and which **freezes** were used. It
+  clears **pins**, because their tasks are gone. Backups and snapshots carry the
+  new keys additively: restoring an older file leaves the current pins / records
+  / freezes untouched.
 * Loading never migrates or rewrites stored data; unknown/extra fields are
   ignored, missing ones fall back to defaults.
 * Snapshots are taken automatically **before** reset, restore and template

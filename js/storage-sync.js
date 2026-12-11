@@ -129,6 +129,9 @@ function applyCloudData(data){
   }
   if(data.schedule){
     D=data.schedule;
+    // Additive block ids are minted in memory after the remote schedule lands
+    // (never regenerated when they already exist).
+    if(typeof ensureBlockIds==='function') ensureBlockIds();
     // Backfill missing groups using the *current* dayGroups (already applied
     // above), never DEFAULT_D — otherwise deleted/renamed groups from another
     // device get silently resurrected with default content.
@@ -172,6 +175,13 @@ function applyCloudData(data){
   }
   if(data.reminders&&typeof data.reminders==='object'&&!Array.isArray(data.reminders)){reminders=data.reminders;saveReminders();}
   if(data.skipped&&typeof data.skipped==='object'&&!Array.isArray(data.skipped)){skipped=data.skipped;saveSkipped();}
+  /* Round-11 fields are additive: a document written by an older client simply
+     has no pins/focusLog/streakRecords/freezes, and absent means "leave as is"
+     — the local value (possibly still empty) is kept untouched. */
+  if(data.pins&&typeof data.pins==='object'&&!Array.isArray(data.pins)){pins=normalizePins(data.pins);savePinsLocal();}
+  if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLogLocal();}
+  if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecordsLocal();}
+  if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezesLocal();}
   if(typeof viewK!=='undefined' && viewK!==todayK) active=baseGroupForDate(viewK);
   if(!D[active]||!dayGroups[active]) active=todayDayType;
 }
@@ -209,6 +219,11 @@ async function startAppForUser(user){
         templates:templates,
         reminders:reminders,
         skipped:skipped,
+        // Round-11 fields travel with the account like the rest.
+        pins:pins,
+        focusLog:focusLog,
+        streakRecords:streakRecords,
+        freezes:freezes,
         createdAt:firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt:firebase.firestore.FieldValue.serverTimestamp()
       };
