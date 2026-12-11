@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="Scheduler">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="css/styles.css?v=r12">
+<link rel="stylesheet" href="css/styles.css?v=r13">
 
 <!-- ══ FIREBASE (Cloud Sync) ══
      Fill in YOUR_FIREBASE_CONFIG below with the values from
@@ -80,7 +80,7 @@
 
   <div class="topbar">
     <div class="legend" id="legend"></div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+    <div class="topbar-actions">
       <button class="sync-chip offline" id="sync-chip" style="display:none;" type="button" onclick="retrySyncNow()" title="Cloud sync status — click to retry"><span class="sync-dot"></span><span id="sync-chip-label">Local only</span></button>
       <span class="auth-user-chip" id="auth-user-chip" style="display:none;"></span>
       <div class="home-actions" role="group" aria-label="Quick actions">
@@ -97,7 +97,7 @@
           <span class="ha-label">Settings</span>
         </button>
       </div>
-      <button class="signout-btn" id="signout-btn" onclick="signOutUser()" style="display:none;">Sign out</button>
+      <button class="ha-btn ha-signout signout-btn" id="signout-btn" type="button" onclick="signOutUser()" style="display:none;" aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span class="ha-label">Sign out</span></button>
     </div>
   </div>
 
@@ -195,11 +195,11 @@
   </div>
 </div>
 
-<script src="js/storage-sync.js?v=r12"></script>
-<script src="js/schedule-logic.js?v=r12"></script>
-<script src="js/rendering.js?v=r12"></script>
-<script src="js/features.js?v=r12"></script>
-<script src="js/effects.js?v=r12"></script>
-<script src="js/main.js?v=r12"></script>
+<script src="js/storage-sync.js?v=r13"></script>
+<script src="js/schedule-logic.js?v=r13"></script>
+<script src="js/rendering.js?v=r13"></script>
+<script src="js/features.js?v=r13"></script>
+<script src="js/effects.js?v=r13"></script>
+<script src="js/main.js?v=r13"></script>
 </body>
 </html>

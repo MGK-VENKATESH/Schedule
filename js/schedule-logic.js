@@ -807,8 +807,11 @@ function ringLocked(){return `<svg class="ring-svg" viewBox="0 0 34 34" xmlns="h
 
 /* ═══ LEGEND ═══ */
 function renderLegend(){
+  // round 13: dots only — the category names took too much top-bar width and made
+  // the row wrap while a hover-expanding button grew; each name lives in the tooltip.
   const html=categories.map(cat=>{
-    return `<span><span class="dot" style="background:${cat.color}"></span>${cat.label}</span>`;
+    const name=escapeAttr(cat.label);
+    return `<span class="legend-item" role="img" aria-label="${name}" title="${name}"><span class="dot" style="background:${cat.color}"></span></span>`;
   }).join('');
   document.getElementById('legend').innerHTML=html;
 }

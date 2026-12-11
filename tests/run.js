@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v4/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v5/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -1022,6 +1022,61 @@ ok(!($('#streak-display').textContent || '').includes('Best'), 'the home page st
 ev(w, 'openStreakRecords()');
 ok(($('#modal-body').textContent || '').toLowerCase().includes('best'), 'the best streak is still available in Records');
 ev(w, 'closeModal(true)');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AA. A top bar that never jumps — dot legend + icon Sign out');
+
+// AA1. The legend keeps a colour per category but no long names.
+ev(w, "renderLegend();");
+const legendItems = $$('#legend .legend-item');
+eq(legendItems.length, ev(w, 'categories.length'), 'the legend has one entry per category');
+ok(legendItems.every(el => (el.textContent || '').trim() === ''), 'the legend shows only the coloured dots, not the category names');
+ok(legendItems.every(el => !!el.querySelector('.dot')), 'every legend entry still carries its colour dot');
+ok(legendItems.every(el => (el.getAttribute('style') || '') === '' ), 'and the entry itself adds no inline text');
+eq((legendItems[0] || { getAttribute: () => null }).getAttribute('title'), ev(w, 'categories[0].label'), 'the name survives in the tooltip');
+eq((legendItems[0] || { getAttribute: () => null }).getAttribute('aria-label'), ev(w, 'categories[0].label'), 'and as an accessible name');
+ok(legendItems.every(el => /background/.test((el.querySelector('.dot') || { getAttribute: () => '' }).getAttribute('style') || '')), 'each dot is painted with its category colour');
+
+// AA2. A hostile category name is escaped, not rendered.
+ev(w, "categories[0].__l=categories[0].label;categories[0].label='<img src=x onerror=\"window.__legendXss=1\">';renderLegend();");
+ok($$('#legend img').length === 0, 'a hostile category name cannot inject an image into the legend');
+ok(ev(w, 'window.__legendXss') === undefined, 'and no script runs from it');
+eq((($('#legend .legend-item') || { getAttribute: () => '' }).getAttribute('title')), '<img src=x onerror="window.__legendXss=1">', 'the hostile name is kept as plain text in the tooltip');
+ev(w, "categories[0].label=categories[0].__l;delete categories[0].__l;renderLegend();");
+
+// AA3. The bar physically cannot wrap, so a growing hover label cannot flicker.
+eq(w.getComputedStyle(w.document.querySelector('.topbar')).flexWrap, 'nowrap', 'the top bar stays on one line');
+eq(w.getComputedStyle(w.document.querySelector('.topbar-actions')).flexWrap, 'nowrap', 'the action cluster stays on one line');
+ok(/\.legend\{[^}]*flex-wrap:nowrap/.test(CSS_TEXT), 'the dot legend does not wrap either');
+ok(/@media \(min-width:521px\) and \(max-width:1099px\) and \(hover:hover\)/.test(CSS_TEXT), 'narrow hover screens keep the labels collapsed so nothing can grow');
+ok(/@media \(max-width:640px\)\{[\s\S]{0,120}flex-wrap:wrap/.test(CSS_TEXT), 'and small screens get their wrap back where labels never grow');
+
+// AA4. Sign out is an icon button that expands to its word, exactly like the other three.
+const so = w.document.getElementById('signout-btn');
+ok(!!so, 'the Sign out button still exists');
+ok(so && so.classList.contains('ha-btn') && so.classList.contains('signout-btn'), 'it wears the same icon-button styling as Add/Edit/Settings');
+ok(so && !!so.querySelector('svg'), 'it ships an icon instead of only a word');
+ok(so && (so.querySelector('.ha-label') || {}).textContent === 'Sign out', 'it expands to the words "Sign out"');
+eq(so && so.getAttribute('aria-label'), 'Sign out', 'it has an accessible name while collapsed');
+eq(so && so.getAttribute('title'), 'Sign out', 'and a tooltip while collapsed');
+ok(so && so.getAttribute('onclick') === 'signOutUser()', 'clicking it still signs the user out');
+// the auth code must reveal it as a flex box, or the icon and word would stack
+const SYNC_SRC = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8');
+ok(/signoutBtn\.style\.display='inline-flex'/.test(SYNC_SRC), 'signing in reveals it as an inline-flex icon button');
+ok(!/signoutBtn\.style\.display='inline-block'/.test(SYNC_SRC), 'never as a plain inline-block, which would break the icon+label row');
+// collapsed at rest, expanded on hover/focus
+ok(/\.ha-btn \.ha-label\{[\s\S]{0,160}max-width:0/.test(CSS_TEXT), 'the label is collapsed at rest');
+ok(/\.ha-btn:hover \.ha-label,\.ha-btn:focus-visible \.ha-label\{max-width:90px/.test(CSS_TEXT), 'and only grows on hover or keyboard focus');
+const soLabel = so && so.querySelector('.ha-label');
+eq(soLabel ? w.getComputedStyle(soLabel).maxWidth : null, '0px', 'the Sign out word takes no width at rest');
+// icon size matches its siblings
+const soSvg = so && so.querySelector('svg');
+eq(soSvg ? w.getComputedStyle(soSvg).width : null, '15px', 'the Sign out icon is the same size as the other three');
+// four icon buttons, one row
+ev(w, "document.getElementById('signout-btn').style.display='inline-flex';");
+eq(so ? so.style.display : null, 'inline-flex', 'shown, it is revealed as an inline-flex row');
+ok(['flex', 'inline-flex'].indexOf(so ? w.getComputedStyle(so).display : '') !== -1, 'and lays its icon and label out as a flex row');
+ev(w, "document.getElementById('signout-btn').style.display='none';");
 
 /* ════════════════════════════════════════════════════════════════ */
 console.log('\n' + '═'.repeat(64));
