@@ -305,6 +305,77 @@ function switchToAccount(user,owner){
   reloadApp();
 }
 
+/* A brand-new account starts EMPTY. The app's built-in demo schedule is one
+   person's real plan; a new user should not inherit it. One neutral category
+   is kept so a task can be created immediately (a task needs a category), and
+   the day groups stay, because they are just the days of the week. */
+const STARTER_CATEGORY={v:'gen',label:'GENERAL',color:'#3a7ecf',notes:'',trackStreak:true,popup:{sections:[]}};
+function blankSchedule(){
+  const out={};
+  Object.keys(dayGroups).forEach(k=>{out[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};});
+  return out;
+}
+function buildBlankCloudDoc(){
+  return {
+    categories:[JSON.parse(JSON.stringify(STARTER_CATEGORY))],
+    dayGroups:dayGroups,
+    schedule:blankSchedule(),
+    completion:{},
+    dayTasks:{},
+    scoreArchive:{},
+    lateMarks:{},
+    quote:getQuoteState(),
+    prefs:prefs,
+    templates:[],
+    reminders:{},
+    skipped:{},
+    pins:{},
+    focusLog:[],
+    streakRecords:{best:0,bestEnd:null,breaks:[],recoveries:[],updatedAt:0},
+    freezes:{},
+    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+
+/* “Start this account from scratch”: deletes the account’s cloud document and
+   the local copy (keeping one device backup that can be restored), then
+   reloads into an empty dashboard. */
+function startAccountFromScratch(){
+  if(!currentUser||!dbRef){toast('Sign in first — this clears a signed-in account.');return;}
+  const who=escapeHtml(currentUser.email||currentUser.displayName||'this account');
+  const html=`<div class="qa-note" style="font-size:12.5px;line-height:1.6;">
+      This deletes everything stored for <b>${who}</b>: the schedule in the cloud and the copy on this device.
+    </div>
+    <div class="qa-note" style="font-size:12.5px;line-height:1.6;margin-top:8px;">
+      The app then reloads into an empty dashboard with one <b>GENERAL</b> category, so nothing of the old plan is left to trip over.
+      One copy stays on this device and can be restored from <b>Settings → Account &amp; devices</b>.
+    </div>
+    <div class="ed-backup-row" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="ed-mini-btn danger" type="button" onclick="confirmStartAccountFromScratch()">Delete and start over</button>
+    </div>`;
+  openModal('START THIS ACCOUNT FROM SCRATCH?',html,'var(--red)');
+}
+
+function confirmStartAccountFromScratch(){
+  if(!currentUser||!dbRef) return;
+  const who=currentUser;
+  saveDeviceBackup(who);          // recoverable from Settings, never silently lost
+  const ref=dbRef;
+  closeModal(true);
+  setSyncStatus('syncing','Clearing…');
+  ref.delete().then(()=>{
+    pendingCloudWrites={};
+    wipeLocalAppData();
+    setLocalOwner(who);
+    reloadApp();
+  }).catch(e=>{
+    console.error('Could not delete the cloud copy:',e);
+    setSyncStatus('err','Delete failed',(e&&e.code)||'');
+    toast('The cloud copy could not be deleted — check the connection and try again.');
+  });
+}
+
 function buildInitialCloudDoc(){
   return {
     categories:categories.map(normalizeCategory),
@@ -491,7 +562,16 @@ async function startAppForUser(user){
 
   try{
     if(!snap.exists){
-      await dbRef.set(buildInitialCloudDoc());
+      if(hasLocalAppData()){
+        /* The account's cloud copy is missing but this device has its data:
+           publish it rather than starting empty. */
+        await dbRef.set(buildInitialCloudDoc());
+      }else{
+        /* Genuinely new account: start blank, never with the demo schedule. */
+        const starter=buildBlankCloudDoc();
+        await dbRef.set(starter);
+        applyCloudData(starter);
+      }
     }else{
       const remote=snap.data()||{};
       applyCloudData(remote);
