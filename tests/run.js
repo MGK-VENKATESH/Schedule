@@ -98,6 +98,9 @@ function boot(opts = {}) {
       w.HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
       w.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
       w.cancelAnimationFrame = (id) => clearTimeout(id);
+      w.__errs = [];
+      w.addEventListener('error', (e) => { w.__errs.push(String((e && e.message) || e)); });
+      w.addEventListener('unhandledrejection', (e) => { w.__errs.push('unhandled rejection'); });
       w.confirm = () => true;
       w.alert = () => {};
       w.scrollTo = () => {};
@@ -630,7 +633,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v2/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v3/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -651,6 +654,253 @@ ok($$('#modal-body .pick-row label, #modal-body label.pick-row').length >= 8, 'e
 ok($$('#modal-body .pick-box[data-card]').every(b => !!b.id), 'every checkbox has an id for its label');
 ok(!!w.document.querySelector('#pick-msg[role="status"][aria-live="polite"]'), 'the picker announces the running count');
 ev(w, 'closeModal(true)');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('S. Legacy seed — not one existing byte is touched');
+
+const NEW_KEYS = ['sched_pins_v1', 'sched_focus_log_v1', 'sched_streak_records_v1', 'sched_freezes_v1'];
+const LEGACY_KEYS = Object.keys(SEED);
+mount();                       // exact old formats, no new keys
+const legacyBefore = {};
+LEGACY_KEYS.forEach(k => { legacyBefore[k] = JSON.stringify(SEED[k]); });
+
+// a full render cycle, as a user would produce
+ev(w, "setViewDate('2026-12-07');render();renderStreak();renderInsights();setDashView('week');setDashView('calendar');setDashView('day');setViewDate(todayK);render();");
+LEGACY_KEYS.forEach(k => {
+  eq(w.localStorage.getItem(k), legacyBefore[k], 'seed key untouched after boot + renders: ' + k);
+});
+eq(ev(w, 'JSON.stringify(window.__errs)'), '[]', 'the page boots with zero script errors on a legacy store');
+// the new state exists, but starts empty
+eq(ev(w, 'Object.keys(pins).length'), 0, 'no pins appear out of nowhere');
+eq(ev(w, 'focusLog.length'), 0, 'focus log starts empty');
+eq(ev(w, 'Object.keys(freezes).length'), 0, 'no freeze is marked used');
+ok(ev(w, 'freezeAvailableFor(todayK)') === true, 'one freeze is available this month');
+eq(ev(w, 'freezesUsedInMonth(freezeMonthOf(todayK))'), 0, 'the monthly allowance starts at 0/1');
+eq(ev(w, "focusTotalsFor(insightsDates('weekly')).hours"), 0, 'deep work starts at 0 hours');
+ok(ev(w, 'Array.isArray(collectBackup().data.focusLog)') === true && ev(w, 'typeof collectBackup().data.freezes') === 'object', 'backups carry the new keys');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')||'{}').autoFreeze"), undefined, 'auto-freeze is off for a legacy install (no prefs key written)');
+ok(ev(w, 'typeof streakRecords.best') === 'number', 'a streak record was backfilled');
+eq(ev(w, 'JSON.parse(localStorage.getItem("sched_data_v1")).Mon.blocks[0].id'), undefined, 'persisted legacy blocks keep their exact shape (no id written at boot)');
+ok(ev(w, 'D.Mon.blocks.every(b=>typeof b.id==="string"&&b.id)'), 'block ids are minted in memory only');
+eq(ev(w, 'JSON.parse(localStorage.getItem("sched_day_tasks_v1"))["2026-12-07"][0].id'), 'once1', 'one-day task ids are unchanged');
+eq(ev(w, "Object.keys(store).length"), 0, 'completion map still empty');
+eq(ev(w, 'JSON.parse(localStorage.getItem("sched_tracker_v4")) ? Object.keys(JSON.parse(localStorage.getItem("sched_tracker_v4"))).length : 0'), 0, 'completion key untouched');
+
+/* ── T. Global search across all days ── */
+section('T. Global search — every repeating block and every one-day task');
+mount();
+ev(w, "setViewDate('2026-12-14')");            // a Monday; the one-day task is on 2026-12-07
+ev(w, "setTaskSearch('one-day')");
+ok($('#blocks').textContent.includes('Search results'), 'searching 2+ characters opens the results panel');
+ok($('#blocks').textContent.includes('One-day task'), 'a one-day task on another date is found');
+ok($('#blocks').textContent.includes('7 Dec 2026'), 'the result shows its date');
+ok($('#blocks').textContent.includes('Matches in one-day tasks'), 'results are grouped by kind');
+ev(w, "setTaskSearch('tuesday task')");
+ok($('#blocks').textContent.includes('Tuesday task'), 'a repeating block is found');
+ok($('#blocks').textContent.includes('Repeats Tue'), 'the repeating hint lists the days from dayGroups');
+ok($('#blocks').textContent.includes('Matches in repeating tasks'), 'repeating matches have their own group');
+// clicking a one-day result navigates there and clears the search
+ev(w, "openSearchResult('once','2026-12-07')");
+eq(ev(w, 'viewK'), '2026-12-07', 'a one-day result navigates to its date');
+eq(ev(w, 'taskSearch'), '', 'the search clears so the day is visible');
+eq($('#task-search').value, '', 'the input is cleared too');
+// clicking a repeating result opens its next occurrence
+ev(w, "setTaskSearch('tuesday task');openSearchResult('repeat','Tue',0)");
+eq(ev(w, "parseLocalDate(viewK).getDay()"), 2, 'a repeating result opens a Tuesday');
+ok(ev(w, 'viewK>=todayK'), 'and it is never a date in the past');
+// filters combine
+ev(w, 'clearTaskFilters()');
+ev(w, "setTaskSearch('task');setStatusFilter('done')");
+ok($('#blocks').textContent.includes('Search results'), 'status chips do not hide the results panel (they are a day-view filter)');
+ev(w, "toggleCatFilter('study')");
+ok($('#blocks').querySelectorAll('.sr-row').length > 0, 'the category filter also narrows the results');
+ev(w, 'clearTaskFilters()');
+eq(ev(w, 'catFilter'), null, 'clearing filters resets everything');
+eq(ev(w, 'statusFilter'), 'all', 'including the status chip');
+eq($('#blocks').textContent.includes('Search results'), false, 'the normal day view comes back');
+// aria-live announcement
+ev(w, "setTaskSearch('tuesday')");
+ok(($('#search-live').textContent || '').includes('result'), 'the result count is announced in a live region');
+// hostile input in a one-day task renders inert
+ev(w, `dayTasks['2026-12-09']=[{id:'xssa',s:'10:00',e:'11:00',ti:'Evil <img src=x onerror="window.__xss=31">',d:'',c:'study',notes:'note <svg onload="window.__xss=32">',checklist:[{t:'<script>window.__xss=33<\/script>'}]}];saveDayTasks();setViewDate('2026-12-14');setTaskSearch('evil');`);
+const tHTML = $('#blocks').innerHTML;
+const panelHTML = ($('.search-panel') || {}).innerHTML || '';
+const tBad = (panelHTML.match(/<img[^>]*>|<script[\s\S]{0,40}?>/i) || (tHTML.match(/<img[^>]*>/i) || ['']))[0];
+ok(!tBad, 'hostile titles/notes/checklist never become markup in results', tBad);
+ok(!/<svg[^>]*ring/i.test(panelHTML), 'no markup from notes/checklist leaks into the results panel');
+ok($('#blocks').textContent.includes('Evil <img src=x'), 'the hostile text is shown escaped');
+eq(ev(w, 'typeof window.__xss'), 'undefined', 'nothing executed');
+ok(ev(w, "taskMatchesQuery({ti:'Read chapter',checklist:[{t:'Chapter 4 questions'}]},'chapter 4')") === true, 'checklist text is searchable');
+ok(ev(w, "taskMatchesQuery({ti:'x',links:[{label:'LinkedIn jobs',url:'https://e.com'}]},'linkedin')") === true, 'link labels are searchable');
+// the cap
+ev(w, `(function(){for(let i=0;i<80;i++){dayTasks['2026-12-'+String(1+Math.floor(i/20)).padStart(2,'0')]=(dayTasks['2026-12-'+String(1+Math.floor(i/20)).padStart(2,'0')]||[]).concat([{id:'cap'+i,s:'09:00',e:'10:00',ti:'Cap marker '+i,d:'',c:'study'}]);}saveDayTasks();setTaskSearch('cap marker');})()`);
+ok(/Showing first 60 of \d+ results/.test($('#blocks').textContent), 'results are capped at 60 with an explanation');
+ev(w, 'clearTaskFilters()');
+
+/* ── U. Pinning ── */
+section('U. Pinning — pinned tasks sort first and survive reordering');
+mount();
+ev(w, "setViewDate('2026-12-07');clearTaskFilters();");
+const pinKeyLate = ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07')).reduce((a,it)=>toMinutes(it.b.s)>toMinutes(a.b.s)?it:a).key)");
+const pinTitleLate = ev(w, `taskTitleOf(getDayItems('2026-12-07',baseGroupForDate('2026-12-07')).find(it=>String(it.key)===${JSON.stringify(pinKeyLate)}))`);
+ev(w, `togglePin('2026-12-07',${JSON.stringify(pinKeyLate)})`);
+eq(ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07'))[0].key)"), pinKeyLate, 'the pinned task is first even though it starts latest');
+ok(ev(w, "document.querySelector('#blocks .bl').className.includes('pinned')"), 'the pinned row is styled and badged');
+ok($('#blocks').textContent.includes('Pinned'), 'the row shows a pin badge');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_pins_v1')) ? Object.keys(JSON.parse(localStorage.getItem('sched_pins_v1'))).length : 0"), 1, 'the pin is persisted in its own key');
+ok(ev(w, 'Array.isArray(collectBackup().data.pins)') === false && ev(w, 'typeof collectBackup().data.pins') === 'object', 'pins travel in backups');
+// survives an editor reorder (ids, not indexes)
+ev(w, "editorTasks=deepClone(D);editorDayTasks=deepClone(dayTasks);editorMoveTask('repeat',0,1);D=editorTasks;ensureBlockIds();render();");
+ok(ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07'))[0].key)") === pinKeyLate, 'the pin survives an editor reorder');
+// unpin returns to time order
+ev(w, `togglePin('2026-12-07',${JSON.stringify(pinKeyLate)})`);
+eq(ev(w, "Object.keys(pins).length"), 0, 'unpinning removes the pin');
+eq(ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07'))[0].key)"), ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07')).reduce((a,it)=>toMinutes(it.b.s)<toMinutes(a.b.s)?it:a).key)"), 'unpinned tasks return to time order');
+// undo restores the pin
+ev(w, `togglePin('2026-12-07',${JSON.stringify(pinKeyLate)})`);
+ev(w, 'undoLast()');
+eq(ev(w, 'Object.keys(pins).length'), 0, 'pin toggles are undoable');
+// hostile id/title is inert
+ev(w, `dayTasks['2026-12-07'].push({id:'evil"<img src=x onerror=window.__xss=41>',s:'08:00',e:'09:00',ti:'Pinned <img src=x onerror="window.__xss=42">',d:'',c:'study'});saveDayTasks();render();`);
+ok(ev(w, "typeof window.__xss") === 'undefined', 'a hostile task id/title cannot execute through the pin button');
+ok(!/<img/i.test($('#blocks').innerHTML), 'no injected markup in the row tools');
+
+/* ── V. Focus log / deep work ── */
+section('V. Focus log — activeMs excludes pauses, 60 s floor, 200 cap');
+mount();
+ev(w, `(function(){const g=baseGroupForDate(todayK);D[g]=D[g]||{blocks:[]};const n0=now.getHours()*60+now.getMinutes();
+  D[g].blocks=[{s:minutesToTime(Math.max(0,n0-10)),e:minutesToTime(Math.min(1439,n0+50)),ti:'Deep task',d:'',c:'study'}];ensureBlockIds();store[todayK]={};saveStore(store);setViewDate(todayK);render();})()`);
+ev(w, 'openFocus()');
+ev(w, 'focusState.startedAt=Date.now()-5*60*1000;');
+ev(w, 'closeFocus()');
+eq(ev(w, 'focusLog.length'), 1, 'a 5-minute session is written to the log');
+ok(ev(w, 'focusLog[0].activeMs>=4*60*1000'), 'activeMs records the real elapsed time');
+eq(ev(w, "focusLog[0].dateKey"), ev(w, 'todayK'), 'the session remembers its date');
+eq(ev(w, "focusLog[0].completed"), false, 'closing without completing is recorded as not completed');
+ev(w, 'openFocus()');
+ev(w, 'focusState.startedAt=Date.now()-5*60*1000;focusState.pausedMs=2*60*1000;');
+ev(w, 'closeFocus()');
+eq(ev(w, 'Math.round(focusLog[0].activeMs/60000)'), 3, 'paused minutes are excluded from activeMs');
+ev(w, 'openFocus()');
+ev(w, 'closeFocus()');
+eq(ev(w, 'focusLog.length'), 2, 'a session under 60 seconds is discarded');
+ev(w, 'openFocus()');
+ev(w, 'focusState.startedAt=Date.now()-3*60*1000;');
+ev(w, 'focusComplete()');
+eq(ev(w, 'focusLog[0].completed'), true, 'completing the task marks the session completed');
+ok(ev(w, "focusLog[0].title") === 'Deep task', 'the session keeps the task title');
+eq(ev(w, 'Object.keys(store[todayK]||{}).length > 0'), true, 'focusComplete still ticks the task');
+// trim
+ev(w, `focusLog=Array.from({length:205},(_,i)=>({id:'x'+i,dateKey:todayK,taskKey:'0',title:'s'+i,startedAt:Date.now()-i*1000,endedAt:Date.now()-i*1000+120000,activeMs:120000,completed:false,kind:'focus'}));saveFocusLog();`);
+eq(ev(w, 'focusLog.length'), 200, 'the log is capped at the 200 newest sessions');
+eq(ev(w, 'JSON.parse(localStorage.getItem("sched_focus_log_v1")).length'), 200, 'the cap is enforced on disk too');
+// weekly card
+ev(w, "renderInsights();setInsightsMode('weekly');");
+ok(ev(w, "document.getElementById('insights').textContent.includes('Deep work')"), 'the Deep work insight card renders');
+ok(/\d h|\d\.\d h/.test(ev(w, "renderDeepWorkCard()")), 'the card shows a focus-hours total');
+ok(ev(w, "renderDeepWorkCard()").includes('session'), 'and a session count');
+// history dialog, escaped
+ev(w, `focusLog.unshift({id:'hx',dateKey:todayK,taskKey:'0',title:'Evil <img src=x onerror="window.__xss=51">',startedAt:Date.now()-1000,endedAt:Date.now()+60000,activeMs:60000,completed:true,kind:'focus'});saveFocusLog();openFocusHistory();`);
+ok(!/<img/i.test($('#modal-body').innerHTML), 'the history dialog escapes titles');
+ok($('#modal-body').textContent.includes('Evil <img src=x'), 'the hostile title is shown as text');
+eq($$('#modal-body .device-row').length >= 1, true, 'the history lists the last sessions');
+ok($('#modal-body').textContent.includes('✓') || $('#modal-body').textContent.includes('✗'), 'each row shows ✓ or ✗');
+ev(w, 'closeModal(true)');
+// hidden via the card picker
+ev(w, "setCardHidden('ins:deep',true);setInsightsMode('weekly')");
+ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Deep work')"), 'the Deep work card respects card hiding');
+ev(w, "setCardHidden('ins:deep',false)");
+
+/* ── W. Streak records ── */
+section('W. Streak records — backfill, new best, break and recovery');
+const dayMs = 86400000;
+const keyOff = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const histRun = {};
+for (let i = 1; i <= 4; i++) histRun[keyOff(-i)] = { done: 3, total: 3 };
+mount({ seed: { sched_score_archive_v1: histRun } });
+ok(ev(w, 'streakRecords.best') >= 4, 'the backfill finds the historical best streak', 'best=' + ev(w, 'streakRecords.best'));
+eq(ev(w, 'streakRecords.bestEnd'), keyOff(-1), 'and the day it ended');
+eq(ev(w, 'JSON.parse(localStorage.getItem("sched_streak_records_v1")).best') >= 4, true, 'the backfill is persisted once');
+// a new best on a score change
+ev(w, `(function(){const g=baseGroupForDate(todayK);store[todayK]={};getDayItems(todayK,g).forEach(it=>{if(getTrackedCats().has(it.b.c)) store[todayK][it.key]=true;});saveStore(store);updateStreakRecords();})()`);
+ok(ev(w, 'streakRecords.best') >= 5, 'a longer streak updates best incrementally');
+ok(($('#toast-wrap').textContent || '').includes('New record'), 'a new record is announced');
+ok(($('#streak-display').textContent || '').includes('Best'), 'the streak counter shows the best streak', $('#streak-display').textContent);
+// break + recovery
+ev(w, `streakRecords.breaks=[{date:${JSON.stringify(keyOff(-1))},length:1}];saveStreakRecords();updateStreakRecords({quiet:true});`);
+ok(ev(w, 'streakRecords.recoveries.length') >= 1, 'reaching the lost length records a recovery');
+eq(ev(w, 'streakRecords.recoveries[streakRecords.recoveries.length-1].date'), ev(w, 'todayK'), 'the recovery is dated today');
+// break detection at rollover
+ev(w, `scoreArchive[${JSON.stringify(keyOff(-1))}]={done:1,total:5};saveScoreArchive();streakRecords.breaks=[];saveStreakRecords();streakDayRollover(${JSON.stringify(keyOff(-1))});`);
+ok(ev(w, `streakRecords.breaks.some(b=>b.date===${JSON.stringify(keyOff(-1))})`), 'a missed day is recorded as a streak break');
+ok(ev(w, 'streakRecords.breaks.length') <= 20 && ev(w, 'streakRecords.recoveries.length') <= 20, 'break/recovery lists stay capped at 20');
+// records dialog
+ev(w, 'openStreakRecords()');
+ok($('#modal-body').textContent.includes('best'), 'the records dialog shows the best streak');
+ok($('#modal-body').textContent.includes('Freezes used this month'), 'and the monthly freeze allowance');
+ok($('#modal-body').textContent.includes('Streak breaks'), 'and the break timeline');
+ev(w, 'closeModal(true)');
+
+/* ── X. Streak freeze ── */
+section('X. Freeze — one grace day per month, score stays honest');
+const frozenDays = {};
+for (let i = 1; i <= 5; i++) frozenDays[keyOff(-i)] = { done: 3, total: 3 };
+mount({ seed: { sched_score_archive_v1: frozenDays } });
+eq(ev(w, 'computeStreak()'), 5, 'a 5-day streak is read from history');
+const scoreBefore = ev(w, `JSON.stringify(getDayScore(todayK))`);
+const storeBefore = w.localStorage.getItem('sched_tracker_v4');
+ev(w, 'useFreeze(todayK)');
+eq(ev(w, 'computeStreak()'), 6, 'the frozen missed day counts toward the streak');
+eq(ev(w, 'freezesUsedInMonth(freezeMonthOf(todayK))'), 1, 'the monthly allowance is now used (1/1)');
+ok(ev(w, 'freezeAvailableFor(todayK)') === false, 'no second freeze is available this month');
+eq(ev(w, 'useFreeze(' + JSON.stringify(keyOff(-10)) + ')'), false, 'a second freeze in the same month is refused');
+eq(ev(w, 'Object.keys(freezes).length'), 1, 'the refused freeze wrote nothing');
+eq(ev(w, `JSON.stringify(getDayScore(todayK))`), scoreBefore, 'the frozen day keeps its own honest score');
+eq(w.localStorage.getItem('sched_tracker_v4'), storeBefore, 'the completion map of the frozen day is untouched');
+ok(ev(w, "Array.from(document.querySelectorAll('#hm-timeline .frozen-cell')).length>=1"), 'the heatmap marks the frozen day with a frost ring');
+ev(w, 'openStreakRecords()');
+ok($('#modal-body').textContent.includes('1/1'), 'the records dialog shows the allowance used');
+ev(w, 'closeModal(true)');
+ev(w, 'undoLast()');
+eq(ev(w, 'Object.keys(freezes).length'), 0, 'using a freeze is undoable');
+eq(ev(w, 'computeStreak()'), 5, 'undo restores the unprotected streak');
+// the risk banner
+ev(w, 'setViewDate(todayK);render();renderStreak();');
+ok($('#freeze-banner').style.display !== 'none' || ev(w, 'streakRiskDate()') === null, 'the risk banner is shown when a day is missed and a freeze exists');
+ev(w, 'useFreeze(todayK);renderFreezeBanner();');
+eq($('#freeze-banner').style.display, 'none', 'the banner disappears once the freeze is used');
+// auto-freeze preference
+eq(ev(w, 'normalizePrefs({autoFreeze:true}).autoFreeze'), true, 'the auto-freeze setting normalises');
+eq(ev(w, 'normalizePrefs({}).autoFreeze'), false, 'and defaults to off');
+
+/* ── Y. Comparison strip + category radar ── */
+section('Y. Week comparison and the category-balance radar');
+mount();
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Study A',d:'',c:'study'},{s:'10:00',e:'11:00',ti:'Life B',d:'',c:'life'},{s:'11:00',e:'12:00',ti:'Study C',d:'',c:'study'}];
+  ensureBlockIds();saveSchedule();
+  insightsDates('weekly').forEach(k=>{ if(k>todayK) return; const gg=baseGroupForDate(k); const day={}; getDayItems(k,gg).forEach(it=>{day[it.key]=true; if(it.b.c==='study'&&it.b.ti==='Study C') delete day[it.key];}); store[k]=day; });
+  previousPeriodDates('weekly',insightsDates('weekly')).forEach(k=>{ const gg=baseGroupForDate(k); const day={}; const items=getDayItems(k,gg); if(items[0]) day[items[0].key]=true; store[k]=day; });
+  saveStore(store); setViewDate(todayK); setInsightsMode('weekly'); renderInsights();
+})()`);
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('vs last week')"), 'the comparison strip compares with last week');
+ok(ev(w, "document.getElementById('insights').textContent.indexOf('tasks') !== -1"), 'the strip spells out the task counts');
+const radarPoints = ev(w, "(()=>{const p=document.querySelector('#insights .radar-cur');return p?p.getAttribute('points').trim().split(/\\s+/).length:0;})()");
+const axisCount = ev(w, "radarAxesFor(periodDoneCatMinutes(insightsDates('weekly'))).length");
+ok(radarPoints >= 2, 'the radar polygon has a point per axis', radarPoints + ' of ' + axisCount);
+eq(radarPoints, axisCount, 'one polygon point per category axis');
+ok(!!$('#insights .radar-prev'), 'the previous period is drawn as a faint ghost outline');
+ok(ev(w, "document.querySelector('#insights .radar-svg').getAttribute('aria-label').includes('Completed minutes')"), 'the radar has a descriptive aria-label');
+ok(ev(w, "document.querySelector('#insights .radar-wrap + ul.sr-only')") !== null, 'a screen-reader text list accompanies the chart');
+ok(ev(w, "document.querySelector('#insights ul.sr-only').textContent.includes('% of total')"), 'the text list gives hours and a percentage');
+// daily mode says "vs yesterday"
+ev(w, "setInsightsMode('daily')");
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('vs yesterday') || document.getElementById('insights').innerHTML.includes('No comparison yet')"), 'daily mode compares with yesterday');
+// the radar is hideable like every other insight card
+ev(w, "setCardHidden('ins:balance',true);setInsightsMode('weekly')");
+ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Category balance')"), 'the radar card respects card hiding');
+ev(w, "setCardHidden('ins:balance',false)");
 
 /* ════════════════════════════════════════════════════════════════ */
 console.log('\n' + '═'.repeat(64));

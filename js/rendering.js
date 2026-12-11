@@ -100,6 +100,7 @@ function renderDateBar(){
     ? `<b>History · ${escapeHtml(fmtDateLabel(viewK))}</b> — showing what actually happened on that day. `
       +`Completed <b>${sc.done}</b> · Pending <b>${Math.max(0,sc.total-sc.done)}</b> · ${pct}%`
       +`${onceCount?` · <b>${onceCount}</b> one-day task${onceCount===1?'':'s'}`:''}`
+      +`${isFrozenDay(viewK)?' · <span class="frz-chip">&#129482; frozen</span>':''}`
       +`<br><span style="opacity:0.8">Read-only: past days can’t be changed.</span>`
     : `<b>Upcoming · ${escapeHtml(fmtDateLabel(viewK))}</b> — ${items.length} task${items.length===1?'':'s'} planned`
       +`${onceCount?` (<b>${onceCount}</b> one-day)`:''}.`;
@@ -193,7 +194,9 @@ function toggleTask(key){
   cloudSyncField('completion',store);
   const wasDone=(status==='open'||status==='missed-late')?false:true;
   pushUndo(wasDone?'un-complete task':'complete task',undoBefore);
-  render();renderStreakCounter();renderDateBar();renderInsights();}
+  render();renderStreakCounter();renderDateBar();renderInsights();
+  // A tick can create (or restore) a record — update it incrementally.
+  if(typeof updateStreakRecords==='function') updateStreakRecords();}
 function markTaskDoneLate(key){toggleTask(key,true);}
 function toggle(idx){toggleTask(idx);}
 
@@ -243,7 +246,7 @@ function render(){
   }
   document.getElementById('stats').innerHTML=statsHTML;
 
-  document.getElementById('blocks').innerHTML=items.length?items.map(it=>{
+  const dayListHTML=items.length?items.map(it=>{
     const b=it.b;
     const status=statusFor(viewK,it.key,b,groupName);
     const isTracked=trackedCats.has(b.c);
@@ -264,6 +267,8 @@ function render(){
       else                           {checkCls='locked';      ringHTML=ringLocked();}
     }
     if(!it.recur) blCls+=' oneoff';
+    const pinned=isItemPinned(it);
+    if(pinned) blCls+=' pinned';
     if(isNow) blCls+=' now';
     const canToggle=(checkCls==='open'||checkCls==='done');
     const toggleCall=canToggle?("toggleTask("+jsArg(it.key)+")"):'';
@@ -271,6 +276,7 @@ function render(){
     const overnight=isOvernight(b);
     const ndBadge=overnight?'<span class="bdg nextday" title="Ends the next day">+1 day</span>':'';
     const nowBadge=isNow?'<span class="now-badge">NOW</span>':'';
+    const pinBadge=pinned?'<span class="bdg pin" title="Pinned to the top of the day">Pinned</span>':'';
     const lateBadge=status==='done-late'?'<span class="bdg late" title="Completed after the deadline (within the grace period)">LATE</span>':'';
     const nowBar=isNow?`<div class="now-bar" style="width:${progress}%" aria-hidden="true"></div>`:'';
     const nowLine=isNow?`<div class="now-time">${progress}% of this block elapsed</div>`:'';
@@ -280,8 +286,16 @@ function render(){
       lateBtn=`<button class="late-btn" onclick="markTaskDoneLate(${jsArg(it.key)})">Mark done late</button>`;
       lateNote=`<div class="late-note">Grace period open — ${fmtDuration(Math.max(0,left))} left (${LATE_GRACE_MIN/60}h after ${fmtTime(b.e)}).</div>`;
     }
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
+  /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
+     from EVERY repeating block and EVERY one-day task (not just the day on
+     screen); clearing the box restores the ordinary day view. The category
+     filter applies to the results too; the status chips are a day-view filter
+     only and are deliberately ignored by the results panel. */
+  document.getElementById('blocks').innerHTML=globalSearchActive()
+    ? searchPanelHTML(taskSearch.trim().toLowerCase())+'<div class="search-day-label">This day</div>'+dayListHTML
+    : dayListHTML;
 
   const dayViewEl=document.getElementById('day-view');
   const weekEl=document.getElementById('week-view');
@@ -297,6 +311,10 @@ function render(){
 
   renderFilterBar(items.length,allItems.length);
   renderInsights();
+  /* Round-11 extras: the freeze suggestion sits next to the streak, and the
+     streak badge refreshes with the cached record (no history walk here). */
+  if(typeof renderFreezeBanner==='function') renderFreezeBanner();
+  if(typeof renderStreakCounter==='function') renderStreakCounter();
 
   /* Scroll to the task in progress ONCE, on the first render of the page.
      Later renders (clicks, 30s refresh) never move the viewport. */
@@ -402,12 +420,185 @@ function foldLiveIntoArchive(dateKey){
   }
 }
 
+/* One grace day per calendar month. A frozen day counts toward the streak,
+   but its own score and heatmap colour stay exactly as the work left them —
+   the freeze is an OVERLAY, never a rewrite of store/scoreArchive. */
+const FREEZE_ALLOWANCE=1;
+function freezeAvailableFor(dateKey){
+  return !isFrozenDay(dateKey)&&freezesUsedInMonth(freezeMonthOf(dateKey))<FREEZE_ALLOWANCE;
+}
+function dayMeetsStreak(dateKey){
+  const sc=getDayScore(dateKey);
+  if(sc.ratio>=0.8) return true;
+  return isFrozenDay(dateKey)&&freezesUsedInMonth(freezeMonthOf(dateKey))<=FREEZE_ALLOWANCE;
+}
 function computeStreak(){
   let streak=0;const cursor=new Date(now);
   for(let i=0;i<400;i++){
-    const key=todayKey(cursor);const{ratio}=getDayScore(key);
-    if(key===todayK){if(ratio>=0.8)streak++;}else{if(ratio>=0.8)streak++;else break;}
+    const key=todayKey(cursor);
+    if(key===todayK){if(dayMeetsStreak(key))streak++;}
+    else{if(dayMeetsStreak(key))streak++;else break;}
     cursor.setDate(cursor.getDate()-1);}return streak;}
+
+/* ═══════════════════════════════════════════════════════════════
+   STREAK RECORDS — best streak, breaks and recoveries (round 11)
+   ---------------------------------------------------------------
+   The record is BACKFILLED once, and only when sched_streak_records_v1
+   has never existed. After that it is updated incrementally (day
+   rollover / changed scores); it is never recomputed destructively, so
+   a record can only move forward.
+   ═══════════════════════════════════════════════════════════════ */
+/* Same first year the heatmap draws (START_YEAR, declared further down — kept
+   as a literal here so this block can sit next to the score helpers). */
+const STREAK_HISTORY_START_YEAR=2022;
+let _streakRecordsReady=false;
+let _streakToastGuard=null;
+
+function streakHistoryDates(){
+  const out=[];
+  const d=new Date(STREAK_HISTORY_START_YEAR,0,1);
+  const end=parseLocalDate(todayK);
+  for(let i=0;i<4000;i++){
+    if(d>end) break;
+    out.push(todayKey(d));
+    d.setDate(d.getDate()+1);
+  }
+  return out;
+}
+/* Walk the history once: longest run of days that met the 0.8 rule. */
+function computeHistoricalBest(){
+  let best=0,bestEnd=null,cur=0;
+  streakHistoryDates().forEach(k=>{
+    const sc=getDayScore(k);
+    if(sc.total>0&&dayMeetsStreak(k)){cur++;if(cur>best){best=cur;bestEnd=k;}}
+    else cur=0;
+  });
+  return {best:best,bestEnd:bestEnd};
+}
+function ensureStreakRecords(){
+  if(_streakRecordsReady) return streakRecords;
+  _streakRecordsReady=true;
+  let stored=null;
+  try{stored=localStorage.getItem(STREAK_RECORDS_KEY);}catch(e){}
+  if(stored!=null) return streakRecords;      // present (even if junk) — never overwrite
+  const hist=computeHistoricalBest();
+  streakRecords={best:hist.best,bestEnd:hist.bestEnd,breaks:[],recoveries:[],updatedAt:0};
+  saveStreakRecords();
+  return streakRecords;
+}
+/* Incremental: new best + "recovered" moment. `quiet` skips the toast. */
+function updateStreakRecords(opts){
+  ensureStreakRecords();
+  const quiet=!!(opts&&opts.quiet);
+  const streak=computeStreak();
+  let changed=false;
+  if(streak>0&&streak>streakRecords.best){
+    streakRecords.best=streak;
+    streakRecords.bestEnd=todayK;
+    changed=true;
+    if(!quiet&&_streakToastGuard!=='best:'+streak){
+      _streakToastGuard='best:'+streak;
+      toast('New record — '+streak+' days!');
+    }
+  }
+  const lastBreak=streakRecords.breaks.length?streakRecords.breaks[streakRecords.breaks.length-1]:null;
+  if(lastBreak&&lastBreak.length>0&&streak>=lastBreak.length){
+    /* The streak has reached (or passed) the length that was lost. Record it
+       once per streak: any recovery dated inside the current streak window
+       means this streak already has one. */
+    const start=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(streak-1));
+    const streakStart=todayKey(start);
+    const already=streakRecords.recoveries.some(r=>r.date>=streakStart);
+    if(!already){
+      streakRecords.recoveries.push({date:todayK,length:streak});
+      while(streakRecords.recoveries.length>STREAK_RECORD_MAX) streakRecords.recoveries.shift();
+      changed=true;
+      if(!quiet) toast('Streak recovered — '+streak+' days.');
+    }
+  }
+  if(changed) saveStreakRecords();
+  return streakRecords;
+}
+/* Day rollover: if the day that just ended missed and was not frozen, record
+   the break (with the length of the streak it ended), then refresh the record. */
+function streakDayRollover(endedKey){
+  ensureStreakRecords();
+  const sc=getDayScore(endedKey);
+  if(sc.total>0&&sc.ratio<0.8&&!isFrozenDay(endedKey)){
+    let len=0;
+    const cur=parseLocalDate(endedKey);
+    cur.setDate(cur.getDate()-1);
+    for(let i=0;i<400;i++){
+      const k=todayKey(cur);
+      if(dayMeetsStreak(k)){len++;cur.setDate(cur.getDate()-1);} else break;
+    }
+    streakRecords.breaks.push({date:endedKey,length:len});
+    while(streakRecords.breaks.length>STREAK_RECORD_MAX) streakRecords.breaks.shift();
+    saveStreakRecords();
+  }
+  updateStreakRecords();
+}
+
+/* ── freezes: use / auto-apply / banner ─────────────────────────────── */
+let freezeBannerDismissedFor='';
+function useFreeze(dateKey){
+  const key=String(dateKey||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+  if(!freezeAvailableFor(key)){
+    toast(isFrozenDay(key)?'That day already has a freeze.':'This month\u2019s freeze is already used.');
+    renderFreezeBanner();
+    return false;
+  }
+  const before=JSON.parse(JSON.stringify(freezes));
+  freezes[key]={at:Date.now()};
+  saveFreezes();
+  freezeBannerDismissedFor='';
+  pushUndo('use streak freeze',()=>{
+    freezes=before;saveFreezes();
+    render();renderStreak();renderInsights();renderFreezeBanner();
+  });
+  toast('Freeze applied to '+fmtDateLabel(key)+' — your streak is protected.');
+  render();renderStreak();renderInsights();renderFreezeBanner();
+  return true;
+}
+function dismissFreezeBanner(dateKey){
+  freezeBannerDismissedFor=String(dateKey||'');
+  renderFreezeBanner();
+}
+/* Auto-freeze at rollover (opt-in via Settings → prefs.autoFreeze). */
+function maybeAutoFreeze(endedKey){
+  if(!prefs.autoFreeze) return false;
+  const sc=getDayScore(endedKey);
+  if(!(sc.total>0&&sc.ratio<0.8)) return false;
+  if(!freezeAvailableFor(endedKey)) return false;
+  freezes[endedKey]={at:Date.now()};
+  saveFreezes();
+  toast('Auto-freeze used on '+fmtDateLabel(endedKey)+' — your streak is protected.');
+  return true;
+}
+function streakRiskDate(){
+  const t=getDayScore(todayK);
+  if(t.total>0&&t.ratio<0.8) return todayK;
+  const y=new Date(now.getFullYear(),now.getMonth(),now.getDate()-1);
+  const yk=todayKey(y);
+  const ys=getDayScore(yk);
+  if(ys.total>0&&ys.ratio<0.8) return yk;
+  return null;
+}
+function renderFreezeBanner(){
+  const host=document.getElementById('freeze-banner');
+  if(!host) return;
+  const risk=streakRiskDate();
+  if(!risk||freezeBannerDismissedFor===risk||!freezeAvailableFor(risk)){
+    host.style.display='none';host.innerHTML='';return;
+  }
+  const streak=computeStreak();
+  host.style.display='';
+  host.innerHTML=`<span class="fz-ico" aria-hidden="true">&#129482;</span>`
+    +`<span class="fz-text">Streak at risk — you have a freeze for this month. Protect your <b>${streak}</b>-day streak?</span>`
+    +`<button class="mini-tool" type="button" onclick="useFreeze(${jsArg(risk)})">Use freeze</button>`
+    +`<button class="mini-tool" type="button" onclick="dismissFreezeBanner(${jsArg(risk)})" aria-label="Dismiss this suggestion">Dismiss</button>`;
+}
 
 function scoreToLevel(done,total){if(done===0||total<=0)return 0;const r=done/total;if(r>=0.8)return 4;if(r>=0.5)return 3;if(r>=0.25)return 2;return 1;}
 
@@ -461,6 +652,130 @@ function periodCatMinutes(dates){
   });
   return out;
 }
+/* The same-length window one period earlier (day / week / month). */
+function previousPeriodDates(mode,dates){
+  if(!dates||!dates.length) return [];
+  if(mode==='daily'){
+    const d=parseLocalDate(dates[0]);d.setDate(d.getDate()-1);
+    return [todayKey(d)];
+  }
+  if(mode==='weekly'){
+    return dates.map(k=>{const d=parseLocalDate(k);d.setDate(d.getDate()-7);return todayKey(d);});
+  }
+  const base=parseLocalDate(dates[0]);
+  const y=base.getFullYear(),m=base.getMonth()-1;
+  const out=[];
+  const d=new Date(y,m,1);
+  while(out.length<40){
+    const k=todayKey(d);
+    if(parseLocalDate(k).getMonth()!==((m%12)+12)%12) break;
+    out.push(k);
+    d.setDate(d.getDate()+1);
+  }
+  return out;
+}
+/* Week-over-week (or day/month) comparison strip, e.g.
+   "↑ 18% vs last week · 34/41 vs 29/40 tasks". */
+function comparisonStripHTML(mode){
+  const dates=insightsDates(mode);
+  const cur=periodTotals(dates);
+  const prev=periodTotals(previousPeriodDates(mode,dates));
+  const word=mode==='daily'?'yesterday':(mode==='weekly'?'last week':'last month');
+  if(!cur.total&&!prev.total) return '<div class="cmp-strip muted" role="status">No comparison yet — nothing scheduled in either period.</div>';
+  if(!prev.total) return `<div class="cmp-strip muted" role="status">No comparison yet — ${escapeHtml(word)} had nothing scheduled. ${cur.done}/${cur.total} tasks so far.</div>`;
+  const delta=Math.round((cur.ratio-prev.ratio)*100);
+  const arrow=delta>0?'\u2191':(delta<0?'\u2193':'\u2192');
+  const cls=delta>0?'up':(delta<0?'down':'flat');
+  return `<div class="cmp-strip ${cls}" role="status">${arrow} ${Math.abs(delta)}% vs ${escapeHtml(word)} \u00b7 ${cur.done}/${cur.total} vs ${prev.done}/${prev.total} tasks</div>`;
+}
+/* Completed minutes per category (mirrors periodCatMinutes, counting only
+   blocks that were actually ticked). Used by the balance radar. */
+function periodDoneCatMinutes(dates){
+  const out={};
+  dates.forEach(k=>{
+    const g=baseGroupForDate(k);
+    const day=store[k]||{};
+    getDayItems(k,g).forEach(it=>{
+      if(day[it.key]!==true) return;
+      const m=blockDurationMin(it.b);
+      out[it.b.c]=(out[it.b.c]||0)+m;
+    });
+  });
+  return out;
+}
+const RADAR_MAX_AXES=8;
+function radarAxesFor(minutes){
+  let keys=Object.keys(minutes).filter(v=>minutes[v]>0);
+  keys.sort((a,b)=>minutes[b]-minutes[a]);
+  let other=0;
+  if(keys.length>RADAR_MAX_AXES){
+    keys.slice(RADAR_MAX_AXES).forEach(k=>{other+=minutes[k];});
+    keys=keys.slice(0,RADAR_MAX_AXES);
+  }
+  const axes=keys.map(v=>{const c=getCatByVal(v);return {label:c.label,color:c.color,value:minutes[v]};});
+  if(other>0) axes.push({label:'Other',color:'#6a8aaa',value:other});
+  return axes;
+}
+function radarPointString(values,max,cx,cy,r){
+  const n=values.length;
+  return values.map((v,i)=>{
+    const a=(-Math.PI/2)+(i*2*Math.PI/n);
+    const rr=r*(max?Math.max(0,Math.min(1,v/max)):0);
+    return (cx+Math.cos(a)*rr).toFixed(1)+','+(cy+Math.sin(a)*rr).toFixed(1);
+  }).join(' ');
+}
+/* Category balance: inline SVG polygon (current period) + faint ghost of the
+   previous one. No libraries, no build step. */
+function radarCardHTML(mode,dates){
+  const curMin=periodDoneCatMinutes(dates);
+  const axes=radarAxesFor(curMin);
+  if(axes.length<2){
+    return `<div class="insight-card"><h3>Category balance</h3><div class="insight-empty">Not enough completed categories in this period to draw a balance chart yet.</div></div>`;
+  }
+  const prevMin=periodDoneCatMinutes(previousPeriodDates(mode,dates));
+  const prevByLabel=cats=>{
+    const m={};
+    radarAxesFor(cats).forEach(a=>{m[a.label]=a.value;});
+    return m;
+  };
+  const prevMap=prevByLabel(prevMin);
+  const curVals=axes.map(a=>a.value);
+  const prevVals=axes.map(a=>prevMap[a.label]||0);
+  const max=Math.max(1,...curVals,...prevVals);
+  const total=curVals.reduce((a,b)=>a+b,0);
+  const cx=80,cy=80,r=56;
+  const curPts=radarPointString(curVals,max,cx,cy,r);
+  const prevPts=radarPointString(prevVals,max,cx,cy,r);
+  const spokes=axes.map((a,i)=>{
+    const ang=(-Math.PI/2)+(i*2*Math.PI/axes.length);
+    const x=(cx+Math.cos(ang)*r).toFixed(1),y=(cy+Math.sin(ang)*r).toFixed(1);
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="radar-spoke"/>`;
+  }).join('');
+  const labels=axes.map((a,i)=>{
+    const ang=(-Math.PI/2)+(i*2*Math.PI/axes.length);
+    const lx=cx+Math.cos(ang)*(r+13),ly=cy+Math.sin(ang)*(r+13);
+    return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="radar-lab" text-anchor="middle" dominant-baseline="middle">${escapeHtml(plainText(a.label,14))}</text>`;
+  }).join('');
+  const aria=axes.map(a=>a.label+' '+fmtDuration(a.value)).join(', ');
+  const srList=axes.map(a=>`<li>${escapeHtml(a.label)}: ${escapeHtml(fmtDuration(a.value))} (${total?Math.round(a.value/total*100):0}% of total)</li>`).join('');
+  return `<div class="insight-card"><h3>Category balance</h3>
+    <div class="radar-wrap">
+      <svg class="radar-svg" viewBox="0 0 160 160" role="img" aria-label="Completed minutes by category this period: ${escapeAttr(aria)}. Faint outline is the previous period.">
+        <circle cx="${cx}" cy="${cy}" r="${r}" class="radar-ring"/>
+        <circle cx="${cx}" cy="${cy}" r="${(r*0.66).toFixed(1)}" class="radar-ring faint"/>
+        <circle cx="${cx}" cy="${cy}" r="${(r*0.33).toFixed(1)}" class="radar-ring faint"/>
+        ${spokes}
+        <polygon points="${prevPts}" class="radar-prev"/>
+        <polygon points="${curPts}" class="radar-cur"/>
+        ${labels}
+      </svg>
+    </div>
+    <ul class="sr-only">${srList}</ul>
+    <div class="insight-sub">Filled shape = completed minutes this period · faint outline = previous period.
+      <button class="mini-tool" type="button" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>
+  </div>`;
+}
+
 function periodSeries(mode,dates){
   if(mode==='daily') return [];
   if(mode==='weekly'){
@@ -573,15 +888,22 @@ function renderInsights(){
     <div class="insight-sub">Planned = every scheduled block in this period. Completed = blocks you ticked. One-day tasks are included.</div>
     <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>`;
 
+  /* Category balance radar — completed minutes, current vs previous period. */
+  const balanceCard=radarCardHTML(mode,dates);
+  /* Deep work (focus log) lives in features.js next to the timer. */
+  const deepCard=(typeof renderDeepWorkCard==='function')?renderDeepWorkCard():'';
+
   const visibleCards=[
-    ['kpi',kpi],['tasks',chart],['time',timeCard],['cats',catCard],
-    ['weekday',perfCard],['goals',renderGoalsCard()],['trend',renderTrendCard()]
-  ].filter(([id])=>!isCardHidden('ins:'+id));
+    ['kpi',kpi],['tasks',chart],['time',timeCard],['cats',catCard],['balance',balanceCard],
+    ['weekday',perfCard],['goals',renderGoalsCard()],['trend',renderTrendCard()],['deep',deepCard]
+  ].filter(([id,html])=>!!html&&!isCardHidden('ins:'+id));
   const cardsHTML=visibleCards.length
     ? visibleCards.map(([,html])=>html).join('')
     : `<div class="card-hint" style="grid-column:1/-1;">Every insight card is hidden. <button type="button" onclick="openCardSettings()">Choose which cards to show</button></div>`;
 
-  const sig=[mode,viewK,tot.done,tot.total,JSON.stringify(cats),perf.enough?perf.scoredDays:'x',sc_.done,sc_.total,mins.planned,mins.done,prefs.trendWeeks,JSON.stringify(prefs.goals),JSON.stringify(prefs.hiddenCards)].join('|');
+  const sig=[mode,viewK,tot.done,tot.total,JSON.stringify(cats),perf.enough?perf.scoredDays:'x',sc_.done,sc_.total,mins.planned,mins.done,prefs.trendWeeks,JSON.stringify(prefs.goals),JSON.stringify(prefs.hiddenCards),
+    JSON.stringify(periodDoneCatMinutes(dates)),JSON.stringify(periodDoneCatMinutes(previousPeriodDates(mode,dates))),
+    (typeof focusLog!=='undefined'?focusLog.length:0)].join('|');
   if(host.dataset.sig===sig) return;
   host.dataset.sig=sig;
   host.innerHTML=`
@@ -592,6 +914,7 @@ function renderInsights(){
       </div>
     </div>
     ${cardsConfirmHTML()}
+    ${comparisonStripHTML(mode)}
     <div class="sr-only" aria-live="polite" id="insights-live">${escapeHtml(label)}: ${tot.total?pct+'% complete, '+tot.done+' of '+tot.total+' tasks':'no data'}</div>
     <div class="insight-grid">${cardsHTML}</div>`;
 }
@@ -639,10 +962,15 @@ function buildHeatmap(){
       if(cellYear!==wy){cell.className='gh-cell pad-cell';}
       else{
         const{ratio,done,total}=getDayScore(key);const level=isFuture?0:scoreToLevel(done,total);
-        let cls='gh-cell';if(level>0) cls+=' l'+level;if(isFuture) cls+=' future-cell';cell.className=cls;
+        let cls='gh-cell';if(level>0) cls+=' l'+level;if(isFuture) cls+=' future-cell';
+        /* A frozen day keeps its own colour (the score stays honest) and only
+           gains a frost ring, so the grace day is visible but not disguised. */
+        const frozen=!isFuture&&isFrozenDay(key);
+        if(frozen) cls+=' frozen-cell';
+        cell.className=cls;
         if(isToday){cell.style.outline='1px solid rgba(56,182,212,0.55)';cell.style.outlineOffset='1px';}
         const pct=Math.round(ratio*100);const dateLabel=isToday?'Today':fmtDateLabel(key);
-        cell.addEventListener('mouseenter',e=>{tooltip.textContent=dateLabel+' — '+done+'/'+total+' ('+pct+'%)';tooltip.style.display='block';tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
+        cell.addEventListener('mouseenter',e=>{tooltip.textContent=dateLabel+' — '+done+'/'+total+' ('+pct+'%)'+(frozen?' · \u2744 frozen (counts in the streak)':'');tooltip.style.display='block';tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
         cell.addEventListener('mousemove',e=>{tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
         cell.addEventListener('mouseleave',()=>{tooltip.style.display='none';});}
       col.appendChild(cell);}
@@ -675,11 +1003,47 @@ function enableDragScroll(){
 
 function renderStreakCounter(){
   const streak=computeStreak();
-  document.getElementById('streak-display').textContent=streak+' day'+(streak===1?'':'s')+(streak>0?' \uD83D\uDD25':'');}
+  const el=document.getElementById('streak-display');
+  if(!el) return;
+  /* Reads the CACHED record only — no history walk here (this runs on every
+     30 s render and at day rollover, so it has to stay cheap). */
+  const rec=streakRecords||{best:0,bestEnd:null};
+  const best=Math.max(0,rec.best||0);
+  let text=streak+' day'+(streak===1?'':'s')+(streak>0?' \uD83D\uDD25':'');
+  if(best>0) text+=' \u00b7 Best: '+best+(rec.bestEnd?' ('+fmtDateShort(rec.bestEnd)+')':'');
+  el.textContent=text;
+  el.title=best>0?('Longest streak: '+best+' day'+(best===1?'':'s')+(rec.bestEnd?' ending '+fmtDateLabel(rec.bestEnd):'')):'';
+}
+
+/* Records dialog: best streak, days on record, breaks/recoveries, freezes. */
+function openStreakRecords(){
+  ensureStreakRecords();
+  const dates=streakHistoryDates();
+  let activeDays=0,scored=0;
+  dates.forEach(k=>{const sc=getDayScore(k);if(sc.total>0){scored++;if(sc.ratio>=0.8)activeDays++;}});
+  const month=freezeMonthOf(todayK);
+  const used=freezesUsedInMonth(month);
+  const timeline=(list,label,cls)=>{
+    if(!list.length) return `<div class="rec-empty">No ${label} recorded yet.</div>`;
+    return `<div class="rec-list">${list.slice().reverse().map(e=>
+      `<div class="rec-row ${cls}"><span>${escapeHtml(fmtDateLabel(e.date))}</span><span>${e.length} day${e.length===1?'':'s'}</span></div>`).join('')}</div>`;
+  };
+  const html=`<div class="rec-panel">
+    <div class="rec-kpi">${streakRecords.best} <small>day${streakRecords.best===1?'':'s'} best${streakRecords.bestEnd?' · '+escapeHtml(fmtDateLabel(streakRecords.bestEnd)):''}</small></div>
+    <div class="rec-sub">${activeDays} day${activeDays===1?'':'s'} at 80%+ since ${STREAK_HISTORY_START_YEAR} · ${scored} day${scored===1?'':'s'} on record · current streak ${computeStreak()}.</div>
+    <div class="rec-sub">Freezes used this month: <b>${used}/${FREEZE_ALLOWANCE}</b>${used<FREEZE_ALLOWANCE?` — <button class="mini-tool" type="button" onclick="closeModal(true);useFreeze(streakRiskDate()||todayK)">Use one now</button>`:''}</div>
+    <div class="rec-group">Streak breaks</div>
+    ${timeline(streakRecords.breaks,'breaks','brk')}
+    <div class="rec-group">Recoveries</div>
+    ${timeline(streakRecords.recoveries,'recoveries','rec')}
+  </div>`;
+  openModal('STREAK RECORDS',html,'var(--amber)');
+}
 
 let _heatmapBuilt=false;
 function renderStreak(){
   renderStreakCounter();
+  if(typeof renderFreezeBanner==='function') renderFreezeBanner();
   buildDayLabels();
   buildHeatmap();
   _heatmapBuilt=true;
@@ -712,6 +1076,15 @@ function confirmReset(yes){
 
   // 1. Keep the streak + streak map: freeze today's/per-day scores first.
   archiveScoresBeforeReset();
+
+  /* 1b. Round-11 history survives the wipe:
+       • sched_streak_records_v1  — best streak, breaks, recoveries (history)
+       • sched_focus_log_v1       — deep-work sessions you actually did
+       • sched_freezes_v1         — which grace days were used, and when
+     These are facts about the past, so they are kept exactly like scoreArchive.
+     sched_pins_v1 IS cleared: its ids point at tasks that no longer exist. */
+  pins={};
+  savePins();
 
   // 2. Blank slate: no tasks, no one-day tasks, no categories.
   const blankGroup=()=>({focus:'',tip:'',loopholes:[],subj:'',blocks:[]});
@@ -1448,7 +1821,13 @@ function collectBackup(){
       templates:templates,
       reminders:reminders,
       skipped:skipped,
-      checkStates:checkStates
+      checkStates:checkStates,
+      /* Round-11 additions — additive keys; an older app ignores them, and a
+         backup without them restores exactly as it always did. */
+      pins:pins,
+      focusLog:focusLog,
+      streakRecords:streakRecords,
+      freezes:freezes
     }
   };
 }
@@ -1582,6 +1961,12 @@ function applyRestore(){
     if(data.reminders&&typeof data.reminders==='object'&&!Array.isArray(data.reminders)){reminders=data.reminders;saveReminders();}
     if(data.skipped&&typeof data.skipped==='object'&&!Array.isArray(data.skipped)){skipped=data.skipped;saveSkipped();}
     if(data.checkStates&&typeof data.checkStates==='object'&&!Array.isArray(data.checkStates)){checkStates=data.checkStates;saveCheckStates();}
+    /* Round-11 additions: applied only when the file actually carries them, so
+       restoring an old backup never wipes pins/history/freezes. */
+    if(data.pins&&typeof data.pins==='object'&&!Array.isArray(data.pins)){pins=normalizePins(data.pins);savePins();}
+    if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLog();}
+    if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecords();}
+    if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezes();}
     Object.keys(dayGroups).forEach(k=>{
       if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
       if(!Array.isArray(D[k].blocks)) D[k].blocks=[];
@@ -1694,6 +2079,11 @@ function renderSettingsSection(){
         <select onchange="setPref({contrast:this.value})">
           ${opt('normal',prefs.contrast,'Standard')}${opt('high',prefs.contrast,'High contrast')}
         </select></div>
+      <div class="set-row"><label for="pref-autofreeze">Streak freeze</label>
+        <select id="pref-autofreeze" onchange="setPref({autoFreeze:this.value==='on'})">
+          ${opt('off',prefs.autoFreeze?'on':'off','Ask me first')}${opt('on',prefs.autoFreeze?'on':'off','Use it automatically')}
+        </select>
+        <span class="ed-scope-note" style="flex:1 1 100%;">One grace day per calendar month. A frozen day counts in your streak (and gets a frost ring on the heatmap) but its own score is never changed. “Use it automatically” spends it at midnight when the day that ended missed — otherwise you are asked first.</span></div>
       <div class="ed-backup-row"><button class="ed-mini-btn" onclick="resetPrefs()">Reset appearance &amp; dashboard to defaults</button></div>
 
       <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Home cards — show or hide</div>

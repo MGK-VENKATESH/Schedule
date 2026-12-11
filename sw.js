@@ -4,12 +4,12 @@
      • non-GET requests,
      • signed-in API responses.
    So no private cloud data can end up in a shared cache. */
-const CACHE = 'scheduler-shell-v2';
+const CACHE = 'scheduler-shell-v3';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
-  './css/styles.css?v=r10',
-  './js/storage-sync.js?v=r10', './js/schedule-logic.js?v=r10', './js/rendering.js?v=r10',
-  './js/features.js?v=r10', './js/effects.js?v=r10', './js/main.js?v=r10'
+  './css/styles.css?v=r11',
+  './js/storage-sync.js?v=r11', './js/schedule-logic.js?v=r11', './js/rendering.js?v=r11',
+  './js/features.js?v=r11', './js/effects.js?v=r11', './js/main.js?v=r11'
 ];
 
 self.addEventListener('install', event => {

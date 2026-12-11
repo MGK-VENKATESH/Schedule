@@ -27,7 +27,11 @@ function captureSnapshot(reason){
   try{
     const snap={id:'s'+Date.now().toString(36),at:new Date().toISOString(),reason:plainText(reason||'Manual',70),
       data:{schedule:deepClone(D),dayGroups:deepCloneGroups(dayGroups),categories:deepClone(categories),
-            dayTasks:deepClone(dayTasks),completion:deepClone(store),scoreArchive:deepClone(scoreArchive)}};
+            dayTasks:deepClone(dayTasks),completion:deepClone(store),scoreArchive:deepClone(scoreArchive),
+            /* Round-11 additions: additive only, so an old snapshot still
+               restores exactly as before (missing keys leave live data as is). */
+            pins:deepClone(pins),focusLog:deepClone(focusLog),
+            streakRecords:deepClone(streakRecords),freezes:deepClone(freezes)}};
     let all=loadSnapshots();
     all.unshift(snap);
     while(all.length>SNAPSHOT_MAX) all.pop();
@@ -50,9 +54,15 @@ function restoreSnapshot(id){
   if(d.dayTasks) dayTasks=normalizeDayTasks(d.dayTasks);
   if(d.completion) store=d.completion;
   if(d.scoreArchive) scoreArchive=normalizeScoreArchive(d.scoreArchive);
+  /* Round-11 blocks: present → restore, absent → leave current values alone. */
+  if(d.pins&&typeof d.pins==='object') pins=normalizePins(d.pins);
+  if(Array.isArray(d.focusLog)) focusLog=normalizeFocusLog(d.focusLog);
+  if(d.streakRecords&&typeof d.streakRecords==='object') streakRecords=normalizeStreakRecords(d.streakRecords);
+  if(d.freezes&&typeof d.freezes==='object') freezes=normalizeFreezes(d.freezes);
   Object.keys(dayGroups).forEach(k=>{if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};});
   if(!D[active]||!dayGroups[active]) active=todayDayType;
   saveSchedule();saveCategories();saveDayTasks();saveStore(store);saveScoreArchive();
+  savePins();saveFocusLog();saveStreakRecords();saveFreezes();
   flushCloudWrites();
   renderLegend();renderTabs();renderDateBar();render();renderStreak();renderInsights();
   toast('Snapshot restored.');
@@ -113,14 +123,53 @@ function openFocus(key){
   if(key!==undefined&&key!==null) it=getDayItems(viewK,g).find(x=>String(x.key)===String(key));
   if(!it) it=currentFocusTask();
   if(!it){toast('No open task to focus on right now.');return;}
-  focusState={key:String(it.key),title:it.b.ti,startSec:toMinutes(it.b.s)*60,endSec:toMinutes(it.b.e)*60,
+  // Starting a new session over an old one records the old one first, so the
+  // log never loses a session.
+  if(focusState) recordFocusSession(false);
+  focusState={key:String(it.key),dateKey:viewK,title:it.b.ti,startSec:toMinutes(it.b.s)*60,endSec:toMinutes(it.b.e)*60,
     startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0};
   const ov=document.getElementById('focus-overlay');
   if(ov){ov.style.display='flex';const b=document.getElementById('focus-pause');if(b) b.textContent='Pause';}
   document.getElementById('focus-task').textContent=it.b.ti;
   updateFocusUI();
 }
+/* ── focus session log (deep work) ───────────────────────────────
+   A session is written when it ENDS (close, completion, a new session
+   starting over it, or a day rollover). `activeMs` excludes paused time,
+   and anything under 60 s is discarded so a stray click never pollutes the
+   log. Newest first, trimmed to FOCUS_LOG_MAX. */
+function focusActiveMsAt(endMs){
+  if(!focusState) return 0;
+  let paused=focusState.pausedMs||0;
+  if(focusState.mode==='paused'&&focusState.pausedAt) paused+=Math.max(0,endMs-focusState.pausedAt);
+  return Math.max(0,endMs-focusState.startedAt-paused);
+}
+function recordFocusSession(completed,endedAt){
+  if(!focusState) return null;
+  const st=focusState;
+  const endMs=(isFinite(Number(endedAt))&&Number(endedAt)>0)?Number(endedAt):Date.now();
+  const activeMs=focusActiveMsAt(endMs);
+  focusState=null;
+  if(activeMs<60000) return null;      // under a minute — not a session
+  const session={
+    id:'f'+endMs.toString(36)+Math.random().toString(36).slice(2,6),
+    dateKey:st.dateKey||viewK,
+    taskKey:String(st.key==null?'':st.key),
+    title:plainText(st.title||'',120),
+    startedAt:st.startedAt,
+    endedAt:endMs,
+    activeMs:activeMs,
+    completed:!!completed,
+    kind:'focus'
+  };
+  focusLog.unshift(session);
+  while(focusLog.length>FOCUS_LOG_MAX) focusLog.pop();
+  saveFocusLog();
+  if(typeof renderInsights==='function') renderInsights();
+  return session;
+}
 function closeFocus(){
+  recordFocusSession(false);
   focusState=null;
   const ov=document.getElementById('focus-overlay');
   if(ov) ov.style.display='none';
@@ -147,7 +196,10 @@ function focusComplete(){
   if(!focusState) return;
   const k=focusState.key, dateKey=viewK, g=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,g).find(x=>String(x.key)===k);
-  closeFocus();
+  recordFocusSession(true);              // completed session — logged as ✓
+  focusState=null;
+  const ov=document.getElementById('focus-overlay');
+  if(ov) ov.style.display='none';
   if(it&&!isReadOnlyDate(dateKey)){ toggleTask(k); }
 }
 function updateFocusUI(){
@@ -174,6 +226,48 @@ function updateFocusUI(){
   const left=Math.max(0,total-elapsed);
   el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
   if(sub) sub.textContent=total?Math.min(100,Math.round(elapsed/total*100))+'% of the planned block':'Free-form focus';
+}
+
+/* ── deep work: the Insights card + history dialog ───────────── */
+function focusTotalsFor(dates){
+  const want=Object.create(null);
+  dates.forEach(k=>{want[k]=true;});
+  let ms=0,sessions=0;
+  (typeof focusLog!=='undefined'?focusLog:[]).forEach(s=>{
+    if(s.kind!=='focus'||!want[s.dateKey]) return;
+    ms+=Math.max(0,s.activeMs||0);
+    sessions++;
+  });
+  return {ms:ms,sessions:sessions,hours:ms/3600000};
+}
+function renderDeepWorkCard(){
+  const dates=insightsDates('weekly');
+  const cur=focusTotalsFor(dates);
+  const prev=focusTotalsFor(previousPeriodDates('weekly',dates));
+  const h=v=>Math.round(v*10)/10;
+  let delta='';
+  if(cur.ms>0||prev.ms>0){
+    const diff=cur.ms-prev.ms;
+    const arrow=diff>0?'\u2191':(diff<0?'\u2193':'\u2192');
+    const cls=diff>0?'up':(diff<0?'down':'flat');
+    delta=`<span class="dw-delta ${cls}">${arrow} ${h(Math.abs(diff)/3600000)} h vs last week</span>`;
+  }
+  const range=dates.length?escapeHtml(fmtDateShort(dates[0]))+' \u2013 '+escapeHtml(fmtDateShort(dates[dates.length-1])):'this week';
+  return `<div class="insight-card"><h3>Deep work</h3>
+    <div class="insight-kpi">${h(cur.hours)} h <small>${cur.sessions} session${cur.sessions===1?'':'s'}</small></div>
+    <div class="insight-sub">Focus sessions ${range} · paused time excluded · ${prev.sessions?prev.sessions+' last week':'none last week'} ${delta}</div>
+    <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openFocusHistory()">History</button></div>`;
+}
+function openFocusHistory(){
+  const list=(typeof focusLog!=='undefined'?focusLog:[]).slice(0,10);
+  const rows=list.length
+    ? list.map(s=>`<div class="device-row"><span>${escapeHtml(fmtDateLabel(s.dateKey))} · ${escapeHtml(s.title||'Focus session')}</span>`
+        +`<span>${escapeHtml(fmtDuration(Math.max(1,Math.round((s.activeMs||0)/60000))))} · ${s.completed?'\u2713':'\u2717'}</span></div>`).join('')
+    : '<div class="rec-empty">No sessions recorded yet — a session shorter than 60 seconds is not saved.</div>';
+  const totalH=Math.round((typeof focusLog!=='undefined'?focusLog:[]).reduce((a,s)=>a+(s.activeMs||0),0)/36000)/100;
+  openModal('FOCUS HISTORY',
+    `<div class="rec-panel"><div class="rec-sub">The last ${list.length} session${list.length===1?'':'s'} (newest first) · ${totalH} h logged in total. Paused time is excluded.</div>${rows}</div>`,
+    'var(--cyan)');
 }
 
 /* ── goals + trends ──────────────────────────────────────────── */
@@ -774,18 +868,20 @@ const DEFAULT_PREFS={
   sections:['stats','insights','extra'], hiddenSections:[], hiddenCards:[],
   goals:{weeklyHours:10,weeklyTasks:20}, trendWeeks:8,
   quiet:{on:false,from:'22:00',to:'07:00'}, reminders:false,
-  carryForward:'leave', gcalClientId:'', gcalOn:false
+  carryForward:'leave', gcalClientId:'', gcalOn:false,
+  autoFreeze:false
 };
 /* Cards that can be hidden individually from Settings → Home cards.
    The streak heatmap is deliberately not in this list. */
 const INSIGHT_CARD_LABELS=[['kpi','Completion'],['tasks','Tasks today'],['time','Planned vs completed time'],
-  ['cats','Scheduled hours by category'],['weekday','Weekday pattern'],['goals','Weekly goals'],['trend','Completed time trend']];
+  ['cats','Scheduled hours by category'],['balance','Category balance'],['weekday','Weekday pattern'],
+  ['goals','Weekly goals'],['trend','Completed time trend'],['deep','Deep work']];
 function normalizeHiddenCards(raw){
   const out=[];
   if(!Array.isArray(raw)) return out;
   raw.forEach(x=>{
     const id=String(x==null?'':x).slice(0,80);
-    const ok=id==='fuel'||/^cat:.{1,60}$/.test(id)||/^ins:(kpi|tasks|time|cats|weekday|goals|trend)$/.test(id);
+    const ok=id==='fuel'||/^cat:.{1,60}$/.test(id)||/^ins:(kpi|tasks|time|cats|balance|weekday|goals|trend|deep)$/.test(id);
     if(ok&&out.indexOf(id)===-1) out.push(id);
   });
   return out.slice(0,80);
@@ -821,6 +917,7 @@ function normalizePrefs(raw){
   if(['leave','reschedule','skip'].includes(raw.carryForward)) out.carryForward=raw.carryForward;
   if(typeof raw.gcalClientId==='string'&&/^[\w.-]+\.apps\.googleusercontent\.com$/.test(raw.gcalClientId.trim())) out.gcalClientId=raw.gcalClientId.trim();
   out.gcalOn=!!raw.gcalOn;
+  out.autoFreeze=!!raw.autoFreeze;   // additive: absent means off
   return out;
 }
 function loadPrefs(){
@@ -1034,17 +1131,155 @@ function setTaskSearch(v){
   const inp=document.getElementById('task-search');
   if(inp&&inp.value!==taskSearch) inp.value=taskSearch;
   render();
+  announceSearch(taskSearch.trim().toLowerCase());
 }
 function setStatusFilter(v){
   statusFilter=['all','pending','done','missed'].includes(v)?v:'all';
   render();
 }
-function taskMatchesSearch(it,q){
-  const b=it.b;
-  const cat=getCatByVal(b.c);
-  const hay=[b.ti,b.d,b.notes||'',cat.label||''].join(' ').toLowerCase();
-  if(hay.includes(q)) return true;
-  return (Array.isArray(b.links)?b.links:[]).some(l=>(String(l.label||'')+' '+String(l.url||'')).toLowerCase().includes(q));
+/* ONE predicate, used by the day filter and by global search — so a task that
+   matches on screen also matches in the all-days results (and vice versa).
+   Fields: title, description, notes, category label, link label/url, and every
+   checklist item text. */
+function taskMatchesQuery(b,q){
+  if(!b||typeof b!=='object') return false;
+  const needle=String(q||'').trim().toLowerCase();
+  if(!needle) return false;
+  const catLabel=(typeof b.c==='string'&&b.c)?getCatByVal(b.c).label:'';
+  const hay=[b.ti,b.d,b.notes||'',catLabel].join(' ').toLowerCase();
+  if(hay.includes(needle)) return true;
+  if((Array.isArray(b.links)?b.links:[]).some(l=>(String(l&&l.label||'')+' '+String(l&&l.url||'')).toLowerCase().includes(needle))) return true;
+  return (Array.isArray(b.checklist)?b.checklist:[]).some(c=>String(c&&c.t||c||'').toLowerCase().includes(needle));
+}
+function taskMatchesSearch(it,q){ return taskMatchesQuery(it&&it.b,q); }
+
+/* ═══════════════════════════════════════════════════════════════
+   GLOBAL SEARCH (round 11)
+   ---------------------------------------------------------------
+   Two or more characters in the search box replaces the day list with
+   results from EVERY repeating block of every day group and EVERY date in
+   the one-day task store. `catFilter` applies to these results; the status
+   chips (pending/done/missed) are a day-view filter and are intentionally
+   NOT applied here (they are evaluated per date/status, which has no single
+   meaning in a multi-day result list).
+   ═══════════════════════════════════════════════════════════════ */
+const SEARCH_MIN_LEN=2;
+const SEARCH_RESULT_CAP=60;
+function globalSearchActive(){return taskSearch.trim().length>=SEARCH_MIN_LEN;}
+function groupDayNames(groupName){
+  const days=(dayGroups[groupName]||[]).map(Number).filter(n=>n>=0&&n<=6);
+  return days.map(n=>WEEKDAY_NAMES[n]).join(', ');
+}
+/* Repeating blocks: one row per block, always with its group + time. */
+function searchRepeatMatches(q){
+  const out=[];
+  Object.keys(D).forEach(g=>{
+    const sched=D[g];
+    if(!sched||!Array.isArray(sched.blocks)) return;
+    sched.blocks.forEach((b,idx)=>{
+      if(catFilter&&b.c!==catFilter) return;
+      if(!taskMatchesQuery(b,q)) return;
+      out.push({group:g,groupIsTab:!!dayGroups[g],idx:idx,block:b});
+    });
+  });
+  return out;
+}
+/* One-day tasks: newest date first (then by start time). */
+function searchOnceMatches(q){
+  const out=[];
+  Object.keys(dayTasks).sort().reverse().forEach(dateKey=>{
+    (dayTasks[dateKey]||[]).forEach(t=>{
+      if(catFilter&&t.c!==catFilter) return;
+      if(!taskMatchesQuery(t,q)) return;
+      out.push({dateKey:dateKey,task:t});
+    });
+  });
+  return out;
+}
+function nextOccurrenceForGroup(groupName){
+  // Same helper the tabs use, then roll forward week by week until it is not
+  // in the past — that is the task's next occurrence.
+  let dt=dateForGroupTab(groupName,todayK);
+  if(!dt) return todayK;
+  const start=new Date(dt.getFullYear(),dt.getMonth(),dt.getDate());
+  while(todayKey(start)<todayK){
+    start.setDate(start.getDate()+7);
+  }
+  return todayKey(start);
+}
+function searchPanelHTML(q){
+  const repeat=searchRepeatMatches(q);
+  const once=searchOnceMatches(q);
+  const total=repeat.length+once.length;
+  const cap=SEARCH_RESULT_CAP;
+  let shown=0;
+  const repeatRows=repeat.slice(0,Math.min(repeat.length,cap)).map((r,i)=>{
+    shown++;
+    const days=groupDayNames(r.group);
+    const target=nextOccurrenceForGroup(r.group);
+    const cat=getCatByVal(r.block.c);
+    return `<div class="sr-row" role="button" tabindex="0" style="--accent:${safeColor(cat.color,'#3a7ecf')}"
+      onclick="openSearchResult('repeat',${jsArg(r.group)},${i})"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSearchResult('repeat',${jsArg(r.group)},${i})}"
+      aria-label="${escapeAttr(r.block.ti+', '+fmtTime(r.block.s)+', repeats '+days)}">
+      <span class="sr-time">${escapeHtml(fmtTime(r.block.s))}</span>
+      <span class="sr-main"><span class="sr-title">${escapeHtml(r.block.ti)}</span>
+        <span class="sr-meta">${escapeHtml(cat.label)} · ${escapeHtml(r.group)}${days?' · Repeats '+escapeHtml(days):''}</span></span>
+      <span class="sr-go">Open</span></div>`;
+  }).join('');
+  const onceRows=once.slice(0,Math.max(0,cap-shown)).map((r,i)=>{
+    shown++;
+    const cat=getCatByVal(r.task.c);
+    return `<div class="sr-row" role="button" tabindex="0" style="--accent:${safeColor(cat.color,'#3a7ecf')}"
+      onclick="openSearchResult('once',${jsArg(r.dateKey)},${i})"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSearchResult('once',${jsArg(r.dateKey)},${i})}"
+      aria-label="${escapeAttr(r.task.ti+', one-day task on '+fmtDateLabel(r.dateKey))}">
+      <span class="sr-time">${escapeHtml(fmtTime(r.task.s))}</span>
+      <span class="sr-main"><span class="sr-title">${escapeHtml(r.task.ti)}</span>
+        <span class="sr-meta">${escapeHtml(cat.label)} · one-day · ${escapeHtml(fmtDateLabel(r.dateKey))}</span></span>
+      <span class="sr-go">Open</span></div>`;
+  }).join('');
+  const where=catFilter?(' in <b>'+escapeHtml(getCatByVal(catFilter).label)+'</b>'):'';
+  if(!total){
+    return `<div class="search-panel glass">
+      <div class="search-head"><b>Search results</b><span class="search-count">No matches for “${escapeHtml(q)}”${where}</span></div>
+      <div class="empty-sub" style="padding:6px 2px;">Nothing in your repeating tasks or one-day tasks matches that. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear search</button></div>
+    </div>`;
+  }
+  return `<div class="search-panel glass">
+    <div class="search-head"><b>Search results</b><span class="search-count">${total} match${total===1?'':'es'} for “${escapeHtml(q)}”${where} · all days</span></div>
+    ${repeat.length?`<div class="search-group">Matches in repeating tasks <span>${repeat.length}</span></div>${repeatRows}`:''}
+    ${once.length?`<div class="search-group">Matches in one-day tasks <span>${once.length}</span></div>${onceRows}`:''}
+    ${total>cap?`<div class="search-more">Showing first ${cap} of ${total} results — type more to narrow it down.</div>`:''}
+  </div>`;
+}
+/* Result click: jump to the day (and clear the search so the day is visible). */
+function openSearchResult(kind,idOrGroup,index){
+  if(kind==='once'){
+    const dateKey=String(idOrGroup||'');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+    clearTaskFilters();
+    setViewDate(dateKey);
+    if(typeof setDashView==='function') setDashView('day');
+    toast('Opened '+fmtDateLabel(dateKey)+'.');
+    return;
+  }
+  const group=String(idOrGroup||'');
+  if(!dayGroups[group]) return;
+  const target=nextOccurrenceForGroup(group);
+  clearTaskFilters();
+  setViewDate(target);
+  if(typeof setDashView==='function') setDashView('day');
+  toast('Opened the next "'+group+'" day — '+fmtDateLabel(target)+'.');
+}
+/* aria-live announcement of the result count (kept in one stable node so a
+   screen reader actually speaks the change). */
+function announceSearch(q){
+  const live=document.getElementById('search-live');
+  if(!live) return;
+  if(!globalSearchActive()){live.textContent='';return;}
+  const n=searchRepeatMatches(q).length+searchOnceMatches(q).length;
+  live.textContent=n?n+' result'+(n===1?'':'s')+' for '+taskSearch.trim():'No results for '+taskSearch.trim();
 }
 function filterDayItems(items,dateKey,groupName){
   let out=items;
@@ -1075,6 +1310,9 @@ function setDashView(v){
   dashView=['day','week','calendar'].includes(v)?v:'day';
   render();
 }
+/* Past dates are history: their ticks can't be changed. Today and the future
+   are editable — the same rule the row buttons follow. */
+function isReadOnlyDate(dateKey){return String(dateKey)<todayK;}
 function weekDatesFor(anchorKey){
   const st=weekStartOf(parseLocalDate(anchorKey));
   const out=[];
@@ -1196,6 +1434,8 @@ function clearTaskFilters(){
   taskSearch='';statusFilter='all';catFilter=null;
   const inp=document.getElementById('task-search');
   if(inp) inp.value='';
+  const live=document.getElementById('search-live');
+  if(live) live.textContent='';
   render();
 }
 /* "Rescheduled from <date, time> to <date, time>" note for moved tasks. */
@@ -1205,17 +1445,38 @@ function movedNoteHTML(b){
   const to=b.moved.to?((b.moved.to===todayK)?'today':reschedStamp(b.moved.to,b.moved.toS)):'another day';
   return `<div class="moved-note">&#8617; Rescheduled from <b>${escapeHtml(from)}</b> to <b>${escapeHtml(to)}</b></div>`;
 }
+/* Pin toggle: every row gets one, whatever its status — a pinned task stays at
+   the top of its day even after it is ticked. Keyed by the task's stable id, so
+   the pin survives reordering/moving the block between groups. */
+function taskTitleOf(it){return plainText(it&&it.b?it.b.ti:'',60);}
+function togglePin(dateKey,key){
+  const g=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,g).find(x=>String(x.key)===String(key));
+  if(!it) return;
+  const id=itemPinId(it);
+  if(!id){toast('This task has no stable id yet — save the schedule once, then pin it.');return;}
+  const before=JSON.parse(JSON.stringify(pins));
+  const had=Object.prototype.hasOwnProperty.call(pins,id);
+  if(had) delete pins[id]; else pins[id]={at:Date.now()};
+  savePins();
+  pushUndo((had?'unpin ':'pin ')+taskTitleOf(it),()=>{pins=before;savePins();render();});
+  render();
+  toast((had?'Unpinned — back in time order: ':'Pinned to the top: ')+taskTitleOf(it));
+}
 function rowToolsHTML(it,dateKey,groupName,status){
   const isToday=dateKey===todayK;
   const open=status==='open';
   const done=(status==='done'||status==='done-late'||status==='done-locked');
   const rem=reminderOn(dateKey,it.key);
   const tools=[];
+  const pinned=isItemPinned(it);
+  tools.push(`<button class="mini-tool pin-tool${pinned?' on':''}" type="button" aria-pressed="${pinned?'true':'false'}"`
+    +` onclick="togglePin(${jsArg(dateKey)},${jsArg(it.key)})" aria-label="${pinned?'Unpin':'Pin'} ${escapeAttr(taskTitleOf(it))}"`
+    +` title="${pinned?'Unpin this task':'Pin this task to the top of the day'}">${pinned?'Pinned':'Pin'}</button>`);
   if(isToday&&open) tools.push(`<button class="mini-tool" type="button" onclick="openFocus(${jsArg(it.key)})" aria-label="Focus on ${escapeAttr(it.b.ti)}">Focus</button>`);
   if(isToday&&open) tools.push(`<button class="mini-tool${rem?' on':''}" type="button" aria-pressed="${rem?'true':'false'}" onclick="toggleReminder(${jsArg(dateKey)},${jsArg(it.key)})" title="Reminder 5 minutes before this task starts (needs notification permission)">${rem?'Bell on':'Remind'}</button>`);
   if(!done) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
-  if(!tools.length) return '';
   return `<div class="row-tools">${tools.join('')}</div>`;
 }
 
@@ -1544,13 +1805,27 @@ function tick(){
     // If the user was sitting on "today", follow the date rollover. If they
     // were browsing another date, keep them there.
     const wasFollowingToday=(viewK===todayK);
-    foldLiveIntoArchive(todayK);   // the day that just ended keeps its frozen part
+    const endedKey=todayK;
+    foldLiveIntoArchive(endedKey);   // the day that just ended keeps its frozen part
+    /* Round-11 rollover work, in order:
+       1. an open focus session is written to the log before its day ends,
+       2. the opt-in auto-freeze may protect the day that just missed,
+       3. the streak record learns the break/recovery once today has moved. */
+    if(focusState) recordFocusSession(false,Date.now());
+    maybeAutoFreeze(endedKey);
     todayK=newTodayK;
     if(wasFollowingToday) viewK=todayK;
     DAY_TYPE=buildDayTypeMap(dayGroups);
     todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
     if(viewK===todayK) active=todayDayType;
-    renderLegend();renderTabs();renderDateBar();render();renderStreak();}
+    renderLegend();renderTabs();renderDateBar();render();renderStreak();
+    streakDayRollover(endedKey);
+    renderStreakCounter();
+  }
   nowMin=now.getHours()*60+now.getMinutes();
   updateClock();
   if(focusState) updateFocusUI();}
+
+/* Backfill the streak record ONCE (only when the key has never existed), before
+   the first paint. Best-effort: a failure here must never block the app. */
+try{ ensureStreakRecords(); }catch(e){ console.warn('streak record backfill skipped',e); }
