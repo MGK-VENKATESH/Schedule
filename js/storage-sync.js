@@ -198,7 +198,7 @@ async function startAppForUser(user){
     chip.innerHTML=(user.photoURL?`<img class="auth-user-avatar" src="${user.photoURL}" alt="">`:`<span class="auth-user-avatar"></span>`)+`<span>${escapeHtml(user.displayName||user.email||'')}</span>`;
   }
   const signoutBtn=document.getElementById('signout-btn');
-  if(signoutBtn) signoutBtn.style.display='inline-block';
+  if(signoutBtn) signoutBtn.style.display='inline-flex';
   setSyncStatus('syncing','Loading…');
 
   try{

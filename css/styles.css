@@ -108,10 +108,15 @@ body{
     0 0 0 1px rgba(60,120,220,0.08),
     0 0 28px var(--accent,rgba(50,120,220,0.08));}
 
-.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim);}
-.legend span{display:flex;align-items:center;gap:6px;}
-.legend .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0;}
-.topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px;}
+.legend{display:flex;gap:12px;flex-wrap:nowrap;align-items:center;min-width:0;overflow:hidden;
+  font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim);flex:1 1 auto;}
+.legend .legend-item{display:flex;align-items:center;gap:6px;flex:0 0 auto;cursor:default;}
+.legend .dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex-shrink:0;}
+.legend .legend-item:hover .dot,.legend .legend-item:focus-within .dot{box-shadow:0 0 0 3px rgba(255,255,255,0.10);}
+/* round 13: the bar must never re-wrap. Growing a hover label used to push the row onto a
+   second line, which moved the button out from under the cursor and made it flicker. */
+.topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:nowrap;gap:10px;margin-bottom:18px;min-height:34px;}
+.topbar-actions{display:flex;gap:10px;align-items:center;flex-wrap:nowrap;flex:0 0 auto;}
 
 .reset-btn{
   font-family:'Orbitron',sans-serif;font-size:10.5px;letter-spacing:1.5px;text-transform:uppercase;
@@ -551,10 +556,9 @@ body{
 .auth-status .pulse{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 5px rgba(56,182,212,0.5);animation:pulse-dot 1.6s infinite;}
 .auth-user-chip{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-dim);letter-spacing:0.3px;}
 .auth-user-avatar{width:22px;height:22px;border-radius:50%;flex-shrink:0;background:rgba(56,150,212,0.18);border:1px solid rgba(56,150,212,0.30);}
-.signout-btn{font-family:'Orbitron',sans-serif;font-size:10.5px;letter-spacing:1.5px;text-transform:uppercase;
-  padding:8px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.03);
-  color:var(--text-dim);cursor:pointer;transition:all .2s;}
-.signout-btn:hover{border-color:rgba(255,255,255,0.22);color:var(--text);}
+.signout-btn{color:var(--text-dim);}
+.ha-btn.ha-signout{border-color:rgba(255,255,255,0.12);background:rgba(255,255,255,0.03);color:var(--text-dim);}
+.ha-btn.ha-signout:hover,.ha-btn.ha-signout:focus-visible{border-color:rgba(255,255,255,0.26);color:var(--text);box-shadow:0 0 14px rgba(255,255,255,0.08);}
 
 /* ══ SYNC STATUS ══ */
 .sync-chip{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.02);transition:all .25s;}
@@ -1125,6 +1129,18 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
 @media (hover:none){
   .ha-btn .ha-label{max-width:90px;opacity:1;margin-left:6px;}
   .ha-btn{padding-right:12px;}
+}
+/* narrow hover screens: no room to grow a label without wrapping, so stay icon-only */
+@media (min-width:521px) and (max-width:1099px) and (hover:hover){
+  .ha-btn .ha-label,
+  .ha-btn:hover .ha-label,
+  .ha-btn:focus-visible .ha-label{max-width:0;opacity:0;margin-left:0;}
+  .ha-btn,.ha-btn:hover,.ha-btn:focus-visible{padding-right:9px;}
+}
+/* small screens may wrap again — labels cannot grow there (touch shows them, hover hides them) */
+@media (max-width:640px){
+  .topbar{flex-wrap:wrap;gap:8px;}
+  .legend{flex:1 1 100%;}
 }
 @media (max-width:520px){
   .ha-btn{height:32px;padding:0 8px;}

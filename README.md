@@ -147,7 +147,15 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   **⚙ Settings** sit next to the clock as icons; hovering (or focusing with the
   keyboard) expands the icon into **icon + word**. On touch screens the words
   are always visible, and each button keeps an `aria-label`, so an icon is never
-  a guess.
+  a guess. **Sign out** is the fourth button of the same family: an icon that
+  grows into “Sign out” on hover, shown only while you are signed in.
+* **The top bar never jumps.** The category legend is a row of **coloured dots
+  only** — the long names (*Break, Coding, College, Learning Sessions, Skills
+  Improvement …*) used to fill the bar, so a growing hover label wrapped the row
+  and made it flicker. Each dot keeps its name as a **tooltip** and as an
+  accessible label. The bar is also now a **single non-wrapping line**; on a
+  narrow window (and on phones, where words are always visible) the labels do not
+  grow at all, so hovering can never reflow the header.
   * **＋** opens **Add a task**: pick *one-day* (with a date) or *repeating*
     (with a day group), then name, start, end and category. It validates the
     times, writes through the same stores the editor uses, jumps to the date
@@ -189,7 +197,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r12`), and the service worker is **network-first for its
+  a version query (`?v=r13`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
