@@ -388,14 +388,46 @@ function normalizeDayTasks(raw){
       const ti=String(t.ti||'').trim();
       if(!ti) return;
       const id=String(t.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,40);
-      list.push({
+      const time=v=>/^\d{1,2}:\d{2}$/.test(String(v||''))?String(v):null;
+      const task={
         id:id||newTempId(),
-        s:String(t.s||'12:00'),
-        e:String(t.e||'13:00'),
+        s:time(t.s)||'12:00',
+        e:time(t.e)||'13:00',
         ti:ti,
         d:String(t.d||''),
         c:String(t.c||'brk')
-      });
+      };
+      /* Optional round-8 fields — validated, and never dropped on reload. */
+      if(typeof t.notes==='string'&&t.notes.trim()) task.notes=t.notes.slice(0,2000);
+      if(Array.isArray(t.links)){
+        const links=t.links.map(l=>{
+          if(!l||typeof l!=='object') return null;
+          const url=String(l.url||'').trim();
+          if(!/^https?:\/\/[^\s]+$/i.test(url)) return null;
+          return {label:String(l.label||'').slice(0,80)||url,url:url};
+        }).filter(Boolean).slice(0,12);
+        if(links.length) task.links=links;
+      }
+      if(Array.isArray(t.checklist)){
+        const items=t.checklist.map(c=>{
+          const text=String((c&&c.t)||c||'').trim().slice(0,200);
+          return text?{t:text}:null;
+        }).filter(Boolean).slice(0,30);
+        if(items.length) task.checklist=items;
+      }
+      /* Reschedule provenance (rendered as the "rescheduled from …" note). */
+      if(t.moved&&typeof t.moved==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(t.moved.from||''))){
+        task.moved={
+          from:String(t.moved.from),
+          fromS:time(t.moved.fromS)||'',
+          fromE:time(t.moved.fromE)||'',
+          to:/^\d{4}-\d{2}-\d{2}$/.test(String(t.moved.to||''))?String(t.moved.to):'',
+          toS:time(t.moved.toS)||'',
+          toE:time(t.moved.toE)||'',
+          at:String(t.moved.at||'').slice(0,40)
+        };
+      }
+      list.push(task);
     });
     if(list.length) out[k]=list;
   });

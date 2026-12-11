@@ -162,6 +162,9 @@ function applyCloudData(data){
     prefs=normalizePrefs(data.prefs);
     try{localStorage.setItem(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
     applyPrefs();
+    // Apply the account's dashboard layout (order + hidden sections/cards) too,
+    // not just the colours — this is what makes a new device look the same.
+    if(typeof applyDashboardLayout==='function') applyDashboardLayout();
   }
   if(Array.isArray(data.templates)){
     templates=data.templates.filter(t=>t&&typeof t==='object'&&typeof t.name==='string'&&t.schedule&&typeof t.schedule==='object');
@@ -201,12 +204,21 @@ async function startAppForUser(user){
         scoreArchive:scoreArchive,
         lateMarks:lateMarks,
         quote:getQuoteState(),
+        // Settings travel with the account so a second device matches this one.
+        prefs:prefs,
+        templates:templates,
+        reminders:reminders,
+        skipped:skipped,
         createdAt:firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt:firebase.firestore.FieldValue.serverTimestamp()
       };
       await dbRef.set(initialData);
     }else{
-      applyCloudData(snap.data());
+      const remote=snap.data()||{};
+      applyCloudData(remote);
+      // Older accounts have no settings yet: publish this device's layout so the
+      // next device to sign in gets it too.
+      if(remote.prefs===undefined) cloudSyncField('prefs',prefs);
     }
     try{const at=snap.data()&&snap.data().updatedAt;if(at&&at.toMillis)lastRemoteAt=at.toMillis();}catch(e){}
     setSyncStatus('synced');

@@ -333,6 +333,15 @@ ev(w, 'closeFocus()');
 eq($('#focus-overlay').style.display, 'none', 'focus mode closes');
 
 ok(ev(w, 'renderGoalsCard()').includes('Weekly goals'), 'goals card renders');
+ev(w, `(function(){
+  const d=new Date(parseLocalDate(todayK).getTime()-2*86400000);
+  const k=todayKey(d);
+  store[k]={};
+  const items=getDayItems(k,baseGroupForDate(k));
+  items.forEach((it,i)=>{ if(i<2) store[k][it.key]=true; });
+  saveStore(store);render();
+})()`);
+ok(/height:(?:[6-9]|[1-3][0-9]|4[0-4])px/.test(ev(w, 'renderTrendCard()')), 'trend bars have a real height when there is completed time');
 ok(ev(w, 'renderTrendCard()').includes('Completed time trend'), 'trend card renders');
 ev(w, 'prefs.quiet={on:true,from:"00:00",to:"23:59"};');
 eq(ev(w, 'inQuietHours()'), true, 'quiet hours detected');
@@ -394,6 +403,10 @@ ok(manifest.icons.length >= 1 && manifest.display === 'standalone', 'manifest is
 ok(HTML.includes('rel="manifest"'), 'page links the manifest');
 ok(fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8').includes('registerServiceWorker'), 'service worker registered by the app');
 ok(HTML.includes('css/styles.css') && MODULES.every(m => HTML.includes(m)), 'page loads the split modules and stylesheet');
+const CSS = fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8');
+['.trend-chart', '.trend-col', '.trend-bar', '.trend-lab', '.insight-head', '.gcal-status', '.moved-note'].forEach(sel => {
+  ok(CSS.includes(sel), 'stylesheet defines ' + sel);
+});
 
 ok(!!$('#task-search').getAttribute('aria-label'), 'search input has an accessible name');
 ok($$('#toolbar .vs-btn').every(b => b.hasAttribute('aria-pressed')), 'view buttons expose aria-pressed');
@@ -449,6 +462,99 @@ ok(Array.from(doc4.querySelectorAll('#blocks [onclick]')).every(el => {
 }), 'every rendered handler attribute is still valid JS (no broken-out statement)');
 ok(doc4.querySelectorAll('#blocks .bl').length > 0, 'the dashboard still renders after the hostile ids');
 dom4.window.close();
+
+section('P. Reschedule — picker, future-only rules, streak inclusion');
+mount();
+ev(w, "setViewDate('2026-12-07')");
+const recKey = ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07')).find(i=>i.recur).key)");
+const onceKey = ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12-07')).find(i=>!i.recur).key)");
+ev(w, `openCarryForward('2026-12-07',${JSON.stringify(recKey)})`);
+ok(!!doc.getElementById('resched-date'), 'reschedule opens a date picker');
+ok(!!doc.getElementById('resched-start') && doc.getElementById('resched-start').value.length === 5, 'a concrete new start time is suggested, not the old one blindly');
+ok(ev(w, "reschedValidate({date:todayK,start:document.getElementById('resched-start').value,end:document.getElementById('resched-end').value})") === '', 'the suggested slot is already valid (future)');
+eq(doc.getElementById('resched-date').getAttribute('min'), ev(w, 'todayK'), 'past dates are blocked in the picker');
+ok(!!doc.getElementById('resched-start') && !!doc.getElementById('resched-end'), 'reschedule opens start and end time fields');
+ok(ev(w, "reschedValidate({date:'2020-01-01',start:'09:00',end:'10:00'})").length > 0, 'a past date is rejected');
+ok(ev(w, `reschedValidate({date:todayK,start:minutesToTime(now.getHours()*60+now.getMinutes()-90),end:'23:59'})`).length > 0, 'a time that already passed today is rejected');
+const futureK = ev(w, "(function(){const d=parseLocalDate(todayK);d.setDate(d.getDate()+7);return todayKey(d);})()");
+eq(ev(w, `reschedValidate({date:${JSON.stringify(futureK)},start:'10:00',end:'11:00'})`), '', 'a future date and time is accepted');
+
+// submitting a past target changes nothing
+doc.getElementById('resched-date').value = '2020-01-01';
+const before = ev(w, 'JSON.stringify(Object.keys(dayTasks))');
+ev(w, `applyReschedule('2026-12-07',${JSON.stringify(recKey)})`);
+eq(ev(w, 'JSON.stringify(Object.keys(dayTasks))'), before, 'a rejected reschedule writes nothing');
+ok(doc.getElementById('resched-error').textContent.length > 0, 'the form explains why it was rejected');
+
+// a valid target: +7 days (same weekday/group as today, so it is scored)
+doc.getElementById('resched-date').value = futureK;
+doc.getElementById('resched-start').value = '10:00';
+doc.getElementById('resched-end').value = '11:00';
+ev(w, `applyReschedule('2026-12-07',${JSON.stringify(recKey)})`);
+ok(ev(w, `(dayTasks[${JSON.stringify(futureK)}]||[]).length`) === 1, 'the task is created on the chosen day');
+eq(ev(w, `dayTasks[${JSON.stringify(futureK)}][0].s`), '10:00', 'the chosen start time is used, not the old one');
+eq(ev(w, `dayTasks[${JSON.stringify(futureK)}][0].e`), '11:00', 'the chosen end time is used');
+ok(!!ev(w, `dayTasks[${JSON.stringify(futureK)}][0].moved`), 'the move is recorded on the task');
+ok(ev(w, `getDayScore(${JSON.stringify(futureK)}).total`) >= 1, 'the rescheduled task counts in that day\'s total');
+ev(w, `store[${JSON.stringify(futureK)}]={[dayTasks[${JSON.stringify(futureK)}][0].id]:true};saveStore(store);`);
+ok(ev(w, `getDayScore(${JSON.stringify(futureK)}).done`) >= 1, 'ticking it counts in the streak/heatmap score');
+ev(w, "setViewDate(" + JSON.stringify(futureK) + ");render()");
+ok($('#blocks').textContent.includes('Rescheduled from'), 'the card says where the task came from');
+ok($('#blocks').textContent.includes('7 Dec 2026'), 'the note shows the original date');
+ok(/to <b>today<\/b>/.test(ev(w, "movedNoteHTML({moved:{from:'2026-12-07',fromS:'09:00',to:todayK,toS:'10:00'}})")), 'the note says "to today" when it lands today');
+eq(ev(w, `Object.keys(D.Mon.blocks).length > 0 && getDayItems('2026-12-07','Mon').length`), 4, 'a recurring task is copied — the missed day keeps its record');
+
+// one-day tasks are moved, not duplicated
+ev(w, `openCarryForward('2026-12-07',${JSON.stringify(onceKey)})`);
+doc.getElementById('resched-date').value = futureK;
+doc.getElementById('resched-start').value = '15:00';
+doc.getElementById('resched-end').value = '16:00';
+const onceBefore = ev(w, `(dayTasks['2026-12-07']||[]).length`);
+ev(w, `applyReschedule('2026-12-07',${JSON.stringify(onceKey)})`);
+ok(ev(w, `(dayTasks['2026-12-07']||[]).length`) === onceBefore - 1, 'a one-day task is moved off the old date');
+ok(ev(w, `dayTasks[${JSON.stringify(futureK)}].some(t=>t.moved&&t.moved.from==='2026-12-07')`), 'the moved task is on the new date');
+
+// undo restores both sides
+const targetCountBefore = ev(w, `(dayTasks[${JSON.stringify(futureK)}]||[]).length`);
+ev(w, 'undoLast()');
+eq(ev(w, `(dayTasks[${JSON.stringify(futureK)}]||[]).length`), targetCountBefore - 1, 'undo removes the rescheduled copy');
+ok(ev(w, `(dayTasks['2026-12-07']||[]).length`) === onceBefore, 'undo puts the one-day task back');
+
+section('Q. Home cards — show/hide, persistence, account layout');
+mount();
+ok(ev(w, "document.getElementById('stats').innerHTML.includes(\"Today's Fuel\")"), 'the fuel card is shown by default');
+ev(w, "setCardHidden('fuel',true)");
+ok(!ev(w, "document.getElementById('stats').innerHTML.includes(\"Today's Fuel\")"), 'the fuel card can be hidden');
+ok(JSON.parse(w.localStorage.getItem('sched_prefs_v1')).hiddenCards.indexOf('fuel') !== -1, 'the choice is persisted locally');
+ev(w, "setCardHidden('fuel',false)");
+ok(ev(w, "document.getElementById('stats').innerHTML.includes(\"Today's Fuel\")"), 'the fuel card can be shown again');
+ev(w, "setCardHidden('cat:study',true)");
+ok(!ev(w, "document.getElementById('stats').textContent.includes('Study')"), 'a category summary card can be hidden');
+ev(w, "setCardHidden('cat:study',false)");
+ev(w, "setCardHidden('ins:trend',true)");
+ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'an insight card can be hidden');
+ev(w, "setCardHidden('ins:trend',false)");
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'an insight card can be shown again');
+ev(w, "prefs.hiddenCards=['fuel'].concat(categories.map(c=>'cat:'+c.v));savePrefs();render();");
+ok(ev(w, "document.getElementById('stats').innerHTML.includes('All summary cards are hidden')"), 'hiding every summary card explains itself');
+ev(w, 'showAllCards()');
+ok(ev(w, "document.getElementById('stats').innerHTML.includes(\"Today's Fuel\")"), 'Show all restores the cards');
+eq(JSON.parse(w.localStorage.getItem('sched_prefs_v1')).hiddenCards.length, 0, 'Show all persists');
+ok(ev(w, "normalizePrefs({hiddenCards:['fuel','ins:trend','bogus','ins:nope','cat:x']}).hiddenCards.join(',')") === 'fuel,ins:trend,cat:x', 'only known card ids survive validation');
+ok(ev(w, 'JSON.stringify(collectBackup().data.prefs.hiddenCards)') !== 'undefined', 'preferences (including hidden cards) travel in backups');
+ev(w, "applyCloudData({prefs:{accent:'rose',hiddenCards:['fuel','ins:goals']}});render();");
+eq(ev(w, 'prefs.accent'), 'rose', 'account settings replace device defaults on sign-in');
+ok(!ev(w, "document.getElementById('stats').innerHTML.includes(\"Today's Fuel\")"), 'the account hidden cards are applied to the dashboard');
+ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Weekly goals')"), 'and to the insight cards');
+eq(ev(w, "localStorage.getItem('sched_prefs_v1').includes('rose')"), true, 'the account layout is cached locally');
+ev(w, "syncPrefsNow()");
+ok(true, 'uploading the layout without cloud sync is a no-op, not a crash');
+// the settings page exposes every toggle
+ev(w, "editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
+ok($('#ed-section-body').textContent.includes('Home cards'), 'Settings shows a Home cards section');
+ok($$('#ed-section-body .sec-row').length >= 8, 'every hideable card has its own row');
+ok($$('#ed-section-body .sec-row button[aria-pressed]').length >= 8, 'every row has a Shown/Hidden toggle');
+ev(w, 'closeModal(true)');
 
 /* ════════════════════════════════════════════════════════════════ */
 console.log('\n' + '═'.repeat(64));

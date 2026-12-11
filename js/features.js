@@ -269,10 +269,13 @@ function renderTrendCard(){
   }
   const maxMin=Math.max(60,...cols.map(c=>c.m.doneMin));
   const bars=cols.map(c=>{
-    const h=Math.max(3,Math.round(c.m.doneMin/maxMin*44));
+    // Every week gets a visible bar: real hours scale up to 44px, an empty week
+    // keeps a thin muted baseline so the chart never looks broken.
+    const has=c.m.doneMin>0;
+    const h=has?Math.max(6,Math.round(c.m.doneMin/maxMin*44)):4;
     const ratioPct=c.m.total?Math.round(c.m.ratio*100):0;
     return `<div class="trend-col" title="Week of ${escapeAttr(fmtDateLabel(c.key))}: ${Math.round(c.m.doneMin/60*10)/10} h done, ${ratioPct}% of tasks">
-      <div class="trend-bar" style="height:${h}px"></div>
+      <div class="trend-bar${has?'':' zero'}" style="height:${h}px"></div>
       <div class="trend-lab">${parseLocalDate(c.key).getDate()}/${parseLocalDate(c.key).getMonth()+1}</div>
     </div>`;
   }).join('');
@@ -751,11 +754,25 @@ const ACCENT_THEMES={
 };
 const DEFAULT_PREFS={
   accent:'azure', fontScale:1, density:'comfortable', animations:'full', contrast:'normal',
-  sections:['stats','insights','extra'], hiddenSections:[],
+  sections:['stats','insights','extra'], hiddenSections:[], hiddenCards:[],
   goals:{weeklyHours:10,weeklyTasks:20}, trendWeeks:8,
   quiet:{on:false,from:'22:00',to:'07:00'}, reminders:false,
   carryForward:'leave', gcalClientId:'', gcalOn:false
 };
+/* Cards that can be hidden individually from Settings → Home cards.
+   The streak heatmap is deliberately not in this list. */
+const INSIGHT_CARD_LABELS=[['kpi','Completion'],['tasks','Tasks today'],['time','Planned vs completed time'],
+  ['cats','Scheduled hours by category'],['weekday','Weekday pattern'],['goals','Weekly goals'],['trend','Completed time trend']];
+function normalizeHiddenCards(raw){
+  const out=[];
+  if(!Array.isArray(raw)) return out;
+  raw.forEach(x=>{
+    const id=String(x==null?'':x).slice(0,80);
+    const ok=id==='fuel'||/^cat:.{1,60}$/.test(id)||/^ins:(kpi|tasks|time|cats|weekday|goals|trend)$/.test(id);
+    if(ok&&out.indexOf(id)===-1) out.push(id);
+  });
+  return out.slice(0,80);
+}
 function normalizePrefs(raw){
   const out=JSON.parse(JSON.stringify(DEFAULT_PREFS));
   if(!raw||typeof raw!=='object') return out;
@@ -772,6 +789,7 @@ function normalizePrefs(raw){
     out.sections=seen;
   }
   if(Array.isArray(raw.hiddenSections)) out.hiddenSections=raw.hiddenSections.filter(x=>['stats','insights','extra'].includes(x));
+  out.hiddenCards=normalizeHiddenCards(raw.hiddenCards);
   if(raw.goals&&typeof raw.goals==='object'){
     const h=Number(raw.goals.weeklyHours), t=Number(raw.goals.weeklyTasks);
     if(isFinite(h)&&h>=0&&h<=168) out.goals.weeklyHours=h;
@@ -802,6 +820,41 @@ function setPref(patch,rerender){
   savePrefs();
   applyPrefs();
   if(rerender!==false){render();applyDashboardLayout();}
+}
+function isCardHidden(id){return Array.isArray(prefs.hiddenCards)&&prefs.hiddenCards.indexOf(id)!==-1;}
+function setCardHidden(id,hidden){
+  const list=(prefs.hiddenCards||[]).filter(x=>x!==id);
+  if(hidden) list.push(id);
+  prefs.hiddenCards=normalizeHiddenCards(list);
+  savePrefs();                 // persists locally AND uploads to the account
+  render();
+  if(document.getElementById('ed-section-body')) renderEditorSection();
+  toast(hidden?'Card hidden — your account layout was updated.':'Card shown — your account layout was updated.');
+}
+function toggleCardVisible(id){setCardHidden(id,!isCardHidden(id));}
+function showAllCards(){
+  prefs.hiddenCards=[];
+  savePrefs();
+  render();
+  if(document.getElementById('ed-section-body')) renderEditorSection();
+  toast('All home cards are shown again.');
+}
+/* Explicit "upload my layout" — same path the automatic sync uses. */
+function syncPrefsNow(){
+  if(!dbRef){
+    toast('Cloud sync is off — the layout is saved on this device and will upload after you sign in.');
+    return;
+  }
+  syncMeta.error=null;saveSyncMeta();
+  Object.assign(pendingCloudWrites,loadPendingWrites());
+  pendingCloudWrites.prefs=prefs;
+  persistPendingWrites();
+  flushCloudWrites();
+  toast('Uploading this layout to your account…');
+}
+function openCardSettings(){
+  openEditor();
+  setTimeout(()=>{if(typeof switchEditorSection==='function') switchEditorSection('settings');},60);
 }
 function resetPrefs(){
   const backup=prefs;
@@ -1013,15 +1066,22 @@ function clearTaskFilters(){
   if(inp) inp.value='';
   render();
 }
+/* "Rescheduled from <date, time> to <date, time>" note for moved tasks. */
+function movedNoteHTML(b){
+  if(!b||!b.moved||!b.moved.from) return '';
+  const from=reschedStamp(b.moved.from,b.moved.fromS);
+  const to=b.moved.to?((b.moved.to===todayK)?'today':reschedStamp(b.moved.to,b.moved.toS)):'another day';
+  return `<div class="moved-note">&#8617; Rescheduled from <b>${escapeHtml(from)}</b> to <b>${escapeHtml(to)}</b></div>`;
+}
 function rowToolsHTML(it,dateKey,groupName,status){
   const isToday=dateKey===todayK;
   const open=status==='open';
-  const missed=(status==='missed'||status==='missed-late');
+  const done=(status==='done'||status==='done-late'||status==='done-locked');
   const rem=reminderOn(dateKey,it.key);
   const tools=[];
   if(isToday&&open) tools.push(`<button class="mini-tool" type="button" onclick="openFocus(${jsArg(it.key)})" aria-label="Focus on ${escapeAttr(it.b.ti)}">Focus</button>`);
   if(isToday&&open) tools.push(`<button class="mini-tool${rem?' on':''}" type="button" aria-pressed="${rem?'true':'false'}" onclick="toggleReminder(${jsArg(dateKey)},${jsArg(it.key)})" title="Reminder 5 minutes before this task starts (needs notification permission)">${rem?'Bell on':'Remind'}</button>`);
-  if(missed||(!isToday&&status!=='done'&&status!=='done-late'&&status!=='done-locked')) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})">Carry forward</button>`);
+  if(!done) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
   if(!tools.length) return '';
   return `<div class="row-tools">${tools.join('')}</div>`;
@@ -1099,52 +1159,175 @@ function loadSkipped(){try{const r=localStorage.getItem(SKIPPED_KEY);const p=r?J
 let skipped=loadSkipped();
 function saveSkipped(){try{localStorage.setItem(SKIPPED_KEY,JSON.stringify(skipped));}catch(e){}cloudSyncField('skipped',skipped);}
 function isSkipped(dateKey,key){return !!skipped[dateKey+'#'+key];}
+/* ── reschedule a missed/undone task ───────────────────────────
+   The user picks the new day AND the new time. Only future moments are
+   accepted: the date must be today or later, and when it is today the
+   start time must still be ahead of the clock. A recurring task is
+   COPIED (the missed day keeps its record); a one-day task is MOVED.
+   The new task carries a `moved` record, so its card can say where it
+   came from, and it always counts in that day's streak/heatmap maths. */
+function reschedTodayKey(){return todayK;}
+function reschedStamp(dateKey,timeStr){
+  return fmtDateLabel(dateKey)+(timeStr?', '+fmtTime(timeStr):'');
+}
+/* Suggested slot: keep the original times when they are still ahead, otherwise
+   offer the next clean slot today so the first click is never "already passed". */
+function reschedSuggest(b){
+  const start=toMinutes(b.s), end=blockEndMin(b);
+  const n=now.getHours()*60+now.getMinutes();
+  if(isFinite(start)&&start>n+5) return {start:b.s,end:b.e};
+  const dur=Math.max(15,Math.min(240,(end>start?end-start:60)));
+  const s2=Math.ceil((n+30)/15)*15%1440;
+  return {start:minutesToTime(s2),end:minutesToTime((s2+dur)%1440)};
+}
+function reschedUseOriginal(dateKey,key){
+  const g=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,g).find(x=>String(x.key)===String(key));
+  if(!it) return;
+  const sEl=document.getElementById('resched-start'), eEl=document.getElementById('resched-end');
+  if(sEl) sEl.value=it.b.s;
+  if(eEl) eEl.value=it.b.e;
+  reschedPreview();
+}
 function openCarryForward(dateKey,key){
   const group=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
   if(!it) return;
   const b=it.b;
-  const html=`<div class="ed-edit-panel" style="max-width:420px;">
-    <div class="ed-list-title" style="margin-bottom:8px;">${escapeHtml(b.ti)}</div>
-    <div class="ed-list-sub" style="margin-bottom:14px;">This task was missed on ${escapeHtml(fmtDateLabel(dateKey))}. Choose what happens to it. Completion rules are unchanged — nothing here marks the missed day as done.</div>
-    <div style="display:flex;flex-direction:column;gap:8px;">
-      <button class="ed-mini-btn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'tomorrow')">Reschedule to tomorrow</button>
-      <button class="ed-mini-btn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'today')">Reschedule to today</button>
-      <button class="ed-mini-btn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'skip')">Skip it (keep it marked missed)</button>
-      <button class="ed-mini-btn" type="button" onclick="closeModal()">Leave as missed</button>
+  const isOnce=!it.recur;
+  const sug=reschedSuggest(b);
+  const html=`<div class="ed-edit-panel" style="max-width:440px;">
+    <div class="ed-list-title" style="margin-bottom:6px;">${escapeHtml(b.ti)}</div>
+    <div class="ed-list-sub" style="margin-bottom:14px;">
+      This task is set for <b>${escapeHtml(fmtDateLabel(dateKey))} · ${escapeHtml(fmtTime(b.s))}–${escapeHtml(fmtTime(b.e))}</b> and is not done.
+      Choose a new day and time — only future moments are accepted.
+      ${isOnce?'This one-day task is moved to the new slot.':'This task repeats, so it is copied; the missed day keeps its record.'}
+    </div>
+    <div class="resched-form">
+      <div>
+        <label for="resched-date">New date</label>
+        <input type="date" id="resched-date" min="${escapeAttr(reschedTodayKey())}" value="${escapeAttr(todayK)}" onchange="reschedPreview()" oninput="reschedPreview()">
+      </div>
+      <div class="row2">
+        <div><label for="resched-start">New start</label><input type="time" id="resched-start" value="${escapeAttr(sug.start)}" onchange="reschedPreview()" oninput="reschedPreview()"></div>
+        <div><label for="resched-end">New end</label><input type="time" id="resched-end" value="${escapeAttr(sug.end)}" onchange="reschedPreview()" oninput="reschedPreview()"></div>
+      </div>
+      <div class="resched-quick">
+        <button class="mini-tool" type="button" onclick="reschedQuick(0)">Today</button>
+        <button class="mini-tool" type="button" onclick="reschedQuick(1)">Tomorrow</button>
+        <button class="mini-tool" type="button" onclick="reschedQuick(7)">In a week</button>
+        <button class="mini-tool" type="button" onclick="reschedUseOriginal(${jsArg(dateKey)},${jsArg(key)})" title="Fill in the times this task originally had">Original times</button>
+      </div>
+      <div class="resched-error" id="resched-error" role="status" aria-live="polite"></div>
+      <div class="ed-backup-row">
+        <button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>
+        <button class="ed-save-btn" type="button" onclick="applyReschedule(${jsArg(dateKey)},${jsArg(key)})">Reschedule</button>
+      </div>
+      <div class="ed-list-sub" style="margin-top:2px;">
+        Not doing it? <button class="mini-tool warn" type="button" onclick="carryForwardTo(${jsArg(dateKey)},${jsArg(key)},'skip')">Skip it</button>
+        — skipping keeps it marked missed and changes nothing else.
+      </div>
     </div></div>`;
-  openModal('CARRY FORWARD',html,'var(--amber)');
+  openModal('RESCHEDULE TASK',html,'var(--amber)');
+  reschedPreview();
 }
-function carryForwardTo(dateKey,key,mode){
+function reschedQuick(offsetDays){
+  const d=parseLocalDate(todayK);
+  d.setDate(d.getDate()+offsetDays);
+  const key=todayKey(d);
+  const date=document.getElementById('resched-date');
+  const start=document.getElementById('resched-start');
+  const end=document.getElementById('resched-end');
+  if(date) date.value=key;
+  if(offsetDays===0&&start){
+    // today: suggest the next clean slot rather than a time that already passed
+    const from=now.getHours()*60+now.getMinutes()+30;
+    const rounded=Math.ceil(from/15)*15;
+    start.value=minutesToTime(rounded%1440);
+    if(end) end.value=minutesToTime((rounded+60)%1440);
+  }
+  reschedPreview();
+}
+function reschedValues(){
+  const get=id=>{const el=document.getElementById(id);return el?String(el.value||''):'';};
+  return {date:get('resched-date')||todayK,start:get('resched-start')||'09:00',end:get('resched-end')||'10:00'};
+}
+/* Returns '' when the target is valid, otherwise a message for the user. */
+function reschedValidate(v){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 'Pick a valid date.';
+  if(!/^\d{1,2}:\d{2}$/.test(v.start)||!/^\d{1,2}:\d{2}$/.test(v.end)) return 'Use a 24-hour time such as 18:30.';
+  if(v.date<todayK) return 'Past days cannot be used — choose today or a later date.';
+  const startMin=toMinutes(v.start), endMin=toMinutes(v.end);
+  if(!isFinite(startMin)||!isFinite(endMin)) return 'Use a 24-hour time such as 18:30.';
+  if(endMin===startMin) return 'The end time must be different from the start time.';
+  const n=now.getHours()*60+now.getMinutes();
+  if(v.date===todayK&&startMin<=n) return 'That time has already passed today — pick a later time.';
+  return '';
+}
+function reschedPreview(){
+  const el=document.getElementById('resched-error');
+  if(!el) return;
+  const v=reschedValues();
+  const msg=reschedValidate(v);
+  if(msg){el.textContent=msg;el.style.color='#ff8fa6';}
+  else{el.textContent='Moves to '+reschedStamp(v.date,v.start)+'.';el.style.color='#2adc9e';}
+}
+function applyReschedule(dateKey,key){
   const group=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
   if(!it) return;
-  const b=it.b;
-  if(mode==='skip'){
-    skipped[dateKey+'#'+key]=Date.now();saveSkipped();
-    pushUndo('Skip task',()=>{delete skipped[dateKey+'#'+key];saveSkipped();render();});
-    closeModal(true);render();
-    toast('Marked as skipped — it stays missed in the record.');
+  const v=reschedValues();
+  const err=reschedValidate(v);
+  if(err){
+    const el=document.getElementById('resched-error');
+    if(el){el.textContent=err;el.style.color='#ff8fa6';}
     return;
   }
-  const target=parseLocalDate(mode==='today'?todayK:todayK);
-  if(mode==='tomorrow') target.setDate(target.getDate()+1);
-  const targetKey=todayKey(target);
-  const task={id:newTempId(),s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c};
+  const b=it.b, isOnce=!it.recur, targetKey=v.date;
+  const task={id:newTempId(),s:v.start,e:v.end,ti:b.ti,d:b.d||'',c:b.c,
+    moved:{from:dateKey,fromS:b.s,fromE:b.e,to:targetKey,toS:v.start,toE:v.end,at:new Date().toISOString()}};
   if(Array.isArray(b.links)) task.links=JSON.parse(JSON.stringify(b.links));
   if(Array.isArray(b.checklist)) task.checklist=JSON.parse(JSON.stringify(b.checklist));
   if(b.notes) task.notes=b.notes;
-  const bucket=Array.isArray(dayTasks[targetKey])?dayTasks[targetKey]:(dayTasks[targetKey]=[]);
-  bucket.push(task);
+
+  const targetBucket=Array.isArray(dayTasks[targetKey])?dayTasks[targetKey]:(dayTasks[targetKey]=[]);
+  targetBucket.push(task);
+
+  // One-day tasks move (no duplicate left behind); recurring ones are copied.
+  let removed=null, removedIdx=-1;
+  if(isOnce&&Array.isArray(dayTasks[dateKey])){
+    removedIdx=dayTasks[dateKey].findIndex(t=>String(t.id)===String(key));
+    if(removedIdx>=0) removed=dayTasks[dateKey].splice(removedIdx,1)[0];
+    if(!dayTasks[dateKey].length) delete dayTasks[dateKey];
+  }
   saveDayTasks();
-  pushUndo('Carry task forward',()=>{
+  pushUndo('reschedule task',()=>{
     dayTasks[targetKey]=(dayTasks[targetKey]||[]).filter(t=>t.id!==task.id);
     if(!dayTasks[targetKey].length) delete dayTasks[targetKey];
-    saveDayTasks();toast('Carry-forward undone.');render();
+    if(removed){
+      if(!Array.isArray(dayTasks[dateKey])) dayTasks[dateKey]=[];
+      dayTasks[dateKey].splice(Math.max(0,removedIdx),0,removed);
+    }
+    saveDayTasks();render();renderTabs();renderDateBar();renderInsights();renderStreak();
+    toast('Reschedule undone.');
   });
   closeModal(true);
-  render();
-  toast('Copied to '+fmtDateLabel(targetKey)+'. The missed day keeps its record.');
+  setViewDate(targetKey);          // show exactly where it went
+  renderLegend();renderTabs();renderDateBar();render();renderInsights();renderStreak();
+  toast('Rescheduled: '+reschedStamp(dateKey,b.s)+' → '+reschedStamp(targetKey,v.start)+'. It now counts in that day\'s streak and heatmap.');
+}
+/* Kept for the Skip action and for any old callers: only 'skip' acts here,
+   every other mode opens the picker so a time is always chosen. */
+function carryForwardTo(dateKey,key,mode){
+  if(mode!=='skip'){openCarryForward(dateKey,key);return;}
+  const group=baseGroupForDate(dateKey);
+  const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
+  if(!it) return;
+  skipped[dateKey+'#'+key]=Date.now();
+  saveSkipped();
+  pushUndo('Skip task',()=>{delete skipped[dateKey+'#'+key];saveSkipped();render();});
+  closeModal(true);render();
+  toast('Marked as skipped — it stays missed in the record.');
 }
 
 /* ── templates ───────────────────────────────────────────────── */
