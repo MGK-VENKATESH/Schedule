@@ -83,8 +83,21 @@ match /{document=**} { allow read, write: if false; }
   `localStorage`** (`sched_pending_writes_v1`) and flushed when the connection
   returns, on the next successful write, or when you press **Retry**.
 * The sync chip in the header shows the state: `Local only`, `Syncing…`,
-  `Synced 14:32`, `Offline · 3 queued`, or `Sync issue — retry`. Click it to
-  retry; hover for the last error and last successful sync time.
+  `Synced 14:32`, `Offline · 3 queued`, or `Sync issue — retry` /
+  `Sync issue — 2 unsent`. Click it to retry; hover for the last error and last
+  successful sync time. `Syncing…` is only shown while a write is actually on
+  its way — a queue that nothing is sending says so instead of blinking forever.
+* **Several Google accounts on one browser are kept apart.** The local copy
+  belongs to exactly one account (`sched_local_owner_v1`). When a *different*
+  account signs in, the previous copy is taken out of the shared local storage
+  (after being saved as a device backup), the page reloads, and the new account
+  starts from **its own** cloud document — or from empty if it has none. A
+  second account never sees or uploads the first account's schedule.
+  * An account with **no cloud document** never inherits local data silently:
+    if the local copy has no known owner, the app asks *“Import this device's
+    schedule?”* with **Import into this account** / **Start fresh**.
+  * The device backup is listed in **Settings → Account & devices → Restore**,
+    so a copy is never simply thrown away.
 * **Multi-device conflicts:** if another device changed the document *and* this
   device still has queued edits, the app does **not** apply the cloud copy.
   A banner asks you to choose: use the cloud version, or keep this device's
@@ -197,7 +210,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r13`), and the service worker is **network-first for its
+  a version query (`?v=r14`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
@@ -258,7 +271,11 @@ search/filter, undo, backup/restore validation, hostile input (XSS/`javascript:`
 links), the offline queue and cloud conflict handling — plus the round-11
 features: a **legacy-seed regression** (an old store boots with zero errors and
 every seeded key byte-identical), global search, pinning, the focus log, streak
-records, freezes and the comparison/radar charts.
+records, freezes and the comparison/radar charts. Suite **AB** drives the real
+sign-in flow against a stand-in Firestore: an account switch wipes and reloads
+instead of uploading someone else's schedule, an unclaimed local copy is only
+imported after an explicit answer, applied cloud documents are never echoed
+back up, and an unscheduled queue never pretends to be `Syncing…`.
 
 ## 6. Data safety
 
@@ -266,6 +283,11 @@ records, freezes and the comparison/radar charts.
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,
   `sched_skipped_v1`, `sched_check_states_v1`, `sched_snapshots_v1`,
   `sched_sync_meta_v1`, `sched_pending_writes_v1`).
+* Two more keys keep accounts apart: `sched_local_owner_v1` (`{uid,name,email,at}`,
+  junk or a partial object degrades to “unknown owner”, never throws) and
+  `sched_account_backup_v1` (the last copy taken off the device when another
+  account signed in; validated on read, ignored when malformed). Only the app's
+  own keys are ever removed — nothing else on the origin is touched.
 * Round-11 state lives in four more keys, each with an additive top-level cloud
   field of the same meaning:
   * `sched_pins_v1` → `pins` — `{ "<task id>": {at} }`, bounded by task count.

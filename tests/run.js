@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v5/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v6/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -1079,9 +1079,110 @@ ok(['flex', 'inline-flex'].indexOf(so ? w.getComputedStyle(so).display : '') !==
 ev(w, "document.getElementById('signout-btn').style.display='none';");
 
 /* ════════════════════════════════════════════════════════════════ */
-console.log('\n' + '═'.repeat(64));
-console.log('PASS ' + pass + '   FAIL ' + fail);
-if (fail) { console.log('\nFailures:'); failures.forEach(f => console.log('  ✗ ' + f)); }
-console.log('═'.repeat(64));
-try { w.close(); } catch (e) {}
-process.exit(fail ? 1 : 0);
+/* AB runs asynchronously because it exercises the real sign-in flow with a
+   stand-in Firestore. */
+function report(){
+  console.log('\n' + '═'.repeat(64));
+  console.log('PASS ' + pass + '   FAIL ' + fail);
+  if (fail) { console.log('\nFailures:'); failures.forEach(f => console.log('  ✗ ' + f)); }
+  console.log('═'.repeat(64));
+  try { w.close(); } catch (e) {}
+  process.exit(fail ? 1 : 0);
+}
+
+(async () => {
+try {
+section('AB. One browser, several Google accounts — no leaks, no endless syncing');
+
+// ── the owner marker never trusts junk ──
+ok(ev(w, "typeof localOwner==='function' && typeof setLocalOwner==='function'"), 'the page records which account the local copy belongs to');
+ev(w, "localStorage.removeItem('sched_local_owner_v1');");
+eq(ev(w, "localOwner().uid"), '', 'no marker means "owner unknown" — never guessed');
+ev(w, "localStorage.setItem('sched_local_owner_v1','not json at all');");
+eq(ev(w, "localOwner().uid"), '', 'a corrupt marker degrades to unknown instead of throwing');
+ev(w, "localStorage.setItem('sched_local_owner_v1',JSON.stringify({uid:123}));");
+eq(ev(w, "localOwner().uid"), '', 'a marker with a non-string uid is rejected');
+ev(w, "setLocalOwner({uid:'acctA',displayName:'MGK',email:'mgk@example.com'});");
+eq(ev(w, "localOwner().name"), 'MGK', 'a real marker round-trips the account name');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_local_owner_v1')).uid"), 'acctA', 'the uid is stored too');
+
+// ── a stand-in Firestore so the real flow can be driven ──
+const refs = {};
+function fakeRef(uid) {
+  if (!refs[uid]) refs[uid] = {
+    exists: false, data: null, sets: [], unsubscribed: false,
+    get() { return Promise.resolve({ exists: this.exists, data: () => this.data }); },
+    set(payload, opts) { this.sets.push({ payload, opts }); this.exists = true; this.data = Object.assign({}, this.data || {}, payload); return Promise.resolve(); },
+    onSnapshot(opts, next, err) { this.listener = next; this.errorCb = err; return () => { this.unsubscribed = true; }; }
+  };
+  return refs[uid];
+}
+w.firebase = { firestore: { FieldValue: { serverTimestamp: () => '__server_ts__' } } };
+/* `db` is a top-level let in the page, not a window property — assign through eval. */
+w.__fakeDb = { collection: () => ({ doc: (uid) => fakeRef(uid) }) };
+ev(w, 'db = window.__fakeDb');
+w.reloadApp = () => { w.__reloads = (w.__reloads || 0) + 1; };
+w.__reloads = 0;
+
+// ── A second account must never inherit the first account's schedule ──
+w.localStorage.setItem('sched_data_v1', JSON.stringify({ Mon: { blocks: [{ s: '09:00', e: '10:00', ti: 'A only', c: 'study' }] } }));
+w.localStorage.setItem('sched_tracker_v4', JSON.stringify({ '2026-12-08': { '0': true } }));
+ev(w, "setLocalOwner({uid:'acctA',displayName:'MGK',email:'mgk@example.com'});");
+await w.startAppForUser({ uid: 'acctB', email: 'new@example.com' });
+eq(w.__reloads, 1, 'signing in as a different account reloads instead of showing the previous data');
+eq(w.localStorage.getItem('sched_data_v1'), null, "the previous account's schedule is out of the shared local keys");
+eq(w.localStorage.getItem('sched_tracker_v4'), null, 'and so is its completion history');
+eq(ev(w, "localOwner().uid"), 'acctB', 'the local copy is now claimed by the new account');
+eq((refs.acctB && refs.acctB.sets.length) || 0, 0, 'nothing of the previous account was uploaded to the new account');
+const devBackup = JSON.parse(w.localStorage.getItem('sched_account_backup_v1') || 'null');
+ok(!!devBackup && devBackup.uid === 'acctA', "the previous account's copy is kept as a named device backup");
+ok(!!devBackup && /A only/.test(String(devBackup.data['sched_data_v1'] || '')), 'the backup really holds that schedule');
+eq(ev(w, "localOwner().uid==='acctB'?1:0"), 1, 'a reload later sees a matching owner, so it does not loop');
+
+// ── Unclaimed local data + an empty account: ask, never upload silently ──
+ev(w, "localStorage.removeItem('sched_local_owner_v1');localStorage.removeItem('sched_account_backup_v1');");
+w.localStorage.setItem('sched_data_v1', JSON.stringify({ Mon: { blocks: [{ s: '09:00', e: '10:00', ti: 'Unclaimed', c: 'study' }] } }));
+ev(w, "D.Mon.blocks[0].ti='IMPORTED';");
+await w.startAppForUser({ uid: 'acctC', email: 'c@example.com' });
+ok(/IMPORT/i.test(($('#modal-title').textContent || '')), 'an unclaimed local copy plus an empty account asks before importing');
+ok(!!w.document.querySelector('#modal-body button[onclick*="firstRunImport"]'), 'the question offers an explicit Import button');
+eq((refs.acctC && refs.acctC.sets.length) || 0, 0, 'nothing is uploaded while the question is open');
+eq(ev(w, "localOwner().uid"), '', 'ownership stays unclaimed until the user answers');
+await w.firstRunImport('import');
+eq((refs.acctC && refs.acctC.sets.length) || 0, 1, 'choosing Import writes the local schedule into that account');
+ok(!!refs.acctC && refs.acctC.sets[0] && refs.acctC.sets[0].payload.schedule.Mon.blocks[0].ti === 'IMPORTED', 'the uploaded document carries the local schedule');
+eq(ev(w, "localOwner().uid"), 'acctC', 'and the local copy is claimed by that account afterwards');
+
+// ── Applying a cloud document must never bounce straight back up ──
+const refD = fakeRef('acctD');
+refD.exists = true;
+refD.data = { templates: [{ name: 'T', schedule: {} }], reminders: { water: 1 }, skipped: { '2026-12-01': true }, prefs: {} };
+/* a queued write from earlier must be cleared, or it would be flushed here;
+   the owner marker is cleared too, so this is "same device, first run" rather
+   than an account switch */
+ev(w, "localStorage.removeItem('sched_local_owner_v1');pendingCloudWrites={};clearTimeout(cloudWriteTimer);cloudWriteTimer=null;flushInFlight=false;");
+await w.startAppForUser({ uid: 'acctD', email: 'd@example.com' });
+eq(ev(w, "Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length"), 0, 'applying a cloud document queues no write of its own (no echo loop)');
+eq(ev(w, "describeSync().state"), 'synced', 'so the chip settles on a real state instead of blinking');
+ok(!/Syncing/.test(ev(w, "describeSync().label")), 'and never stays on "Syncing…"');
+
+// ── A queue that nothing will ever send must not pretend to be syncing ──
+ev(w, "cloudSyncField('prefs',prefs);");
+eq(ev(w, "Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length"), 1, 'a real local edit is queued');
+eq(ev(w, "describeSync().label"), 'Syncing…', 'while its flush is pending it reads as syncing');
+ev(w, "clearTimeout(cloudWriteTimer);cloudWriteTimer=null;");
+eq(ev(w, "describeSync().state"), 'err', 'an unscheduled queue is reported as an issue, not as progress');
+ok(/unsent/.test(ev(w, "describeSync().label")), 'and says how many changes are unsent so the retry is obvious');
+ev(w, "pendingCloudWrites={};persistPendingWrites();syncMeta={lastAt:null,error:null};saveSyncMeta();dbRef=null;flushInFlight=false;");
+
+// ── the device backup is validated, not trusted ──
+w.localStorage.setItem('sched_account_backup_v1', '{"nope":true}');
+eq(ev(w, "readDeviceBackup()===null?1:0"), 1, 'a junk device backup is ignored');
+w.localStorage.removeItem('sched_account_backup_v1');
+eq(ev(w, "readDeviceBackup()===null?1:0"), 1, 'a missing device backup is simply absent');
+} catch (e) {
+  fail++; failures.push('AB suite crashed: ' + ((e && e.message) || e));
+}
+report();
+})();
+
