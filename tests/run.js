@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v7/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v8/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -988,9 +988,11 @@ ok(!/<img/i.test(ev(w, "document.getElementById('blocks').innerHTML")), 'it rend
 ok(ev(w, "document.getElementById('blocks').textContent.includes('Evil')"), 'and it is still visible as text');
 
 // ── row tools: untracked categories and completed tasks ──
+/* The tracked block sits in the near future (one hour from now) so this fixture is
+   not "missed" whatever time the suite runs at; suite AD covers missed rows. */
 ev(w, `(function(){
   const g=baseGroupForDate(todayK);
-  D[g].blocks=[{s:'08:00',e:'08:30',ti:'Break block',d:'',c:'life'},{s:'09:00',e:'10:00',ti:'Work block',d:'',c:'study'}];
+  D[g].blocks=[{s:'08:00',e:'08:30',ti:'Break block',d:'',c:'life'},{s:minutesToTime(nowMin+60),e:minutesToTime(nowMin+120),ti:'Work block',d:'',c:'study'}];
   ensureBlockIds();store[todayK]={};saveStore(store);setViewDate(todayK);render();
 })()`);
 const rowOf = (txt) => $$('#blocks .bl').filter(el => el.textContent.includes(txt))[0];
@@ -1233,6 +1235,58 @@ w.localStorage.setItem('sched_account_backup_v1', '{"nope":true}');
 eq(ev(w, "readDeviceBackup()===null?1:0"), 1, 'a junk device backup is ignored');
 w.localStorage.removeItem('sched_account_backup_v1');
 eq(ev(w, "readDeviceBackup()===null?1:0"), 1, 'a missing device backup is simply absent');
+
+// ── signing out asks first ──
+section('AD. Sign-out asks first; a missed task loses Pin');
+mount();
+ev(w, "window.__signedOut=0;auth={signOut:function(){window.__signedOut=(window.__signedOut||0)+1;return Promise.resolve();}};currentUser={uid:'u1',email:'person@example.com'};");
+ev(w, 'signOutUser()');
+eq(ev(w, 'window.__signedOut'), 0, 'pressing Sign out does not end the session immediately');
+ok(/SIGN OUT/i.test(($('#modal-title').textContent || '')), 'it asks for confirmation first');
+ok(!!w.document.querySelector('#modal-body button[onclick*="confirmSignOut"]'), 'the dialog has an explicit Sign out button');
+ok(!!w.document.querySelector('#modal-body button[onclick*="closeModal"]'), 'and a Cancel button');
+ev(w, 'closeModal(true)');
+eq(ev(w, 'window.__signedOut'), 0, 'cancelling keeps you signed in');
+ev(w, 'signOutUser();confirmSignOut();');
+eq(ev(w, 'window.__signedOut'), 1, 'confirming signs out exactly once');
+ok(!w.document.getElementById('modal-backdrop').classList.contains('open'), 'and closes the dialog');
+// the Settings shortcut uses the same confirmation instead of signing out on the spot
+ok(/function signOutThisDevice\(\)\{[\s\S]{0,120}signOutUser\(\);/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the Settings sign-out goes through the same confirmation');
+ev(w, "currentUser=null;auth=null;");
+
+// ── a missed task offers Reschedule, not Pin ──
+const pastK = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1))");
+const nextK = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1))");
+ev(w, `(function(){
+  const g=baseGroupForDate('${pastK}');
+  D[g].blocks=[{s:'08:00',e:'08:45',ti:'Missed block',d:'',c:'study'}];
+  ensureBlockIds();store['${pastK}']={};saveStore(store);setViewDate('${pastK}');render();
+})()`);
+const missedRow = () => $$('#blocks .bl').filter(el => el.textContent.includes('Missed block'))[0];
+ok(!!missedRow(), 'the missed row renders');
+ok(missedRow() && !missedRow().querySelector('.pin-tool'), 'a missed task has no Pin button');
+ok(missedRow() && /Reschedule/.test(missedRow().textContent), 'but it keeps Reschedule, the action that is still useful');
+// an existing pin can still be removed
+ev(w, `togglePin('${pastK}','0')`);
+ok(!!(missedRow() && missedRow().querySelector('.pin-tool')), 'a task pinned before it was missed keeps the button to unpin it');
+ev(w, `togglePin('${pastK}','0')`);
+ok(missedRow() && !missedRow().querySelector('.pin-tool'), 'un-pinning it hides the button again');
+
+// rescheduling it brings the Pin action back on the new card
+ev(w, `openCarryForward('${pastK}','0')`);
+doc.getElementById('resched-date').value = nextK;
+doc.getElementById('resched-start').value = '10:00';
+doc.getElementById('resched-end').value = '10:30';
+ev(w, `applyReschedule('${pastK}','0')`);
+ev(w, `setViewDate('${nextK}');render();`);
+/* the moved card is the one carrying the reschedule note (the recurring block
+   itself also shows on that day, so text alone is ambiguous) */
+const movedRow = () => $$('#blocks .bl').filter(el => !!el.querySelector('.moved-note'))[0];
+ok(!!movedRow(), 'the rescheduled card shows on its new day');
+ok(movedRow() && !!movedRow().querySelector('.pin-tool'), 'a rescheduled task can be pinned again');
+ok(movedRow() && /Rescheduled from/.test(movedRow().textContent), 'and it is marked as rescheduled');
+// a pinned store is not touched by any of this
+ok(ev(w, "Object.keys(pins).every(id=>pins[id]&&typeof pins[id].at==='number')"), 'the pin store keeps its exact shape');
 } catch (e) {
   fail++; failures.push('AB suite crashed: ' + ((e && e.message) || e));
 }
