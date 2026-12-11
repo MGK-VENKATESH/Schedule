@@ -856,9 +856,8 @@ function deviceLabel(){
   return 'This browser';
 }
 function signOutThisDevice(){
-  if(!auth){toast('Not signed in.');return;}
-  try{auth.signOut().then(()=>toast('Signed out on this device. Local data stays here.'));}
-  catch(e){toast('Sign-out failed.');}
+  // Same confirmation as the header button — one sign-out path, always asked.
+  signOutUser();
 }
 
 /* ── preferences (local + cloud) ─────────────────────────────── */
@@ -1593,9 +1592,13 @@ function rowToolsHTML(it,dateKey,groupName,status){
      rescheduled counts even in an untracked category — see liveDayScore — so it
      keeps them.) */
   const countedForStreak=getTrackedCats().has(it.b.c)||!!it.b.moved;
-  if(countedForStreak&&(!done||pinned)){
-    // Completed rows lose the Pin action; a row that is ALREADY pinned keeps it,
-    // so a pin can never become impossible to remove.
+  /* A missed task is no longer something to pin: its slot has passed, so the only
+     useful action left is Reschedule (or pulling it back through the grace
+     window). Once it is rescheduled the new card is in the future again and the
+     Pin action comes back with it. A row that is ALREADY pinned keeps the
+     button even when it is missed or completed, so a pin can always be removed. */
+  const missed=(status==='missed'||status==='missed-late');
+  if(countedForStreak&&(!done&&!missed||pinned)){
     tools.push(`<button class="mini-tool pin-tool${pinned?' on':''}" type="button" aria-pressed="${pinned?'true':'false'}"`
       +` onclick="togglePin(${jsArg(dateKey)},${jsArg(it.key)})" aria-label="${pinned?'Unpin':'Pin'} ${escapeAttr(taskTitleOf(it))}"`
       +` title="${pinned?'Unpin this task':'Pin this task to the top of the day'}">${pinned?'Pinned':'Pin'}</button>`);

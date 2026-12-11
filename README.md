@@ -173,7 +173,8 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   keyboard) expands the icon into **icon + word**. On touch screens the words
   are always visible, and each button keeps an `aria-label`, so an icon is never
   a guess. **Sign out** is the fourth button of the same family: an icon that
-  grows into “Sign out” on hover, shown only while you are signed in.
+  grows into “Sign out” on hover, shown only while you are signed in — and it
+  **asks before signing out**, the same confirmation the Settings button uses.
 * **The top bar never jumps.** The category legend is a row of **coloured dots
   only** — the long names (*Break, Coding, College, Learning Sessions, Skills
   Improvement …*) used to fill the bar, so a growing hover label wrapped the row
@@ -191,9 +192,12 @@ focus timer all work offline. Cloud data is never written into the shared cache.
 * **Only meaningful row actions are shown.** A task whose category does **not**
   count for the streak/heatmap (breaks, lunch, sleep …) gets no **Pin** and no
   **Reschedule** button — those actions are noise on a neutral block. A task
-  that is already **completed** loses the Pin action too (a task pinned *before*
-  it was completed keeps its button, so a pin can always be removed). Any task
-  that was **rescheduled** keeps both, because it does count.
+  that is already **completed** loses the Pin action too. A **missed** task
+  (its slot has passed and it is not ticked, including while the grace window
+  is open) also loses **Pin** and keeps only **Reschedule** — once it is
+  rescheduled the new card is in the future again and Pin comes back. A task
+  pinned *before* it was completed or missed keeps its **Pinned** button, so a
+  pin can always be removed. The pin store itself is unchanged.
 * **Reschedule** (the button on every counted task that is not done) opens a picker with
   a **new date, start and end time**. Only future moments are accepted: the date
   must be today or later, and a start time that has already passed today is
@@ -222,7 +226,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r15`), and the service worker is **network-first for its
+  a version query (`?v=r16`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.

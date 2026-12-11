@@ -646,13 +646,40 @@ function signIn() {
         });
 }
 
+/* Signing out asks first: it ends the session, and one stray tap on the header
+   icon should not do that. Nothing is deleted either way — the schedule stays in
+   the account and a copy stays on this device. */
 function signOutUser(){
+  if(!auth){toast('Not signed in.');return;}
+  const who=(currentUser&&(currentUser.email||currentUser.displayName))
+    ?escapeHtml(currentUser.email||currentUser.displayName):'this account';
+  const queued=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length;
+  const html=`<div class="qa-note" style="font-size:12.5px;line-height:1.6;">
+      Sign out of <b>${who}</b> on this device?
+    </div>
+    <div class="qa-note" style="font-size:12.5px;line-height:1.6;margin-top:8px;">
+      Nothing is deleted: your schedule stays in your Google account, and a copy stays on this device for the next time you sign in.
+      ${queued?`<br><b>${queued} change${queued===1?'':'s'} will be sent before signing out.</b>`:''}
+    </div>
+    <div class="ed-backup-row" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>
+      <button class="ed-mini-btn danger" type="button" onclick="confirmSignOut()">Sign out</button>
+    </div>`;
+  openModal('SIGN OUT?',html,'var(--amber)');
+}
+
+function confirmSignOut(){
+  closeModal(true);
   flushCloudWrites(); // don't lose any pending writes on sign-out
   // Remember whose copy stays on this device, so signing in as somebody else
   // can never inherit it (see switchToAccount).
   if(currentUser) setLocalOwner(currentUser);
   if(unsubscribeSnapshot){unsubscribeSnapshot();unsubscribeSnapshot=null;}
-  auth.signOut();
+  if(!auth){toast('Not signed in.');return;}
+  try{
+    const p=auth.signOut();
+    if(p&&typeof p.then==='function') p.then(()=>toast('Signed out on this device. Local data stays here.')).catch(()=>toast('Sign-out failed.'));
+  }catch(e){toast('Sign-out failed.');}
 }
 
 function initFirebaseAuth(){
