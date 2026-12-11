@@ -587,8 +587,11 @@ function renderInsights(){
   host.innerHTML=`
     <div class="insights-head">
       <span class="insights-title" id="insights-title">Insights</span>
-      <div class="insight-tabs" role="group" aria-label="Statistics period">${tabs}</div>
+      <div class="insight-tabs" role="group" aria-label="Statistics period">${tabs}
+        <button class="insight-tab cards-btn" type="button" onclick="openCardPicker()" title="Choose which cards appear on this page">&#9881; Customise cards</button>
+      </div>
     </div>
+    ${cardsConfirmHTML()}
     <div class="sr-only" aria-live="polite" id="insights-live">${escapeHtml(label)}: ${tot.total?pct+'% complete, '+tot.done+' of '+tot.total+' tasks':'no data'}</div>
     <div class="insight-grid">${cardsHTML}</div>`;
 }
@@ -1639,7 +1642,11 @@ function renderSettingsSection(){
     return `<div class="sec-row"><span class="lbl">${names[id]||id}</span>
       <button class="mini-tool" type="button" onclick="moveDashboardSection(${i},-1)" aria-label="Move ${escapeAttr(id)} up" ${i===0?'disabled':''}>&#8593;</button>
       <button class="mini-tool" type="button" onclick="moveDashboardSection(${i},1)" aria-label="Move ${escapeAttr(id)} down" ${i===prefs.sections.length-1?'disabled':''}>&#8595;</button>
-      <button class="mini-tool" type="button" aria-pressed="${hidden?'false':'true'}" onclick="toggleDashboardSection('${id}')">${hidden?'Hidden':'Shown'}</button></div>`;
+      <span class="sec-msg" role="status" aria-live="polite"></span>
+      <select class="card-select sec-select" aria-label="Show the ${escapeAttr(id)} section" onchange="setSectionShownFromSelect('${id}',this)">
+        <option value="shown"${hidden?'':' selected'}>Shown</option>
+        <option value="hidden"${hidden?' selected':''}>Hidden</option>
+      </select></div>`;
   }).join('');
   const tplRows=templates.length?templates.map(t=>`<div class="tpl-item"><div style="flex:1;">
       <div class="tpl-name">${escapeHtml(t.name)}</div>
@@ -1650,7 +1657,11 @@ function renderSettingsSection(){
   const cardRow=(id,label)=>{
     const hidden=isCardHidden(id);
     return `<div class="sec-row"><span class="lbl">${escapeHtml(label)}</span>
-      <button class="mini-tool" type="button" aria-pressed="${hidden?'false':'true'}" onclick="toggleCardVisible(${jsArg(id)})">${hidden?'Hidden':'Shown'}</button></div>`;
+      <span class="sec-msg" role="status" aria-live="polite"></span>
+      <select class="card-select" aria-label="Show ${escapeAttr(label)} on the home page" onchange="setCardHiddenFromSelect(${jsArg(id)},this)">
+        <option value="shown"${hidden?'':' selected'}>Shown</option>
+        <option value="hidden"${hidden?' selected':''}>Hidden</option>
+      </select></div>`;
   };
   const hiddenCount=(prefs.hiddenCards||[]).length;
   const categoryCardRows=categories.length
@@ -1686,9 +1697,13 @@ function renderSettingsSection(){
       <div class="ed-backup-row"><button class="ed-mini-btn" onclick="resetPrefs()">Reset appearance &amp; dashboard to defaults</button></div>
 
       <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Home cards — show or hide</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Turn individual cards on or off. Hiding a card never deletes data — the numbers keep running behind it.
+      <div class="ed-list-sub" style="margin-bottom:10px;">Pick <b>Shown</b> or <b>Hidden</b> on any row — it saves the moment you choose it, and the row answers
+        “✓ saved” so you can see the change was applied. Hiding a card never deletes data — the numbers keep running behind it.
         These settings are saved locally <b>and uploaded to your account</b>, so signing in on another device brings this exact layout with it
         (${hiddenCount} hidden now). The streak heatmap is core and always stays visible.</div>
+      <div class="ed-backup-row" style="margin:0 0 12px;">
+        <button class="ed-mini-btn" type="button" onclick="openCardPicker()">Choose cards in a list…</button>
+      </div>
       <div style="font-size:9.5px;letter-spacing:1.6px;text-transform:uppercase;color:#6a8aaa;margin:2px 0 6px;">Summary cards</div>
       ${cardRow('fuel',"Today's Fuel")}
       ${categoryCardRows}

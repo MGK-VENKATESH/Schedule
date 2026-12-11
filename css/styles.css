@@ -943,3 +943,68 @@ body[data-contrast="high"] .trend-bar.zero{background:rgba(255,255,255,0.28);}
 @media(max-width:400px){
   .stats{grid-template-columns:1fr;}
 }
+
+/* ── round 10: card selection controls ───────────────────────── */
+.sec-row{flex-wrap:wrap;}
+.sec-row .lbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.card-select{font-family:'JetBrains Mono',monospace;font-size:11px;padding:5px 8px;border-radius:8px;
+  background:rgba(10,26,52,0.85);color:#bfe2ff;border:1px solid rgba(255,255,255,0.14);cursor:pointer;
+  min-width:94px;min-height:32px;-webkit-appearance:none;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,#7fa3c4 50%),linear-gradient(135deg,#7fa3c4 50%,transparent 50%);
+  background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+  padding-right:26px;}
+.card-select:hover{border-color:rgba(92,232,255,0.45);}
+.card-select:focus-visible{outline:2px solid #5ce8ff;outline-offset:2px;}
+.card-select option{background:#0a1226;color:#dbeaf7;}
+.sec-msg{font-size:10.5px;letter-spacing:0.4px;color:#2adc9e;opacity:0;transition:opacity .18s;flex:0 0 auto;}
+.sec-msg.on{opacity:1;}
+body[data-contrast="high"] .card-select{color:#eaf5ff;border-color:rgba(255,255,255,0.4);}
+body[data-contrast="high"] .sec-msg{color:#5cffc4;}
+
+/* "Customise cards" button inside the Insights header */
+.insight-tab.cards-btn{letter-spacing:0.6px;color:#8ec8e8;border-color:rgba(56,150,212,0.35);}
+.insight-tab.cards-btn:hover{border-color:rgba(92,232,255,0.6);color:#dff3ff;}
+
+/* confirmation strip under the Insights heading */
+.cards-confirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;line-height:1.5;
+  margin:0 0 12px;padding:9px 12px;border-radius:10px;color:#9fe8cd;
+  background:rgba(24,86,68,0.35);border:1px solid rgba(42,220,158,0.38);}
+.cards-confirm b{color:#d8fff0;}
+.cards-confirm button{font-family:'Orbitron',sans-serif;font-size:9px;letter-spacing:1px;padding:5px 10px;
+  border-radius:7px;cursor:pointer;color:#bfe2ff;background:rgba(255,255,255,0.06);
+  border:1px solid rgba(255,255,255,0.16);}
+.cards-confirm button:hover{border-color:rgba(92,232,255,0.5);}
+
+/* card picker modal */
+.pick-panel{display:block;}
+.pick-group{font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;
+  color:#7fa3c4;margin:14px 0 7px;}
+.pick-row{display:flex;align-items:center;gap:10px;padding:9px 11px;margin-bottom:6px;border-radius:10px;
+  background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.08);cursor:pointer;
+  font-size:12.5px;color:var(--text);min-height:44px;}
+.pick-row:hover{border-color:rgba(92,232,255,0.35);background:rgba(92,232,255,0.06);}
+.pick-row input[type="checkbox"]{width:18px;height:18px;accent-color:#2adc9e;flex:0 0 auto;cursor:pointer;}
+.pick-row .pick-name{flex:1;min-width:0;}
+.pick-row .pick-state{font-size:10px;letter-spacing:0.5px;color:#6a8aaa;}
+.pick-row input:checked ~ .pick-state{color:#2adc9e;}
+.pick-row:focus-within{outline:2px solid #5ce8ff;outline-offset:2px;}
+.pick-note{font-size:11px;line-height:1.5;color:#6a8aaa;margin-top:10px;}
+.pick-msg{font-size:11.5px;color:#7fa3c4;margin-top:10px;min-height:16px;}
+.pick-msg.ok{color:#2adc9e;}
+body[data-contrast="high"] .pick-row{border-color:rgba(255,255,255,0.32);}
+body[data-contrast="high"] .pick-msg{color:#c2d8ea;}
+
+/* goals + trend layout hardening: never let the title and its hint collide */
+.insight-head{gap:10px 14px;}
+.insight-head .insight-title{flex:0 0 auto;}
+.insight-head .insight-sub{flex:1 1 auto;text-align:right;margin:0;min-width:0;}
+.trend-chart{gap:6px;height:80px;overflow:visible;}
+.trend-col{justify-content:flex-end;}
+.trend-bar{flex:0 0 auto;}
+@media (max-width:420px){
+  .insight-head{gap:6px 10px;}
+  .insight-head .insight-sub{text-align:left;flex:1 1 100%;}
+  .trend-chart{height:72px;gap:4px;}
+  .trend-lab{font-size:8.5px;}
+  .pick-row{font-size:12px;}
+}
