@@ -2165,12 +2165,15 @@ function renderSettingsSection(){
       <div class="device-row"><span>This device</span><span>${escapeHtml(deviceLabel())}</span></div>
       <div class="device-row"><span>Last successful sync</span><span>${syncMeta.lastAt?escapeHtml(new Date(syncMeta.lastAt).toLocaleString()):'never'}</span></div>
       <div class="device-row"><span>Queued changes</span><span>${Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length}</span></div>
+      <div class="device-row"><span>Local copy on this device</span><span>${escapeHtml((()=>{const o=localOwner();return (o.uid&&(o.name||o.email))?o.name||o.email:(o.uid?'another account':'not claimed by an account yet');})())}</span></div>
       <div class="device-row"><span>Other devices</span><span>Manage and revoke in your Google Account security page</span></div>
       <div class="ed-backup-row" style="margin-top:10px;">
         <button class="ed-mini-btn" onclick="retrySyncNow()">Retry sync now</button>
         <button class="ed-mini-btn" onclick="installApp()">Install app</button>
         ${currentUser?'<button class="ed-mini-btn" onclick="signOutThisDevice()">Sign out this device</button>':''}
       </div>
+      ${(()=>{const b=readDeviceBackup();return b?`<div class="device-row"><span>Backup of ${escapeHtml(b.name||b.email||'another account')}’s device copy · ${escapeHtml(new Date(b.at).toLocaleDateString())}</span><button class="mini-tool" type="button" onclick="restoreDeviceBackup()">Restore</button></div>`:'';})()}
+      <div class="ed-list-sub" style="margin-top:8px;">A second Google account signing in on this browser never inherits the previous account’s schedule: its copy is taken off the shared local storage, kept here as a backup, and the app reloads onto the new account’s own cloud document.</div>
       <div class="ed-list-sub" style="margin-top:8px;">Signing out here ends the session on this device only. Browser code cannot revoke sessions on other devices — that must be done from your Google Account page.</div>
 
       <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Snapshots</div>

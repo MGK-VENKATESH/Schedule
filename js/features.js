@@ -737,7 +737,14 @@ function describeSync(){
   if(!navigator.onLine) return {state:'offline',label:n?('Offline · '+n+' queued'):'Offline · local only'};
   if(syncMeta.error) return {state:'err',label:'Sync issue — retry'};
   if(!dbRef) return {state:'offline',label:n?('Local only · '+n+' queued'):'Local only'};
-  if(n) return {state:'syncing',label:'Syncing…'};
+  if(n){
+    /* “Syncing…” only while a write really is on its way (in flight or on the
+       700ms debounce). A queue with nothing scheduled can never finish on its
+       own, so it must say so and offer the retry, instead of blinking forever. */
+    const moving=flushInFlight||cloudWriteTimer;
+    return moving?{state:'syncing',label:'Syncing…'}
+      :{state:'err',label:'Sync issue — '+n+' unsent'};
+  }
   if(syncMeta.lastAt) return {state:'synced',label:'Synced '+new Date(syncMeta.lastAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})};
   return {state:'synced',label:'Synced'};
 }

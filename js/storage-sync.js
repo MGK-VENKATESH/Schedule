@@ -46,6 +46,13 @@ const firebaseConfig = {
 let fbApp=null, auth=null, db=null;
 let currentUser=null, dbRef=null, unsubscribeSnapshot=null, appStarted=false;
 let pendingCloudWrites={}, cloudWriteTimer=null;
+/* true while a cloud document is being applied to memory: data that just ARRIVED
+   from Firestore is not a new local edit, so it must never be queued back up.
+   Without this, applying a snapshot re-uploaded the fields whose savers push to
+   the cloud (templates/reminders/skipped), which produced a new snapshot, which
+   applied again… an endless write loop that left the chip on “Syncing…” for ever. */
+let applyingRemote=false;
+let flushInFlight=false;
 
 function firebaseReady(){
   return firebaseConfig.apiKey && firebaseConfig.apiKey!=='YOUR_API_KEY' && typeof firebase!=='undefined';
@@ -71,6 +78,7 @@ function setSyncStatus(state,label,detail){
 }
 
 function cloudSyncField(path,value){
+  if(applyingRemote) return; // came from the cloud, not a local edit — never echo it back
   if(!dbRef) return; // not signed in yet / cloud not configured — local save above still happened
   pendingCloudWrites[path]=value;
   clearTimeout(cloudWriteTimer);
@@ -82,11 +90,12 @@ function cloudSyncField(path,value){
 function flushCloudWrites(){
   clearTimeout(cloudWriteTimer);
   cloudWriteTimer=null;
-  if(!dbRef) return;
+  if(!dbRef){flushInFlight=false;return;}
   const writes=pendingCloudWrites;
   pendingCloudWrites={};
-  if(Object.keys(writes).length===0) return;
+  if(Object.keys(writes).length===0){flushInFlight=false;return;}
   writes.updatedAt=firebase.firestore.FieldValue.serverTimestamp();
+  flushInFlight=true;
   setSyncStatus('syncing');
   // mergeFields: only the top-level field paths named here are touched, and
   // each one is REPLACED wholesale with the value we send (no recursive
@@ -95,11 +104,13 @@ function flushCloudWrites(){
   // reload — see the FIELD-REPLACEMENT NOTE above.
   lastLocalWriteAt=Date.now();
   dbRef.set(writes,{mergeFields:Object.keys(writes)}).then(()=>{
+    flushInFlight=false;
     syncMeta.lastAt=Date.now();syncMeta.error=null;saveSyncMeta();
     persistPendingWrites();
     setSyncStatus('synced');
     refreshSyncChip();
   }).catch(e=>{
+    flushInFlight=false;
     console.error('Cloud sync failed (change is still saved locally):',e);
     setSyncStatus('err','Sync failed',(e&&e.code)?e.code:(e&&e.message)||'network');
     persistPendingWrites();
@@ -117,6 +128,11 @@ document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushClo
 
 function applyCloudData(data){
   if(!data) return;
+  applyingRemote=true;
+  try{ applyCloudDataInner(data); }
+  finally{ applyingRemote=false; }
+}
+function applyCloudDataInner(data){
   if(data.dayGroups){
     dayGroups=data.dayGroups;
     try{localStorage.setItem(GROUP_CONFIG_KEY,JSON.stringify(dayGroups));}catch(e){}
@@ -186,68 +202,227 @@ function applyCloudData(data){
   if(!D[active]||!dayGroups[active]) active=todayDayType;
 }
 
-async function startAppForUser(user){
-  currentUser=user;
-  dbRef=db.collection('dashboards').doc(user.uid);
+/* ═══════════════════════════════════════════════════════════════
+   WHICH ACCOUNT DOES THIS DEVICE'S LOCAL COPY BELONG TO?
+   localStorage is shared by every Google account that signs in on
+   this browser. Without an owner marker, signing in with a *new*
+   account used to upload the previous account's whole schedule as
+   if it were theirs (and show it to them). These helpers make the
+   local copy belong to exactly one account:
 
-  const overlay=document.getElementById('auth-overlay');
-  if(overlay) overlay.style.display='none';
-  const chip=document.getElementById('auth-user-chip');
-  if(chip){
-    chip.style.display='flex';
-    chip.innerHTML=(user.photoURL?`<img class="auth-user-avatar" src="${user.photoURL}" alt="">`:`<span class="auth-user-avatar"></span>`)+`<span>${escapeHtml(user.displayName||user.email||'')}</span>`;
-  }
-  const signoutBtn=document.getElementById('signout-btn');
-  if(signoutBtn) signoutBtn.style.display='inline-flex';
-  setSyncStatus('syncing','Loading…');
+   • the owner marker is written on every successful sign-in;
+   • a different account signing in wipes the previous copy (after
+     saving an on-device backup) and reloads, so it starts from its
+     own cloud document — or from empty, if it has none;
+   • an account with no cloud document never inherits local data
+     silently: if the local copy has no known owner, the user is
+     asked before it is imported.
+   ═══════════════════════════════════════════════════════════════ */
+const LOCAL_OWNER_KEY='sched_local_owner_v1';
+const DEVICE_BACKUP_KEY='sched_account_backup_v1';
+/* Exactly the app's own keys — nothing else on this origin is touched. */
+const APP_LOCAL_KEYS=['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','sched_categories_v1',
+  'sched_groups_v1','sched_score_archive_v1','sched_late_marks_v1','sched_prefs_v1','sched_templates_v1',
+  'sched_reminders_v1','sched_skipped_v1','sched_check_states_v1','sched_snapshots_v1','sched_sync_meta_v1',
+  'sched_pending_writes_v1','mc_quote_state_v1','sched_pins_v1','sched_focus_log_v1',
+  'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1'];
+let importPendingUser=null;
 
+function localOwner(){
   try{
-    const snap=await dbRef.get();
-    if(!snap.exists){
-      // First sign-in on this account: migrate whatever is currently in localStorage to the cloud.
-      const initialData={
-        categories:categories.map(normalizeCategory),
-        dayGroups:dayGroups,
-        schedule:D,
-        completion:store,
-        dayTasks:dayTasks,
-        scoreArchive:scoreArchive,
-        lateMarks:lateMarks,
-        quote:getQuoteState(),
-        // Settings travel with the account so a second device matches this one.
-        prefs:prefs,
-        templates:templates,
-        reminders:reminders,
-        skipped:skipped,
-        // Round-11 fields travel with the account like the rest.
-        pins:pins,
-        focusLog:focusLog,
-        streakRecords:streakRecords,
-        freezes:freezes,
-        createdAt:firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt:firebase.firestore.FieldValue.serverTimestamp()
-      };
-      await dbRef.set(initialData);
-    }else{
-      const remote=snap.data()||{};
-      applyCloudData(remote);
-      // Older accounts have no settings yet: publish this device's layout so the
-      // next device to sign in gets it too.
-      if(remote.prefs===undefined) cloudSyncField('prefs',prefs);
+    const raw=localStorage.getItem(LOCAL_OWNER_KEY);
+    if(!raw) return {uid:''};
+    const p=JSON.parse(raw);
+    /* Junk, a plain uid string or a partial object all degrade to "no known
+       owner" instead of throwing — the marker is never trusted blindly. */
+    if(p&&typeof p==='object'&&typeof p.uid==='string'&&p.uid){
+      return {uid:p.uid,name:typeof p.name==='string'?p.name:'',
+        email:typeof p.email==='string'?p.email:'',at:typeof p.at==='number'?p.at:0};
     }
-    try{const at=snap.data()&&snap.data().updatedAt;if(at&&at.toMillis)lastRemoteAt=at.toMillis();}catch(e){}
-    setSyncStatus('synced');
-    // Anything queued while offline (or before sign-in) is flushed now.
-    const queued=loadPendingWrites();
-    if(Object.keys(queued).length){
-      Object.assign(pendingCloudWrites,queued);
-      flushCloudWrites();
-    }
-  }catch(e){
-    console.error('Cloud load failed, continuing with local data for now:',e);
-    setSyncStatus('err','Load failed');
-  }
+    return {uid:''};
+  }catch(e){return {uid:''};}
+}
+function setLocalOwner(user){
+  try{
+    if(!user||!user.uid){localStorage.removeItem(LOCAL_OWNER_KEY);return;}
+    localStorage.setItem(LOCAL_OWNER_KEY,JSON.stringify({
+      uid:String(user.uid),name:String(user.displayName||''),
+      email:String(user.email||''),at:Date.now()}));
+  }catch(e){}
+}
+function ownerLabel(owner){
+  if(owner&&(owner.name||owner.email)) return owner.name||owner.email;
+  return 'another Google account';
+}
+function hasLocalAppData(){
+  return ['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','sched_categories_v1','sched_pins_v1']
+    .some(k=>{try{return localStorage.getItem(k)!==null;}catch(e){return false;}});
+}
+function saveDeviceBackup(owner){
+  try{
+    if(!hasLocalAppData()) return;
+    const data={};
+    APP_LOCAL_KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!==null)data[k]=v;});
+    localStorage.setItem(DEVICE_BACKUP_KEY,JSON.stringify({
+      uid:(owner&&owner.uid)||'',name:(owner&&owner.name)||'',email:(owner&&owner.email)||'',
+      at:Date.now(),data}));
+  }catch(e){/* a full quota must never block the account switch */}
+}
+function readDeviceBackup(){
+  try{
+    const raw=localStorage.getItem(DEVICE_BACKUP_KEY);
+    if(!raw) return null;
+    const p=JSON.parse(raw);
+    if(!p||typeof p!=='object'||!p.data||typeof p.data!=='object'||Array.isArray(p.data)) return null;
+    if(typeof p.at!=='number') return null;
+    const data={};
+    APP_LOCAL_KEYS.forEach(k=>{if(typeof p.data[k]==='string') data[k]=p.data[k];});
+    if(!Object.keys(data).length) return null;
+    return {uid:typeof p.uid==='string'?p.uid:'',name:typeof p.name==='string'?p.name:'',
+      email:typeof p.email==='string'?p.email:'',at:p.at,data};
+  }catch(e){return null;}
+}
+function clearDeviceBackup(){try{localStorage.removeItem(DEVICE_BACKUP_KEY);}catch(e){}}
+function wipeLocalAppData(){
+  APP_LOCAL_KEYS.forEach(k=>{try{localStorage.removeItem(k);}catch(e){}});
+}
+function reloadApp(){try{location.reload();}catch(e){}}
 
+/* One account's copy is on the device and a different account just signed in:
+   keep a copy on the device for recovery, remove it from the shared app keys,
+   then reload so nothing of it can reach memory, the screen or the new
+   account's document. */
+function switchToAccount(user,owner){
+  setSyncStatus('syncing','Switching account…');
+  saveDeviceBackup(owner);
+  wipeLocalAppData();
+  setLocalOwner(user);
+  try{if(typeof hideConflict==='function') hideConflict();}catch(e){}
+  /* Cut the cloud link first: if a browser blocks the reload, the wiped copy
+     still cannot be written up into the new account's document. */
+  pendingCloudWrites={};
+  dbRef=null;
+  reloadApp();
+}
+
+function buildInitialCloudDoc(){
+  return {
+    categories:categories.map(normalizeCategory),
+    dayGroups:dayGroups,
+    schedule:D,
+    completion:store,
+    dayTasks:dayTasks,
+    scoreArchive:scoreArchive,
+    lateMarks:lateMarks,
+    quote:getQuoteState(),
+    // Settings travel with the account so a second device matches this one.
+    prefs:prefs,
+    templates:templates,
+    reminders:reminders,
+    skipped:skipped,
+    // Round-11 fields travel with the account like the rest.
+    pins:pins,
+    focusLog:focusLog,
+    streakRecords:streakRecords,
+    freezes:freezes,
+    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+
+/* The device has a schedule nobody owns yet and this account has no cloud copy:
+   ask before copying it in. Never upload silently. */
+function showImportPrompt(user){
+  const who=escapeHtml(user.email||user.displayName||'this Google account');
+  const html=`<div class="qa-note" style="font-size:12.5px;line-height:1.6;">
+      This device already has a schedule saved locally, and <b>${who}</b> has no cloud copy yet.
+    </div>
+    <div class="qa-note" style="font-size:12.5px;line-height:1.6;margin-top:8px;">
+      If that schedule is yours, import it. If this device belongs to someone else, choose
+      <b>Start fresh</b> — their copy is backed up on this device and never uploaded to your account.
+    </div>
+    <div class="ed-backup-row" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="ed-mini-btn" type="button" onclick="firstRunImport('import')">Import into this account</button>
+      <button class="ed-mini-btn" type="button" onclick="firstRunImport('fresh')">Start fresh</button>
+    </div>`;
+  openModal('IMPORT THIS DEVICE’S SCHEDULE?',html,'var(--cyan)');
+}
+
+async function firstRunImport(choice){
+  const user=importPendingUser;
+  if(!user) return;
+  importPendingUser=null;
+  closeModal(true);
+  if(choice==='import'){
+    try{
+      await dbRef.set(buildInitialCloudDoc());
+      setLocalOwner(user);
+      setSyncStatus('synced');
+      toast('Imported the local schedule into '+(user.email||'this account')+'.');
+    }catch(e){
+      console.error('Import failed:',e);
+      setSyncStatus('err','Import failed',(e&&e.code)||'');
+    }
+    startCloudListener();
+    if(!appStarted){appStarted=true;init();}
+    return;
+  }
+  switchToAccount(user,localOwner());
+}
+
+/* Putting a device backup back: writes the local keys, pushes them to the
+   signed-in account (so the cloud copy matches instead of overwriting them on
+   the next load) and reloads. */
+function restoreDeviceBackup(){
+  const b=readDeviceBackup();
+  if(!b){toast('No device backup was found on this browser.');return;}
+  const at=new Date(b.at).toLocaleString();
+  const who=escapeHtml(b.name||b.email||'another Google account');
+  const into=currentUser?escapeHtml(currentUser.email||currentUser.displayName||'this account'):'this device only';
+  const html=`<div class="qa-note" style="font-size:12.5px;line-height:1.6;">
+      A device copy of <b>${who}</b>’s schedule was saved on ${escapeHtml(at)} when a different account signed in.
+    </div>
+    <div class="qa-note" style="font-size:12.5px;line-height:1.6;margin-top:8px;">
+      Restoring replaces the schedule, categories, tasks, completion history and settings here — and uploads them to <b>${into}</b>. A checkpoint is taken first.
+    </div>
+    <div class="ed-backup-row" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="ed-mini-btn" type="button" onclick="confirmRestoreDeviceBackup()">Restore into ${into}</button>
+    </div>`;
+  openModal('RESTORE THE DEVICE BACKUP?',html,'var(--amber)');
+}
+
+function confirmRestoreDeviceBackup(){
+  const b=readDeviceBackup();
+  if(!b) return;
+  try{if(typeof captureSnapshot==='function') captureSnapshot('Before restoring a device backup');}catch(e){}
+  const pairs=[['schedule','sched_data_v1'],['dayGroups','sched_groups_v1'],['categories','sched_categories_v1'],
+    ['completion','sched_tracker_v4'],['dayTasks','sched_day_tasks_v1'],['scoreArchive','sched_score_archive_v1'],
+    ['lateMarks','sched_late_marks_v1'],['prefs','sched_prefs_v1'],['templates','sched_templates_v1'],
+    ['reminders','sched_reminders_v1'],['skipped','sched_skipped_v1'],['pins','sched_pins_v1'],
+    ['focusLog','sched_focus_log_v1'],['streakRecords','sched_streak_records_v1'],['freezes','sched_freezes_v1'],
+    ['quote','mc_quote_state_v1']];
+  APP_LOCAL_KEYS.forEach(k=>{
+    if(k==='sched_pending_writes_v1'||k==='sched_sync_meta_v1'||k===LOCAL_OWNER_KEY||k==='sched_snapshots_v1') return;
+    if(typeof b.data[k]==='string'){try{localStorage.setItem(k,b.data[k]);}catch(e){}}
+  });
+  try{currentUser&&setLocalOwner(currentUser);}catch(e){}
+  if(currentUser&&dbRef){
+    const payload={};
+    pairs.forEach(([field,key])=>{
+      if(typeof b.data[key]!=='string') return;
+      try{payload[field]=JSON.parse(b.data[key]);}catch(e){}
+    });
+    if(Object.keys(payload).length){
+      payload.updatedAt=firebase.firestore.FieldValue.serverTimestamp();
+      dbRef.set(payload,{mergeFields:Object.keys(payload)}).catch(e=>console.error('Backup upload failed:',e));
+    }
+  }
+  closeModal(true);
+  toast('Device backup restored. Reloading…');
+  setTimeout(reloadApp,150);
+}
+
+function startCloudListener(){
   if(unsubscribeSnapshot) unsubscribeSnapshot();
   unsubscribeSnapshot=dbRef.onSnapshot({includeMetadataChanges:true},doc=>{
     if(!doc.exists) return;
@@ -273,7 +448,69 @@ async function startAppForUser(user){
     console.error('Cloud sync listener error:',err);
     setSyncStatus('err','Listener error',(err&&err.code)||'');
   });
+}
 
+async function startAppForUser(user){
+  currentUser=user;
+  dbRef=db.collection('dashboards').doc(user.uid);
+  if(unsubscribeSnapshot){unsubscribeSnapshot();unsubscribeSnapshot=null;}
+
+  const overlay=document.getElementById('auth-overlay');
+  if(overlay) overlay.style.display='none';
+  const chip=document.getElementById('auth-user-chip');
+  if(chip){
+    chip.style.display='flex';
+    chip.innerHTML=(user.photoURL?`<img class="auth-user-avatar" src="${user.photoURL}" alt="">`:`<span class="auth-user-avatar"></span>`)+`<span>${escapeHtml(user.displayName||user.email||'')}</span>`;
+  }
+  const signoutBtn=document.getElementById('signout-btn');
+  if(signoutBtn) signoutBtn.style.display='inline-flex';
+
+  /* A different account's copy is on this device: it must never be shown or
+     uploaded as this account's data. */
+  const owner=localOwner();
+  if(owner.uid&&owner.uid!==user.uid){ switchToAccount(user,owner); return; }
+
+  setSyncStatus('syncing','Loading…');
+  let snap=null;
+  try{
+    snap=await dbRef.get();
+  }catch(e){
+    console.error('Cloud load failed, continuing with local data for now:',e);
+    setSyncStatus('err','Load failed');
+    startCloudListener();
+    if(!appStarted){appStarted=true;init();}
+    return;
+  }
+
+  /* Unclaimed local data + an empty account = ask, never assume it is theirs. */
+  if(!snap.exists&&!owner.uid&&hasLocalAppData()){
+    importPendingUser=user;
+    showImportPrompt(user);
+    return;
+  }
+
+  try{
+    if(!snap.exists){
+      await dbRef.set(buildInitialCloudDoc());
+    }else{
+      const remote=snap.data()||{};
+      applyCloudData(remote);
+      // Older accounts have no settings yet: publish this device's layout so the
+      // next device to sign in gets it too.
+      if(remote.prefs===undefined) cloudSyncField('prefs',prefs);
+    }
+    try{const at=snap.data()&&snap.data().updatedAt;if(at&&at.toMillis)lastRemoteAt=at.toMillis();}catch(e){}
+    setLocalOwner(user);
+    setSyncStatus('synced');
+    // Anything queued while offline (or before sign-in) is flushed now.
+    Object.assign(pendingCloudWrites,loadPendingWrites());
+    if(Object.keys(pendingCloudWrites).some(k=>k!=='updatedAt')) flushCloudWrites();
+  }catch(e){
+    console.error('Cloud load failed, continuing with local data for now:',e);
+    setSyncStatus('err','Load failed');
+  }
+
+  startCloudListener();
   if(!appStarted){appStarted=true;init();}
   else{renderLegend();renderTabs();render();renderStreak();}
 }
@@ -331,6 +568,9 @@ function signIn() {
 
 function signOutUser(){
   flushCloudWrites(); // don't lose any pending writes on sign-out
+  // Remember whose copy stays on this device, so signing in as somebody else
+  // can never inherit it (see switchToAccount).
+  if(currentUser) setLocalOwner(currentUser);
   if(unsubscribeSnapshot){unsubscribeSnapshot();unsubscribeSnapshot=null;}
   auth.signOut();
 }
@@ -366,6 +606,8 @@ function initFirebaseAuth(){
       if(signoutBtn) signoutBtn.style.display='none';
       const syncChip=document.getElementById('sync-chip');
       if(syncChip) syncChip.style.display='none';
+      try{if(typeof hideConflict==='function') hideConflict();}catch(e){}
+      applyingRemote=false;flushInFlight=false;
     }
   });
 }
