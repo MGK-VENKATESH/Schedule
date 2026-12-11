@@ -715,7 +715,24 @@ function resolveConflict(choice){
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator)) return;
   if(location.protocol!=='https:'&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1') return;
-  navigator.serviceWorker.register('sw.js').catch(err=>console.warn('Offline caching unavailable:',err&&err.message));
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})
+    .then(reg=>{
+      /* Ask for a fresh worker on every load and hourly, so a new deploy is
+         picked up without the old cached CSS/JS stuck in front of it. */
+      const check=()=>reg.update().catch(()=>undefined);
+      check();
+      setInterval(check,60*60*1000);
+      reg.addEventListener('updatefound',()=>{
+        const nw=reg.installing;
+        if(!nw) return;
+        nw.addEventListener('statechange',()=>{
+          if(nw.state==='installed'&&navigator.serviceWorker.controller){
+            toast('A new version is ready — reload to see it.','Reload',()=>location.reload());
+          }
+        });
+      });
+    })
+    .catch(err=>console.warn('Offline caching unavailable:',err&&err.message));
 }
 function installApp(){
   if(window.__deferredInstall){
@@ -822,22 +839,137 @@ function setPref(patch,rerender){
   if(rerender!==false){render();applyDashboardLayout();}
 }
 function isCardHidden(id){return Array.isArray(prefs.hiddenCards)&&prefs.hiddenCards.indexOf(id)!==-1;}
-function setCardHidden(id,hidden){
+let lastCardsApply=0;
+function cardLabelFor(id){
+  if(id==='fuel') return "Today's Fuel";
+  if(id.indexOf('cat:')===0){const c=getCatByVal(id.slice(4));return c?c.label:'Category';}
+  if(id.indexOf('ins:')===0){const f=INSIGHT_CARD_LABELS.find(([i])=>'ins:'+i===id);return f?f[1]:'Insight';}
+  return id;
+}
+function cardsTotal(){return 1+categories.length+INSIGHT_CARD_LABELS.length;}
+/* Persist + repaint the dashboard. Deliberately does NOT rebuild the settings
+   panel, so the row you just changed keeps its focus, scroll position and its
+   own confirmation line. */
+function setCardHidden(id,hidden,opts){
   const list=(prefs.hiddenCards||[]).filter(x=>x!==id);
   if(hidden) list.push(id);
   prefs.hiddenCards=normalizeHiddenCards(list);
   savePrefs();                 // persists locally AND uploads to the account
   render();
-  if(document.getElementById('ed-section-body')) renderEditorSection();
-  toast(hidden?'Card hidden — your account layout was updated.':'Card shown — your account layout was updated.');
+  lastCardsApply=Date.now();
+  if(!(opts&&opts.silent)) toast((hidden?'Hidden: ':'Shown: ')+plainText(cardLabelFor(id),40)+' — saved to this device and your account.');
+}
+function flashRowMessage(el,text){
+  const row=el&&el.closest?el.closest('.sec-row'):null;
+  const msg=row?row.querySelector('.sec-msg'):null;
+  if(!msg) return;
+  msg.textContent=text;
+  msg.classList.add('on');
+  clearTimeout(msg.__t);
+  msg.__t=setTimeout(()=>{if(msg.isConnected){msg.textContent='';msg.classList.remove('on');}},4500);
+}
+function setCardHiddenFromSelect(id,el){
+  const hidden=el.value==='hidden';
+  setCardHidden(id,hidden,{silent:true});
+  flashRowMessage(el,hidden?'✓ Hidden — saved':'✓ Shown — saved');
+  toast((hidden?'Hidden: ':'Shown: ')+plainText(cardLabelFor(id),40)+' — saved to this device and your account.');
 }
 function toggleCardVisible(id){setCardHidden(id,!isCardHidden(id));}
 function showAllCards(){
   prefs.hiddenCards=[];
   savePrefs();
   render();
+  lastCardsApply=Date.now();
   if(document.getElementById('ed-section-body')) renderEditorSection();
-  toast('All home cards are shown again.');
+  toast('All home cards are shown again — saved to this device and your account.');
+}
+/* Section rows (whole dashboards) use the same dropdown + confirmation. */
+function setSectionShownFromSelect(id,el){
+  const hidden=el.value==='hidden';
+  const list=(prefs.hiddenSections||[]).filter(x=>x!==id);
+  if(hidden) list.push(id);
+  prefs.hiddenSections=list;
+  savePrefs();
+  render();applyDashboardLayout();
+  flashRowMessage(el,hidden?'✓ Section hidden — saved':'✓ Section shown — saved');
+  toast(hidden?'Section hidden — your account layout was updated.':'Section shown — your account layout was updated.');
+}
+
+/* ── card picker: home page → Insights → ⚙ Customise cards ───────────── */
+function openCardPicker(){
+  const row=(id,label)=>{
+    const on=!isCardHidden(id);
+    return `<label class="pick-row" for="pick-${escapeAttr(id)}">
+      <input type="checkbox" id="pick-${escapeAttr(id)}" class="pick-box" data-card="${escapeAttr(id)}"${on?' checked':''}>
+      <span class="pick-name">${escapeHtml(label)}</span>
+      <span class="pick-state">${on?'Shown':'Hidden'}</span></label>`;
+  };
+  const catRows=categories.length
+    ? categories.map(c=>row('cat:'+c.v,c.label)).join('')
+    : '<div class="ed-list-sub">No categories yet.</div>';
+  const html=`<div class="pick-panel">
+    <div class="ed-list-title" style="margin-bottom:6px;">Choose the cards you want</div>
+    <div class="ed-list-sub" style="margin-bottom:12px;">Tick the cards you want on the home page and untick the rest. Nothing is deleted — only the card is hidden. Your choice is saved on this device and uploaded to your account, so the same layout follows you to your other devices.</div>
+    <div class="pick-group">Summary cards</div>
+    ${row('fuel',"Today's Fuel")}
+    ${catRows}
+    <div class="pick-group">Insight cards</div>
+    ${INSIGHT_CARD_LABELS.map(([id,label])=>row('ins:'+id,label)).join('')}
+    <div class="pick-note">The streak heatmap is part of the core dashboard and always stays visible.</div>
+    <div class="ed-backup-row" style="margin-top:12px;">
+      <button class="mini-tool" type="button" onclick="pickAllCards(false)">Clear all</button>
+      <button class="mini-tool" type="button" onclick="pickAllCards(true)">Select all</button>
+      <button class="mini-tool" type="button" onclick="closeModal(true)">Cancel</button>
+      <button class="ed-save-btn" type="button" onclick="applyCardPicker()" style="flex:1;min-width:150px;">Apply selection</button>
+    </div>
+    <div class="pick-msg" id="pick-msg" role="status" aria-live="polite"></div>
+  </div>`;
+  openModal('CHOOSE HOME CARDS',html,'var(--cyan)');
+  const body=document.getElementById('modal-body');
+  if(body) body.addEventListener('change',updatePickCounts);
+  updatePickCounts();
+}
+function pickBoxes(){return Array.prototype.slice.call(document.querySelectorAll('#modal-body .pick-box'));}
+function updatePickCounts(){
+  const boxes=pickBoxes();
+  let shown=0;
+  boxes.forEach(b=>{
+    const state=b.parentNode.querySelector('.pick-state');
+    if(state) state.textContent=b.checked?'Shown':'Hidden';
+    if(b.checked) shown++;
+  });
+  const msg=document.getElementById('pick-msg');
+  if(msg) msg.textContent=shown+' of '+boxes.length+' cards will be shown.';
+}
+function pickAllCards(on){
+  pickBoxes().forEach(b=>{
+    b.checked=on;
+    const state=b.parentNode.querySelector('.pick-state');
+    if(state) state.textContent=on?'Shown':'Hidden';
+  });
+  updatePickCounts();
+}
+function applyCardPicker(){
+  const boxes=pickBoxes();
+  if(!boxes.length){toast('Nothing to apply.');return;}
+  const hidden=boxes.filter(b=>!b.checked).map(b=>b.dataset.card);
+  prefs.hiddenCards=normalizeHiddenCards(hidden);
+  savePrefs();
+  render();
+  lastCardsApply=Date.now();
+  const shown=boxes.length-hidden.length;
+  const msg=document.getElementById('pick-msg');
+  if(msg){msg.textContent='✓ Applied — '+shown+' of '+boxes.length+' cards shown.';msg.classList.add('ok');}
+  setTimeout(()=>closeModal(true),500);
+  toast('Selection applied — '+shown+' of '+boxes.length+' cards shown. Saved to this device and your account.');
+}
+/* Short-lived confirmation under the Insights heading, so it stays obvious
+   that a selection was applied — and it survives a re-render. */
+function cardsConfirmHTML(){
+  if(!lastCardsApply||Date.now()-lastCardsApply>60000) return '';
+  const total=cardsTotal();
+  const shown=Math.max(0,total-(prefs.hiddenCards||[]).length);
+  return `<div class="cards-confirm" role="status">&#10003; Card selection applied — <b>${shown}</b> of ${total} cards shown. <button type="button" onclick="openCardPicker()">Change</button></div>`;
 }
 /* Explicit "upload my layout" — same path the automatic sync uses. */
 function syncPrefsNow(){

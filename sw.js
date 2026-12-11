@@ -4,12 +4,12 @@
      • non-GET requests,
      • signed-in API responses.
    So no private cloud data can end up in a shared cache. */
-const CACHE = 'scheduler-shell-v1';
+const CACHE = 'scheduler-shell-v2';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
-  './css/styles.css',
-  './js/storage-sync.js', './js/schedule-logic.js', './js/rendering.js',
-  './js/features.js', './js/effects.js', './js/main.js'
+  './css/styles.css?v=r10',
+  './js/storage-sync.js?v=r10', './js/schedule-logic.js?v=r10', './js/rendering.js?v=r10',
+  './js/features.js?v=r10', './js/effects.js?v=r10', './js/main.js?v=r10'
 ];
 
 self.addEventListener('install', event => {
@@ -49,7 +49,25 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Cache-first for static assets.
+  // Network-first for the app's own CSS/JS, so a new deploy is never masked by
+  // an old cache entry. Falls back to the cached copy when offline.
+  const isAsset = /\/(css|js)\//.test(url.pathname) || /\.(css|js)$/.test(url.pathname);
+  if (isAsset) {
+    event.respondWith(
+      fetch(req)
+        .then(res => {
+          if (res && res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put(req, copy)).catch(() => undefined);
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then(hit => hit || caches.match(req, {ignoreSearch: true})))
+    );
+    return;
+  }
+
+  // Cache-first for icons and other small static files.
   event.respondWith(
     caches.match(req).then(hit => hit || fetch(req).then(res => {
       if (res && res.ok && res.type === 'basic') {

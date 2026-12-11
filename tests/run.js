@@ -19,11 +19,14 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/rendering.js', 'js/features.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
-  html = html.replace('<link rel="stylesheet" href="css/styles.css">',
-    '<style>' + fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8') + '</style>');
+  /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
+     masked by the service worker's cache; strip it only to find the local file. */
+  html = html.replace(/<link rel="stylesheet" href="css\/styles\.css(\?v=[^"]*)?">/,
+    function () { return '<style>' + fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8') + '</style>'; });
   MODULES.forEach(f => {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    html = html.replace('<script src="' + f + '"></script>', '<script>' + src + '</script>');
+    const re = new RegExp('<script src="' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\?v=[^"]*)?"></script>');
+    html = html.replace(re, function () { return '<script>' + src + '</script>'; });
   });
   return html;
 }
@@ -553,7 +556,100 @@ ok(true, 'uploading the layout without cloud sync is a no-op, not a crash');
 ev(w, "editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
 ok($('#ed-section-body').textContent.includes('Home cards'), 'Settings shows a Home cards section');
 ok($$('#ed-section-body .sec-row').length >= 8, 'every hideable card has its own row');
-ok($$('#ed-section-body .sec-row button[aria-pressed]').length >= 8, 'every row has a Shown/Hidden toggle');
+ok($$('#ed-section-body .sec-row select.card-select').length >= 8, 'every row has a Shown/Hidden selection control');
+ok($$('#ed-section-body select.card-select option[value="shown"]').length >= 8, 'each control offers a Shown option');
+ok($$('#ed-section-body select.card-select option[value="hidden"]').length >= 8, 'each control offers a Hidden option');
+ev(w, 'closeModal(true)');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('R. Round 10 — selection popup, per-insight choice, confirmations');
+// R1. Selecting "Hidden" from the dropdown hides the card and confirms it.
+ev(w, "prefs.hiddenCards=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
+const selTrend = w.document.querySelector('#ed-section-body select[aria-label*="Completed time trend"]');
+ok(!!selTrend, 'the trend row exposes a labelled selection control');
+if (selTrend) {
+  selTrend.value = 'hidden';
+  selTrend.dispatchEvent(new w.Event('change', { bubbles: true }));
+}
+ok(ev(w, "isCardHidden('ins:trend')") === true, 'choosing Hidden in the dropdown hides that card');
+ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'the hidden card leaves the page');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).hiddenCards.includes('ins:trend')"), true, 'the choice is saved');
+ok(($('#ed-section-body').textContent || '').includes('Hidden — saved'), 'the row confirms "Hidden — saved" right after the change');
+ok($$('#ed-section-body select[aria-label*="Completed time trend"]').length === 1, 'the settings panel is not rebuilt (focus/scroll kept)');
+ok(($('#toast-wrap').textContent || '').includes('Hidden'), 'a toast confirms the change too');
+// R2. And switching back shows it again.
+const selTrend2 = w.document.querySelector('#ed-section-body select[aria-label*="Completed time trend"]');
+if (selTrend2) { selTrend2.value = 'shown'; selTrend2.dispatchEvent(new w.Event('change', { bubbles: true })); }
+ok(ev(w, "isCardHidden('ins:trend')") === false, 'choosing Shown brings the card back');
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'the card is on the page again');
+ok(($('#ed-section-body').textContent || '').includes('Shown — saved'), 'and the row confirms "Shown — saved"');
+ev(w, 'closeModal(true)');
+// R3. The card picker: a checkbox list of every hideable card.
+ev(w, "prefs.hiddenCards=[];savePrefs();render();openCardPicker();");
+ok(!!w.document.querySelector('#modal-body .pick-panel'), 'the picker opens as a real selection list');
+const boxes = $$('#modal-body .pick-box');
+ok(boxes.length >= 8, 'the picker lists every hideable card', 'got ' + boxes.length);
+ok(boxes.every(b => b.checked), 'all cards start ticked when nothing is hidden');
+ok(($('#modal-body').textContent || '').includes('Apply selection'), 'there is an explicit Apply button');
+// R4. Untick everything except Completion and Planned vs completed time, then apply.
+ev(w, "pickAllCards(false);");
+$$('#modal-body .pick-box').forEach(b => { b.checked = (b.dataset.card === 'ins:kpi' || b.dataset.card === 'ins:time'); });
+ev(w, "applyCardPicker();");
+eq(ev(w, "prefs.hiddenCards.length") > 0, true, 'unticked cards become hidden');
+ok(ev(w, "!isCardHidden('ins:kpi') && !isCardHidden('ins:time')"), 'the two chosen insight cards stay visible');
+ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Scheduled hours by category')"), 'the unticked insight cards are gone');
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Completion')"), 'Completion is still rendered');
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Planned vs completed')"), 'Planned vs completed is still rendered');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).hiddenCards.length") > 0, true, 'the per-insight choice is persisted');
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Card selection applied')"), 'the page confirms the selection was applied');
+// R5. The Insights header offers the picker, and the confirmation survives a re-render.
+ev(w, "render();");
+ok(ev(w, "document.querySelector('.insight-tab.cards-btn') !== null"), 'Insights header has a Customise cards button');
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Card selection applied')"), 'the confirmation survives a re-render');
+// R6. Restoring everything.
+ev(w, "prefs.hiddenCards=[];savePrefs();render();");
+ok(ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'showing all cards again restores every insight');
+// R7. The trend chart really is a row of bars, with a label per bar.
+ev(w, "prefs.trendWeeks=8;savePrefs(false);render();");
+const chart = w.document.querySelector('.trend-chart');
+ok(!!chart, 'the trend card renders a .trend-chart container');
+eq(chart ? chart.querySelectorAll('.trend-col').length : 0, 8, 'one column per week');
+eq(chart ? chart.querySelectorAll('.trend-bar').length : 0, 8, 'one bar per week — never just labels');
+ok(Array.prototype.every.call(chart ? chart.querySelectorAll('.trend-bar') : [], b => /height:\s*\d+px/.test(b.getAttribute('style') || '')), 'every bar carries an explicit height');
+eq(chart ? chart.querySelectorAll('.trend-lab').length : 0, 8, 'every bar has a date label');
+const cs = chart ? w.getComputedStyle(chart) : null;
+ok(cs && cs.display === 'flex', 'the chart is a flex row, so bars sit side by side', cs && cs.display);
+ok(cs && cs.height && parseFloat(cs.height) > 0, 'the chart has a real height', cs && cs.height);
+// R8. Goals header never collides with its hint.
+ev(w, "prefs.goals={weeklyHours:10,weeklyTasks:20};savePrefs(false);render();");
+const gcard = w.document.querySelector('#insights .insight-card');
+ok(ev(w, "Array.from(document.querySelectorAll('.insight-head')).filter(function(h){return h.querySelector('.insight-title')&&h.querySelector('.insight-sub');}).map(function(h){return h.querySelector('.insight-title').textContent;}).indexOf('Weekly goals')!==-1"), 'the goals header keeps title and hint as separate, non-colliding nodes');
+ok(ev(w, "Array.from(document.querySelectorAll('.insight-head')).filter(h=>h.textContent.includes('this week so far')).every(h=>h.querySelector('.insight-title')&&h.querySelector('.insight-sub'))"), 'title and hint are distinct nodes, so no run-together text');
+// R9. Cache-busting: the shipped tags are versioned and the SW is network-first for code.
+ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
+ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
+const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
+ok(/scheduler-shell-v2/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
+// R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
+ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
+const secSel = w.document.querySelector('#ed-section-body select.sec-select');
+ok(!!secSel, 'a dashboard-section row offers a selection control');
+if (secSel) { secSel.value = 'hidden'; secSel.dispatchEvent(new w.Event('change', { bubbles: true })); }
+eq(ev(w, "prefs.hiddenSections.length") > 0, true, 'choosing Hidden on a section is saved');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).hiddenSections.length") > 0, 'the section choice is persisted');
+ok(($('#ed-section-body').textContent || '').includes('saved'), 'the section row confirms the change');
+// Show-all-cards must not silently rewrite the section choices.
+ev(w, "prefs.hiddenSections=[];savePrefs();render();prefs.hiddenCards=['fuel'];savePrefs();showAllCards();");
+eq(ev(w, "prefs.hiddenCards.length"), 0, 'Show all clears the hidden cards');
+eq(ev(w, "prefs.hiddenSections.length"), 0, 'and leaves the dashboard-section choices alone');
+ev(w, 'closeModal(true)');
+// R10. The new controls are usable by keyboard and screen readers.
+ev(w, "openCardPicker();");
+ok($$('#modal-body .pick-row label, #modal-body label.pick-row').length >= 8, 'each picker row is a label wrapping its checkbox');
+ok($$('#modal-body .pick-box[data-card]').every(b => !!b.id), 'every checkbox has an id for its label');
+ok(!!w.document.querySelector('#pick-msg[role="status"][aria-live="polite"]'), 'the picker announces the running count');
 ev(w, 'closeModal(true)');
 
 /* ════════════════════════════════════════════════════════════════ */

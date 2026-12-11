@@ -154,11 +154,27 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     the task **always counts in that day's streak/heatmap maths** — even when its
     category is normally excluded.
   * Reschedule is undoable from the toolbar's Undo button.
-* **Home cards** (Edit → Settings → Home cards) can be shown or hidden one by
-  one: Today's Fuel, every category summary card, and each insight card. Hiding
-  a card never deletes data. The streak heatmap is core and cannot be hidden.
-  The choice is saved locally **and uploaded to the account** (`prefs`), so
-  signing in on another device restores the same layout instead of the defaults.
+* **Home cards** can be chosen in two places:
+  * **Settings → Home cards** — every row has a **Shown / Hidden dropdown**, not a
+    blind toggle. Picking a value saves immediately and the row answers
+    **“✓ Hidden — saved”** (or *“✓ Shown — saved”*) next to it, plus a toast, so
+    it is always clear the change was applied. The panel is not rebuilt, so your
+    place and focus stay where they are.
+  * **Insights → ⚙ Customise cards** — a **checkbox list** of every hideable card
+    with a live “*n* of *m* cards will be shown” count, **Select all / Clear all**,
+    and an explicit **Apply selection** button. This is how you keep, say, only
+    *Completion* and *Planned vs completed time* without the rest.
+  * After applying, a **“✓ Card selection applied — n of m cards shown”** strip
+    stays under the Insights heading for a minute (with a *Change* button), so the
+    confirmation is visible on the page itself and not only in a toast.
+  * Hiding a card never deletes data. The streak heatmap is core and always stays.
+    The choice is saved locally **and uploaded to the account** (`prefs`), so
+    signing in on another device restores the same layout instead of the defaults.
+* **Updates are never masked by the cache.** The stylesheet and module tags carry
+  a version query (`?v=r10`), and the service worker is **network-first for its
+  own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
+  next load. If you use the installed app, a toast offers **Reload** when a new
+  version is ready.
 
 ## 5. Tests
 
