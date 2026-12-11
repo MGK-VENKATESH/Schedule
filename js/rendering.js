@@ -1833,26 +1833,38 @@ function renderTaskEditPanel(ref){
 }
 
 /* ── editor handlers for the new task fields ─────────────────── */
-function editorUpdateLinks(scope,idx,value){
-  const arr=editorTaskArray(scope);
-  const b=arr[idx];if(!b) return;
-  const links=String(value||'').split(/\r?\n/).map(line=>{
+/* One parser for links and checklists, used by the editor AND the home-page
+   quick add, so a link typed in either place is validated the same way. */
+function parseLinkLines(value){
+  const lines=String(value||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const links=[];
+  lines.forEach(line=>{
     const parts=line.split('|');
     const label=plainText((parts.length>1?parts[0]:'').trim(),80);
     const rawUrl=(parts.length>1?parts[1]:parts[0]).trim();
     const url=safeUrl(rawUrl);
-    return url?{label:label||url,url:url}:null;
-  }).filter(Boolean).slice(0,12);
-  const dropped=String(value||'').split(/\r?\n/).filter(l=>l.trim()).length-links.length;
-  if(links.length) b.links=links; else delete b.links;
-  if(dropped>0) toast(dropped+' link'+(dropped===1?' was':'s were')+' dropped — only http:// and https:// are allowed.');
+    if(url) links.push({label:label||url,url:url});
+  });
+  return {links:links.slice(0,12),dropped:lines.length-links.length};
+}
+function parseChecklistLines(value){
+  const items=String(value||'').split(/\r?\n/).map(t=>plainText(t.trim(),200)).filter(Boolean).slice(0,30);
+  return items.map(t=>({t:t}));
+}
+
+function editorUpdateLinks(scope,idx,value){
+  const arr=editorTaskArray(scope);
+  const b=arr[idx];if(!b) return;
+  const parsed=parseLinkLines(value);
+  if(parsed.links.length) b.links=parsed.links; else delete b.links;
+  if(parsed.dropped>0) toast(parsed.dropped+' link'+(parsed.dropped===1?' was':'s were')+' dropped — only http:// and https:// are allowed.');
   renderEditorSection();
 }
 function editorUpdateChecklist(scope,idx,value){
   const arr=editorTaskArray(scope);
   const b=arr[idx];if(!b) return;
-  const items=String(value||'').split(/\r?\n/).map(t=>plainText(t.trim(),200)).filter(Boolean).slice(0,30);
-  if(items.length) b.checklist=items.map(t=>({t:t})); else delete b.checklist;
+  const items=parseChecklistLines(value);
+  if(items.length) b.checklist=items; else delete b.checklist;
   renderEditorSection();
 }
 

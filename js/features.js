@@ -1418,6 +1418,9 @@ function filterDayItems(items,dateKey,groupName){
   return out;
 }
 function renderToolbar(){
+  /* Anything older than fifteen seconds is already dead, so the button is
+     never offered for an undo that would refuse to run. */
+  sweepUndo();
   document.querySelectorAll('.vs-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===dashView?'true':'false'));
   document.querySelectorAll('.status-chips .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.status===statusFilter?'true':'false'));
   document.querySelectorAll('.status-chips .chip').forEach(b=>b.classList.toggle('on',b.dataset.status===statusFilter));
@@ -1546,6 +1549,13 @@ function openQuickAdd(){
         <input type="time" id="qa-end" value="${escapeAttr(quickAddTime(60))}"></div>
       <div class="qa-field qa-full"><label for="qa-cat">Category</label>
         <select id="qa-cat">${cats||'<option value="">No categories yet</option>'}</select></div>
+      <div class="qa-field qa-full"><label for="qa-notes">Notes <span class="qa-opt">optional</span></label>
+        <textarea id="qa-notes" rows="2" maxlength="2000" placeholder="Anything you want to remember for this task"></textarea></div>
+      <div class="qa-field qa-full"><label for="qa-links">Links &amp; resources <span class="qa-opt">optional · one per line, label | https://…</span></label>
+        <textarea id="qa-links" rows="2" maxlength="2000" placeholder="Past paper | https://example.com/paper.pdf"></textarea>
+        <div class="qa-hint">Only http:// and https:// links become clickable.</div></div>
+      <div class="qa-field qa-full"><label for="qa-checklist">Checklist <span class="qa-opt">optional · one item per line</span></label>
+        <textarea id="qa-checklist" rows="2" maxlength="2000" placeholder="Read chapter 4"></textarea></div>
     </div>
     <div class="qa-error" id="qa-error" role="alert"></div>
     <div class="ed-backup-row" style="margin-top:12px;">
@@ -1580,12 +1590,22 @@ function saveQuickAdd(){
   if(!/^\d{1,2}:\d{2}$/.test(s)||!/^\d{1,2}:\d{2}$/.test(e)) return quickAddError('Start and end are required (HH:MM).');
   if(toMinutes(e)<=toMinutes(s)) return quickAddError('The end time must be after the start time.');
   if(!cat||!categories.some(c=>c.v===cat)) return quickAddError('Pick a category first — add one in Edit → Categories.');
+  /* Round 18: the home-page dialog carries the same three detail fields as the
+     editor's task form — notes, links and checklist. */
+  const notes=plainText(val('qa-notes').trim(),2000);
+  const linkParse=parseLinkLines(val('qa-links'));
+  const checklist=parseChecklistLines(val('qa-checklist'));
+  const extra={};
+  if(notes) extra.notes=notes;
+  if(linkParse.links.length) extra.links=linkParse.links;
+  if(checklist.length) extra.checklist=checklist;
+  const noteDroppedLinks=linkParse.dropped;
 
   if(scope==='once'){
     const date=val('qa-date');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return quickAddError('Pick a date for the one-day task.');
     const before=deepClone(dayTasks);
-    const task={id:newTempId(),s:s,e:e,ti:title,d:'',c:cat};
+    const task=Object.assign({id:newTempId(),s:s,e:e,ti:title,d:'',c:cat},JSON.parse(JSON.stringify(extra)));
     if(!Array.isArray(dayTasks[date])) dayTasks[date]=[];
     dayTasks[date].push(task);
     saveDayTasks();
@@ -1593,7 +1613,7 @@ function saveQuickAdd(){
     closeModal(true);
     setViewDate(date);
     if(typeof setDashView==='function') setDashView('day');
-    toast('Added "'+plainText(title,40)+'" on '+fmtDateLabel(date)+'.');
+    toast('Added "'+plainText(title,40)+'" on '+fmtDateLabel(date)+'.'+(noteDroppedLinks?' '+noteDroppedLinks+' link'+(noteDroppedLinks===1?' was':'s were')+' dropped — only http:// and https:// are allowed.':''));
     return true;
   }
 
@@ -1602,7 +1622,7 @@ function saveQuickAdd(){
   const before=deepClone(D);
   if(!D[group]) D[group]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
   if(!Array.isArray(D[group].blocks)) D[group].blocks=[];
-  D[group].blocks.push({s:s,e:e,ti:title,d:'',c:cat,id:newBlockId()});
+  D[group].blocks.push(Object.assign({s:s,e:e,ti:title,d:'',c:cat,id:newBlockId()},JSON.parse(JSON.stringify(extra))));
   saveSchedule();
   pushUndo('add a repeating task',()=>{D=before;saveSchedule();render();});
   closeModal(true);
@@ -1621,15 +1641,33 @@ function openSettingsPanel(){
 
 /* ── undo ────────────────────────────────────────────────────── */
 const undoStack=[];
+/* An undo entry lives for 15 seconds. It disappears on its own — no reload and
+   no other action needed — so the toolbar never offers a stale undo. */
+const UNDO_TTL_MS=15000;
+let undoTimer=null;
+function sweepUndo(){
+  const cutoff=Date.now()-UNDO_TTL_MS;
+  let changed=false;
+  while(undoStack.length&&undoStack[0].at<cutoff){undoStack.shift();changed=true;}
+  return changed;
+}
 function pushUndo(label,fn){
+  sweepUndo();
   undoStack.push({label,fn,at:Date.now()});
   while(undoStack.length>25) undoStack.shift();
+  clearTimeout(undoTimer);
+  undoTimer=setTimeout(()=>{
+    undoTimer=null;
+    if(undoStack.length){undoStack.length=0;renderToolbar();}
+  },UNDO_TTL_MS);
   renderToolbar();
 }
 function undoLast(){
+  sweepUndo();
   const u=undoStack.pop();
-  if(!u) return;
+  if(!u){renderToolbar();return;}
   try{u.fn();}catch(e){console.error(e);}
+  if(!undoStack.length){clearTimeout(undoTimer);undoTimer=null;}
   renderToolbar();
   toast('Undone: '+u.label);
 }
@@ -1724,7 +1762,10 @@ function rowToolsHTML(it,dateKey,groupName,status,readOnly){
   }
   if(isToday&&open) tools.push(`<button class="mini-tool" type="button" onclick="openFocus(${jsArg(it.key)})" aria-label="Focus on ${escapeAttr(it.b.ti)}">Focus</button>`);
   if(isToday&&open) tools.push(`<button class="mini-tool${rem?' on':''}" type="button" aria-pressed="${rem?'true':'false'}" onclick="toggleReminder(${jsArg(dateKey)},${jsArg(it.key)})" title="Reminder 5 minutes before this task starts (needs notification permission)">${rem?'Bell on':'Remind'}</button>`);
-  if(countedForStreak&&!done) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
+  /* One reschedule per task: hidden once a copy exists, hidden on the copy
+     itself, and back again if that copy is deleted (rescheduleAllowed looks at
+     the live day tasks, so nothing has to be cleaned up). */
+  if(countedForStreak&&!done&&rescheduleAllowed(it,dateKey)) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
   if(!tools.length) return '';   // nothing useful to offer on this row
   return `<div class="row-tools">${tools.join('')}</div>`;
@@ -1832,10 +1873,40 @@ function reschedUseOriginal(dateKey,key){
   if(eEl) eEl.value=it.b.e;
   reschedPreview();
 }
+/* A task can be rescheduled ONCE. The moved copy records where it came from
+   (moved.from + moved.fromId), so the source row can tell that its reschedule
+   already exists and stop offering the button — and it comes back by itself the
+   moment that copy is deleted. */
+function movedCopyFor(dateKey,blockId){
+  if(!blockId) return null;
+  const days=dayTasks||{};
+  const keys=Object.keys(days);
+  for(let i=0;i<keys.length;i++){
+    const arr=days[keys[i]];
+    if(!Array.isArray(arr)) continue;
+    for(let j=0;j<arr.length;j++){
+      const t=arr[j];
+      if(!t||!t.moved) continue;
+      if(String(t.moved.from||'')!==String(dateKey)) continue;
+      if(String(t.moved.fromId||'')&&String(t.moved.fromId)===String(blockId)) return t;
+    }
+  }
+  return null;
+}
+function rescheduleAllowed(it,dateKey){
+  if(!it) return false;
+  if(it.b&&it.b.moved) return false;                 // this IS a rescheduled copy
+  if(it.b&&it.b.id&&movedCopyFor(dateKey,it.b.id)) return false;  // its copy is alive
+  return true;
+}
 function openCarryForward(dateKey,key){
   const group=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
   if(!it) return;
+  if(!rescheduleAllowed(it,dateKey)){
+    toast(it.b&&it.b.moved?'This task is itself a rescheduled copy — move the card it came from instead.':'This task was already rescheduled once. Delete that copy on the new day to reschedule it again.');
+    return;
+  }
   const b=it.b;
   const isOnce=!it.recur;
   const sug=reschedSuggest(b);
@@ -1927,8 +1998,12 @@ function applyReschedule(dateKey,key){
     return;
   }
   const b=it.b, isOnce=!it.recur, targetKey=v.date;
+  if(!rescheduleAllowed(it,dateKey)){
+    toast('This task was already rescheduled once. Delete that copy on the new day to reschedule it again.');
+    return;
+  }
   const task={id:newTempId(),s:v.start,e:v.end,ti:b.ti,d:b.d||'',c:b.c,
-    moved:{from:dateKey,fromS:b.s,fromE:b.e,to:targetKey,toS:v.start,toE:v.end,at:new Date().toISOString()}};
+    moved:{from:dateKey,fromS:b.s,fromE:b.e,to:targetKey,toS:v.start,toE:v.end,at:new Date().toISOString(),fromId:String(b.id||''),fromKey:String(key)}};
   if(Array.isArray(b.links)) task.links=JSON.parse(JSON.stringify(b.links));
   if(Array.isArray(b.checklist)) task.checklist=JSON.parse(JSON.stringify(b.checklist));
   if(b.notes) task.notes=b.notes;

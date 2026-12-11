@@ -4,7 +4,7 @@
      • non-GET requests,
      • signed-in API responses.
    So no private cloud data can end up in a shared cache. */
-const CACHE = 'scheduler-shell-v9';
+const CACHE = 'scheduler-shell-v10';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-maskable.svg',
   './css/styles.css?v=r17',

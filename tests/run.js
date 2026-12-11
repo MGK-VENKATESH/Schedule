@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v9/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v10/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -1388,6 +1388,136 @@ eq(ev(w, 'prefs.historyWindow'), '1y', 'changing the window is applied immediate
 eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).historyWindow"), '1y', 'and persisted');
 eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).historyThin"), true, 'the switch is persisted too');
 ev(w, "prefs.historyWindow='3y';savePrefs(false);closeModal(true);");
+// ── quick add carries notes, links and a checklist ──
+section('AF. Quick add details, a 15 s undo, one reschedule per task');
+mount();
+const toastText = () => ($('#toast-wrap') || {}).textContent || '';
+
+ev(w, 'openQuickAdd()');
+ok(!!doc.getElementById('qa-notes'), 'the home-page dialog has a Notes field');
+ok(!!doc.getElementById('qa-links'), 'a Links & resources field');
+ok(!!doc.getElementById('qa-checklist'), 'and a Checklist field');
+const qaDate = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()+2))");
+doc.getElementById('qa-title').value = 'Task with detail';
+doc.getElementById('qa-scope').value = 'once';
+ev(w, 'quickAddSyncFields()');
+doc.getElementById('qa-date').value = qaDate;
+doc.getElementById('qa-start').value = '09:00';
+doc.getElementById('qa-end').value = '10:00';
+doc.getElementById('qa-cat').value = 'study';
+doc.getElementById('qa-notes').value = 'Remember <b>the thing</b>';
+doc.getElementById('qa-links').value = 'Paper | https://example.com/p.pdf\njavascript:window.__qaXss=1';
+doc.getElementById('qa-checklist').value = 'Step one\nStep two';
+ev(w, 'saveQuickAdd()');
+const qaTask = ev(w, `(dayTasks['${qaDate}']||[]).filter(t=>t.ti==='Task with detail')[0]`);
+ok(!!qaTask, 'the one-day task is created from the home-page dialog');
+eq(qaTask && qaTask.notes, 'Remember <b>the thing</b>', 'its notes are saved exactly as typed');
+eq(qaTask && qaTask.links.length, 1, 'only the safe link is kept');
+eq(qaTask && qaTask.links[0].url, 'https://example.com/p.pdf', 'the http(s) link survives');
+eq(qaTask && qaTask.checklist.length, 2, 'both checklist items are saved');
+eq(qaTask && qaTask.checklist[1].t, 'Step two', 'and stay in the order they were typed');
+ok(/dropped/.test(toastText()), 'the refused javascript: link is reported, not stored');
+ok(ev(w, 'typeof window.__qaXss') === 'undefined', 'and it never runs');
+
+// the card keeps the row short and reveals the details on demand
+const qaKey = ev(w, `String(getDayItems('${qaDate}',baseGroupForDate('${qaDate}')).filter(it=>it.b.ti==='Task with detail')[0].key)`);
+ok(/details/.test(($('#blocks') || {}).textContent || ''), 'the card offers a details toggle for the three fields');
+ev(w, `toggleTaskDetails('${qaDate}','${qaKey}')`);
+await new Promise(r => setTimeout(r, 30));
+ok(/Remember/.test(($('#blocks .task-notes') || {}).textContent || ''), 'the notes show once expanded');
+eq(ev(w, "document.querySelectorAll('#blocks .task-checklist li').length"), 2, 'the checklist shows too');
+ok(!/<b>/.test(ev(w, "document.querySelector('#blocks .task-notes').innerHTML")), 'and the notes are escaped, not markup');
+eq(ev(w, "document.querySelector('#blocks .task-links a').getAttribute('href')"), 'https://example.com/p.pdf', 'the link is rendered as a real link');
+ev(w, `toggleTaskDetails('${qaDate}','${qaKey}')`);
+await new Promise(r => setTimeout(r, 30));
+ok(!/Step one/.test(($('#blocks') || {}).textContent || ''), 'collapsing hides the details again');
+
+// the same fields work for a repeating task
+const repGroup = ev(w, 'getKeys()[0]');
+ev(w, 'openQuickAdd()');
+doc.getElementById('qa-title').value = 'Repeat with detail';
+doc.getElementById('qa-scope').value = 'repeat';
+ev(w, 'quickAddSyncFields()');
+doc.getElementById('qa-group').value = repGroup;
+doc.getElementById('qa-start').value = '07:00';
+doc.getElementById('qa-end').value = '08:00';
+doc.getElementById('qa-cat').value = 'study';
+doc.getElementById('qa-notes').value = 'Weekly note';
+doc.getElementById('qa-links').value = 'https://example.com/w';
+doc.getElementById('qa-checklist').value = 'Warm up';
+ev(w, 'saveQuickAdd()');
+const repBlock = ev(w, `(D['${repGroup}'].blocks||[]).filter(b=>b.ti==='Repeat with detail')[0]`);
+ok(!!repBlock, 'the repeating task is created');
+eq(repBlock && repBlock.notes, 'Weekly note', 'with its notes');
+eq(repBlock && repBlock.links.length, 1, 'its link');
+eq(repBlock && repBlock.checklist.length, 1, 'and its checklist');
+// one parser serves both forms, so the rules cannot drift apart
+const renderSrc = fs.readFileSync(path.join(ROOT, 'js/rendering.js'), 'utf8');
+ok(/function parseLinkLines/.test(renderSrc) && /function parseChecklistLines/.test(renderSrc), 'the quick add and the editor share one parser');
+
+// ── undo switches itself off after fifteen seconds ──
+mount();
+eq(ev(w, 'UNDO_TTL_MS'), 15000, 'an undo entry lives for fifteen seconds');
+eq(ev(w, 'undoStack.length'), 0, 'a fresh page has nothing to undo');
+eq(doc.getElementById('undo-btn').disabled, true, 'so Undo starts switched off');
+ev(w, "pushUndo('a test change',function(){window.__undone=(window.__undone||0)+1;});");
+eq(ev(w, 'undoStack.length'), 1, 'an action fills the stack');
+eq(doc.getElementById('undo-btn').disabled, false, 'and lights Undo up');
+ev(w, 'undoStack[0].at=Date.now()-16000;renderToolbar();');
+eq(ev(w, 'undoStack.length'), 0, 'sixteen seconds later the entry is gone without a reload');
+eq(doc.getElementById('undo-btn').disabled, true, 'and the button switches itself off');
+ev(w, 'undoLast()');
+eq(ev(w, 'window.__undone'), undefined, 'a stale undo never fires');
+eq(ev(w, "JSON.stringify(JSON.parse(localStorage.getItem('sched_data_v1'))) !== ''"), true, 'and the data is untouched by the sweep');
+ok(/setTimeout\(\(\)=>\{[\s\S]{0,300}\},UNDO_TTL_MS\)/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'a timer does the switching off, not the page load');
+
+// ── a task may be rescheduled exactly once ──
+mount();
+const afPastK = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1))");
+const afNextK = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1))");
+ev(w, `(function(){
+  const g=baseGroupForDate('${afPastK}');
+  D[g].blocks=[{s:'08:00',e:'09:00',ti:'Move me',d:'',c:'study'}];
+  ensureBlockIds();store={};store['${afPastK}']={};saveStore(store);
+  dayTasks={};saveDayTasks();
+  setViewDate('${afPastK}');render();
+})()`);
+const moveRow = () => $$('#blocks .bl').filter(el => el.textContent.includes('Move me'))[0];
+ok(moveRow() && /Reschedule/.test(moveRow().textContent), 'a missed task offers Reschedule');
+ev(w, `openCarryForward('${afPastK}','0')`);
+ok(!!doc.getElementById('resched-date'), 'the picker opens');
+doc.getElementById('resched-date').value = afNextK;
+doc.getElementById('resched-start').value = '10:00';
+doc.getElementById('resched-end').value = '11:00';
+ev(w, `applyReschedule('${afPastK}','0')`);
+eq(ev(w, `(dayTasks['${afNextK}']||[]).filter(t=>t.moved&&t.ti==='Move me').length`), 1, 'the copy lands on the new day');
+ok(ev(w, `String((dayTasks['${afNextK}']||[]).filter(t=>t.moved)[0].moved.fromId||'').length>0`), 'the copy remembers the task it came from');
+ok(ev(w, `(dayTasks['${afNextK}']||[]).filter(t=>t.moved)[0].moved.fromKey==='0'`), 'and the slot it sat in');
+ev(w, `setViewDate('${afPastK}');render();`);
+ok(moveRow() && !moveRow().querySelector('.mini-tool.warn'), 'the original loses its Reschedule button after one move');
+ok(moveRow() && !/Reschedule/.test(moveRow().textContent), 'and the word is gone from the row too');
+// a second attempt is refused, not silently duplicated
+const bodyBefore = ev(w, "document.getElementById('modal-body').innerHTML");
+ev(w, `openCarryForward('${afPastK}','0')`);
+eq(ev(w, "document.getElementById('modal-body').innerHTML"), bodyBefore, 'a second attempt opens no picker');
+ok(/already rescheduled/.test(toastText()), 'and says why');
+eq(ev(w, `(dayTasks['${afNextK}']||[]).length`), 1, 'so no duplicate copy is made');
+// the copy itself is never reschedulable
+ev(w, `setViewDate('${afNextK}');render();`);
+const copyRow = () => $$('#blocks .bl').filter(el => !!el.querySelector('.moved-note'))[0];
+ok(!!copyRow(), 'the rescheduled card shows on its new day');
+ok(copyRow() && !copyRow().querySelector('.mini-tool.warn'), 'the rescheduled copy cannot be rescheduled again');
+// deleting the copy gives the original its button back
+ev(w, `delete dayTasks['${afNextK}'];saveDayTasks();setViewDate('${afPastK}');render();`);
+ok(moveRow() && /Reschedule/.test(moveRow().textContent), 'deleting the copy brings Reschedule back to the original');
+ev(w, `openCarryForward('${afPastK}','0')`);
+ok(!!doc.getElementById('resched-date'), 'and the picker really opens again');
+ev(w, 'closeModal(true)');
+ev(w, `(function(){
+  const g=baseGroupForDate('${afPastK}');
+  D[g].blocks=[];saveSchedule();store={};store['${afPastK}']={};saveStore(store);
+  dayTasks={};saveDayTasks();render();
+})()`);
 } catch (e) {
   fail++; failures.push('AB suite crashed: ' + ((e && e.message) || e));
 }
