@@ -219,8 +219,10 @@ function render(){
 
   /* Summary cards: one per tracked category, with planned time AND the part of
      it that is already done. Clicking (or Enter/Space) filters the schedule. */
+  let statCardCount=0;
   categories.forEach(cat=>{
     if(!catCountsForStreak(cat)) return;
+    if(isCardHidden('cat:'+cat.v)) return;
     const catItems=allItems.filter(it=>it.b.c===cat.v);
     if(!catItems.length) return;
     const planned=catItems.reduce((m,it)=>m+blockDurationMin(it.b),0);
@@ -228,10 +230,17 @@ function render(){
     const doneMin=catItems.reduce((m,it)=>m+((doneKeys[it.key]===true)?blockDurationMin(it.b):0),0);
     const on=catFilter===cat.v;
     const vArg=jsArg(cat.v);
+    statCardCount++;
     statsHTML+=`<div class="stat${on?' is-active':''}" role="button" tabindex="0" aria-pressed="${on?'true':'false'}" aria-label="${escapeAttr(cat.label)}: ${fmtDuration(planned)} planned, ${fmtDuration(doneMin)} done${on?'. Filter active — activate to clear':''}" onclick="toggleCatFilter(${vArg})" onkeydown="statKeyDown(event,${vArg})" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><div class="stat-l">${escapeHtml(cat.label)}<button class="stat-info" onclick="event.stopPropagation();openCatInfoPage(${vArg})" aria-label="Open ${escapeAttr(cat.label)} info page">i</button></div><div class="stat-v">${fmtDuration(planned)}</div><div class="stat-sub">${doneMin>0?fmtDuration(doneMin)+' done':'planned'}</div></div>`;
   });
 
-  statsHTML+=`<div class="stat" onclick="openQuotePanel()" style="--accent:var(--amber)"><div class="stat-l">Today's Fuel</div><div class="stat-v small"><span style="color:var(--amber)">"</span>${shortQuote}<span style="color:var(--amber)">"</span></div></div>`;
+  if(!isCardHidden('fuel')){
+    statCardCount++;
+    statsHTML+=`<div class="stat" onclick="openQuotePanel()" style="--accent:var(--amber)"><div class="stat-l">Today's Fuel</div><div class="stat-v small"><span style="color:var(--amber)">"</span>${shortQuote}<span style="color:var(--amber)">"</span></div></div>`;
+  }
+  if(!statCardCount){
+    statsHTML=`<div class="card-hint" style="grid-column:1/-1;">All summary cards are hidden. <button type="button" onclick="openCardSettings()">Choose which cards to show</button></div>`;
+  }
   document.getElementById('stats').innerHTML=statsHTML;
 
   document.getElementById('blocks').innerHTML=items.length?items.map(it=>{
@@ -271,7 +280,7 @@ function render(){
       lateBtn=`<button class="late-btn" onclick="markTaskDoneLate(${jsArg(it.key)})">Mark done late</button>`;
       lateNote=`<div class="late-note">Grace period open — ${fmtDuration(Math.max(0,left))} left (${LATE_GRACE_MIN/60}h after ${fmtTime(b.e)}).</div>`;
     }
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
 
   const dayViewEl=document.getElementById('day-view');
@@ -342,7 +351,9 @@ function liveDayScore(dateKey){
   let done=0,total=0,tracked=0,trackedDone=0,neutral=0;
   const acc=(b,key)=>{
     total++;
-    if(trackedCats.has(b.c)){tracked++;if(day[key]===true){done++;trackedDone++;}}
+    // A task the user explicitly rescheduled is always part of that day's
+    // streak/heatmap maths, even when its category is normally excluded.
+    if(trackedCats.has(b.c)||b.moved){tracked++;if(day[key]===true){done++;trackedDone++;}}
     else neutral++;       // excluded category → credited in both, see below
   };
   if(!hasTempTasks(dateKey)){
@@ -562,7 +573,15 @@ function renderInsights(){
     <div class="insight-sub">Planned = every scheduled block in this period. Completed = blocks you ticked. One-day tasks are included.</div>
     <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>`;
 
-  const sig=[mode,viewK,tot.done,tot.total,JSON.stringify(cats),perf.enough?perf.scoredDays:'x',sc_.done,sc_.total,mins.planned,mins.done,prefs.trendWeeks,JSON.stringify(prefs.goals)].join('|');
+  const visibleCards=[
+    ['kpi',kpi],['tasks',chart],['time',timeCard],['cats',catCard],
+    ['weekday',perfCard],['goals',renderGoalsCard()],['trend',renderTrendCard()]
+  ].filter(([id])=>!isCardHidden('ins:'+id));
+  const cardsHTML=visibleCards.length
+    ? visibleCards.map(([,html])=>html).join('')
+    : `<div class="card-hint" style="grid-column:1/-1;">Every insight card is hidden. <button type="button" onclick="openCardSettings()">Choose which cards to show</button></div>`;
+
+  const sig=[mode,viewK,tot.done,tot.total,JSON.stringify(cats),perf.enough?perf.scoredDays:'x',sc_.done,sc_.total,mins.planned,mins.done,prefs.trendWeeks,JSON.stringify(prefs.goals),JSON.stringify(prefs.hiddenCards)].join('|');
   if(host.dataset.sig===sig) return;
   host.dataset.sig=sig;
   host.innerHTML=`
@@ -571,7 +590,7 @@ function renderInsights(){
       <div class="insight-tabs" role="group" aria-label="Statistics period">${tabs}</div>
     </div>
     <div class="sr-only" aria-live="polite" id="insights-live">${escapeHtml(label)}: ${tot.total?pct+'% complete, '+tot.done+' of '+tot.total+' tasks':'no data'}</div>
-    <div class="insight-grid">${kpi}${chart}${timeCard}${catCard}${perfCard}${renderGoalsCard()}${renderTrendCard()}</div>`;
+    <div class="insight-grid">${cardsHTML}</div>`;
 }
 
 /* ═══ HEATMAP ═══ */
@@ -1628,6 +1647,16 @@ function renderSettingsSection(){
       <button class="mini-tool" type="button" onclick="openApplyTemplate(${jsArg(t.id)})">Preview</button>
       <button class="mini-tool warn" type="button" onclick="deleteTemplate(${jsArg(t.id)})">Delete</button></div>`).join('')
     :'<div class="ed-list-sub">No templates yet. Save your current weekly routine to reuse it for exam weeks or holidays.</div>';
+  const cardRow=(id,label)=>{
+    const hidden=isCardHidden(id);
+    return `<div class="sec-row"><span class="lbl">${escapeHtml(label)}</span>
+      <button class="mini-tool" type="button" aria-pressed="${hidden?'false':'true'}" onclick="toggleCardVisible(${jsArg(id)})">${hidden?'Hidden':'Shown'}</button></div>`;
+  };
+  const hiddenCount=(prefs.hiddenCards||[]).length;
+  const categoryCardRows=categories.length
+    ? categories.map(c=>cardRow('cat:'+c.v,c.label)).join('')
+    : '<div class="ed-list-sub">No categories yet.</div>';
+  const insightCardRows=INSIGHT_CARD_LABELS.map(([id,label])=>cardRow('ins:'+id,label)).join('');
   const rsup=reminderSupport();
   const todayItems=getDayItems(todayK,baseGroupForDate(todayK));
   const remCount=Object.keys(reminders).filter(k=>reminders[k]&&!reminders[k].sent).length;
@@ -1655,6 +1684,20 @@ function renderSettingsSection(){
           ${opt('normal',prefs.contrast,'Standard')}${opt('high',prefs.contrast,'High contrast')}
         </select></div>
       <div class="ed-backup-row"><button class="ed-mini-btn" onclick="resetPrefs()">Reset appearance &amp; dashboard to defaults</button></div>
+
+      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Home cards — show or hide</div>
+      <div class="ed-list-sub" style="margin-bottom:10px;">Turn individual cards on or off. Hiding a card never deletes data — the numbers keep running behind it.
+        These settings are saved locally <b>and uploaded to your account</b>, so signing in on another device brings this exact layout with it
+        (${hiddenCount} hidden now). The streak heatmap is core and always stays visible.</div>
+      <div style="font-size:9.5px;letter-spacing:1.6px;text-transform:uppercase;color:#6a8aaa;margin:2px 0 6px;">Summary cards</div>
+      ${cardRow('fuel',"Today's Fuel")}
+      ${categoryCardRows}
+      <div style="font-size:9.5px;letter-spacing:1.6px;text-transform:uppercase;color:#6a8aaa;margin:14px 0 6px;">Insight cards</div>
+      ${insightCardRows}
+      <div class="ed-backup-row" style="margin-top:10px;">
+        <button class="ed-mini-btn" type="button" onclick="showAllCards()">Show all cards</button>
+        <button class="ed-mini-btn" type="button" onclick="syncPrefsNow()">Upload layout to my account</button>
+      </div>
 
       <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Dashboard sections</div>
       <div class="ed-list-sub" style="margin-bottom:10px;">Reorder or hide optional sections. The streak heatmap is part of the core dashboard and always stays visible.</div>

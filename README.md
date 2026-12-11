@@ -141,7 +141,26 @@ In Chrome/Edge use the install icon in the address bar (or the app's
 Screen*. The shell is cached so the schedule, editing, completion, notes and
 focus timer all work offline. Cloud data is never written into the shared cache.
 
-## 4. Tests
+## 4. Everyday behaviour worth knowing
+
+* **Reschedule** (the button on every task that is not done) opens a picker with
+  a **new date, start and end time**. Only future moments are accepted: the date
+  must be today or later, and a start time that has already passed today is
+  rejected with an explanation. `Today` / `Tomorrow` / `In a week` fill the
+  fields, and any other day can be typed in.
+  * A **one-day task is moved**; a **recurring task is copied**, so the missed
+    day keeps its record (the completion rules are unchanged).
+  * The new card shows **“Rescheduled from <date, time> to <date, time>”**, and
+    the task **always counts in that day's streak/heatmap maths** — even when its
+    category is normally excluded.
+  * Reschedule is undoable from the toolbar's Undo button.
+* **Home cards** (Edit → Settings → Home cards) can be shown or hidden one by
+  one: Today's Fuel, every category summary card, and each insight card. Hiding
+  a card never deletes data. The streak heatmap is core and cannot be hidden.
+  The choice is saved locally **and uploaded to the account** (`prefs`), so
+  signing in on another device restores the same layout instead of the defaults.
+
+## 5. Tests
 
 The repository ships a jsdom test suite:
 
@@ -154,7 +173,7 @@ It covers date changes, overnight blocks, one-day tasks, completion states,
 search/filter, undo, backup/restore validation, hostile input (XSS/`javascript:`
 links), the offline queue and cloud conflict handling.
 
-## 5. Data safety
+## 6. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,

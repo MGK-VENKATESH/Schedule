@@ -215,7 +215,7 @@ body{
   color:var(--text-dim);font-size:18px;cursor:pointer;
   display:flex;align-items:center;justify-content:center;transition:all .2s;}
 .modal-close:hover{border-color:var(--red);color:var(--red);background:rgba(170,50,70,0.1);}
-.modal-body{overflow-y:auto;flex:1;padding:20px 24px 32px;position:relative;}
+.modal-body{overflow-y:auto;flex:1;padding:20px 24px 76px;position:relative;}
 .modal-body::-webkit-scrollbar{width:3px;}
 .modal-body::-webkit-scrollbar-track{background:transparent;}
 .modal-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.12);border-radius:2px;}
@@ -862,6 +862,35 @@ body[data-contrast="high"] .bd,body[data-contrast="high"] .stat-sub,body[data-co
 .mini-tool.warn{border-color:rgba(201,137,58,0.45);color:#e0a75c;}
 
 /* goals + trends */
+.insight-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
+.insight-title{font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.8px;text-transform:uppercase;color:#7fa3c4;font-weight:600;}
+.insight-head .insight-sub{margin:0;}
+.trend-chart{display:flex;align-items:flex-end;gap:8px;height:72px;margin:4px 0 10px;padding-top:4px;}
+.trend-col{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;}
+.trend-bar{width:100%;max-width:38px;min-height:3px;border-radius:6px 6px 3px 3px;
+  background:linear-gradient(180deg,#5ce8ff,rgba(42,170,142,0.85));box-shadow:0 0 12px rgba(92,232,255,0.18);}
+.trend-bar.zero{background:rgba(255,255,255,0.12);box-shadow:none;}
+body[data-contrast="high"] .trend-bar.zero{background:rgba(255,255,255,0.28);}
+.trend-lab{font-family:'JetBrains Mono',monospace;font-size:9px;color:#6a8aaa;white-space:nowrap;letter-spacing:0.3px;}
+.gcal-status{font-size:11.5px;line-height:1.5;padding:9px 12px;border-radius:10px;margin:8px 0;
+  background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);color:#9fc0dc;}
+.gcal-status.ok{border-color:rgba(42,220,158,0.35);color:#2adc9e;background:rgba(14,60,48,0.35);}
+.gcal-status.warn{border-color:rgba(201,137,58,0.4);color:#e0a75c;background:rgba(80,55,15,0.3);}
+.gcal-status.pending{border-color:rgba(56,150,212,0.35);color:#8ec8e8;}
+.card-hint{font-size:12px;color:#7fa3c4;line-height:1.6;padding:14px 16px;border-radius:14px;
+  background:rgba(8,20,52,0.45);border:1px dashed rgba(255,255,255,0.14);}
+.card-hint button{background:none;border:0;color:#8ec8e8;text-decoration:underline;cursor:pointer;font:inherit;padding:0;}
+/* reschedule provenance */
+.moved-note{margin-top:6px;font-size:10.5px;letter-spacing:0.2px;color:#8ec8e8;display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+.moved-note b{color:#b9dcf2;font-weight:600;}
+.resched-form{display:flex;flex-direction:column;gap:10px;}
+.resched-form label{display:block;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:5px;}
+.resched-form input{width:100%;padding:9px 11px;border-radius:9px;border:1px solid rgba(255,255,255,0.14);
+  background:rgba(255,255,255,0.04);color:var(--text);font-family:'Rajdhani',sans-serif;font-size:13px;}
+.resched-form .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.resched-error{font-size:11.5px;color:#ff8fa6;min-height:16px;}
+.resched-quick{display:flex;gap:6px;flex-wrap:wrap;}
+
 .goal-row{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;}
 .goal-top{display:flex;justify-content:space-between;font-size:11.5px;color:#c8dcee;}
 .goal-bar{height:8px;border-radius:5px;background:rgba(255,255,255,0.07);overflow:hidden;}
