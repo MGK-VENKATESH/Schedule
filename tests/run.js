@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v11/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v12/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1574,6 +1574,160 @@ ev(w, `(function(){
 } catch (e) {
   fail++; failures.push('AB suite crashed: ' + ((e && e.message) || e));
 }
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AG. Round 20 — positions follow tasks, storage is honest, focus keeps its day');
+const RENDERING_SRC = fs.readFileSync(path.join(ROOT, 'js/rendering.js'), 'utf8');
+const LOGIC_SRC = fs.readFileSync(path.join(ROOT, 'js/schedule-logic.js'), 'utf8');
+const FEATURES_SRC = fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8');
+const EFFECTS_SRC = fs.readFileSync(path.join(ROOT, 'js/effects.js'), 'utf8');
+const SYNC_SRC = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8');
+mount();
+
+// 1. Deleting/re-sorting a task moves its tick, and takes a deleted task's state away.
+ev(w, `(function(){
+  const g=baseGroupForDate('2026-12-07');
+  D[g].blocks=[{id:'idA',s:'08:00',e:'09:00',ti:'Alpha',c:categories[0].v},{id:'idB',s:'09:00',e:'10:00',ti:'Beta',c:categories[0].v}];
+  saveSchedule();
+  const oldD=JSON.parse(JSON.stringify(D));
+  store={'2026-12-07':{'0':true,'1':true}};saveStore(store);
+  lateMarks={'2026-12-07#1':true};saveLateMarks();
+  reminders={'2026-12-07#1':true};saveReminders();
+  checkStates={'2026-12-07#1#0':true};saveCheckStates();
+  D[g].blocks=[D[g].blocks[1]];              // delete Alpha (position 0)
+  saveSchedule();
+  remapTaskPositions(oldD,dayGroups);
+})()`);
+eq(ev(w, "Object.keys(store['2026-12-07']||{}).join(',')"), '0', 'the surviving task keeps ITS tick after a delete');
+eq(ev(w, "Object.keys(lateMarks).join(',')"), '2026-12-07#0', 'its late mark moves with it');
+eq(ev(w, "!!reminders['2026-12-07#0']"), true, 'so does its reminder');
+eq(ev(w, "!!checkStates['2026-12-07#0#0']"), true, 'and its checklist ticks');
+ok(/remapTaskPositions\(beforeSave\.D,beforeSave\.dayGroups\)/.test(RENDERING_SRC), 'the editor save path remaps positions');
+
+// 2. A rescheduled copy keeps its provenance across a reload.
+const normMoved = ev(w, "JSON.stringify(normalizeDayTasks({'2026-12-07':[{id:'x',s:'08:00',e:'09:00',ti:'T',c:'c',moved:{from:'2026-11-30',fromS:'08:00',fromE:'09:00',to:'2026-12-07',toS:'08:00',toE:'09:00',at:'x',fromId:'id7',fromKey:'3'}}]}))");
+ok(normMoved.includes('"fromId":"id7"') && normMoved.includes('"fromKey":"3"'), 'normalizeDayTasks keeps moved.fromId/fromKey');
+
+// 3. Undo restores the day groups as well as the schedule.
+ok(/dayGroups=beforeSave\.dayGroups/.test(RENDERING_SRC), 'undo restores dayGroups');
+// 4. Changing a task's scope no longer drops its notes/links/checklist/pin.
+ok(/editorSetTaskScope[\s\S]{0,900}JSON\.parse\(JSON\.stringify\(/.test(RENDERING_SRC), 'a scope switch deep-clones the task instead of rebuilding it');
+
+// 5. Cleared times are survivable: no NaN anywhere.
+eq(ev(w, "fmtTime('')"), '--:--', 'a cleared time prints --:--');
+eq(ev(w, "blockEndMin({s:'10:00',e:''})"), 660, 'a cleared end means one hour after the start');
+eq(ev(w, "blockEndMin({s:'23:30',e:'00:30'})"), 1470, 'an overnight block ends on the next day');
+ev(w, "D[baseGroupForDate('2026-12-07')].blocks=[{id:'noEnd',s:'08:00',e:'',ti:'No end',c:categories[0].v}];saveSchedule();");
+ok(!/NaN/.test(ev(w, 'buildICS()')), 'a cleared time never exports NaN to the calendar');
+
+// 6. A one-day task cannot be created in the past.
+const pastK = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-3))");
+ev(w, "setViewDate(todayK);openQuickAdd()");
+doc.getElementById('qa-title').value = 'Past task';
+doc.getElementById('qa-scope').value = 'once';
+ev(w, 'quickAddSyncFields()');
+doc.getElementById('qa-date').value = pastK;
+ev(w, 'saveQuickAdd()');
+ok(/past/i.test(doc.getElementById('qa-error').textContent), 'a past date is refused with a reason');
+eq(ev(w, "!!dayTasks['" + pastK + "']"), false, 'and nothing is written into that day');
+ev(w, 'closeModal(true)');
+
+// 8 + 19. Thinning removes late marks and packs one-day ticks.
+ev(w, "prefs.historyWindow='6m';prefs.historyThin=true;savePrefs(false);store={'2020-01-01':{'0':true}};saveStore(store);lateMarks={'2020-01-01#0':true};saveLateMarks();checkStates={'2020-01-01#0#0':true};saveCheckStates();");
+ok(ev(w, 'pruneHistory()') > 0, 'the old day is thinned');
+eq(ev(w, "!!lateMarks['2020-01-01#0']"), false, 'its late mark is removed with the detail');
+eq(ev(w, "!!checkStates['2020-01-01#0#0']"), false, 'and so are its checklist ticks');
+eq(ev(w, "packDayBits({'0':true,'zz':true},2,['zz'])"), '101', 'one-day ticks are packed after the recurring ones');
+eq(ev(w, "packDayBits({'0':true,'1':false},2,[])"), '10', 'a short day is padded to its block count');
+
+// 9. A full device says so instead of pretending the write worked.
+ev(w, "(function(){window.__origSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){var e=new Error('full');e.name='QuotaExceededError';throw e;};})()");
+ev(w, 'saveStore(store)');
+const quotaToast = (($('#toast-wrap')||{}).textContent||'');
+ev(w, "(function(){Storage.prototype.setItem=window.__origSet;delete window.__origSet;})()");
+ok(/out of storage/i.test(quotaToast), 'a failed write raises a toast instead of failing silently');
+
+// 10. Checklist ticks travel with the account.
+ok(/checkStates:checkStates/.test(SYNC_SRC), 'the cloud document carries checkStates');
+const agLiveId = ev(w, "(function(){const g=baseGroupForDate('2026-12-07');const b=(D[g].blocks||[])[0];return b?String(b.id||''):'';})()");
+ev(w, "checkStates={};applyCloudData({checkStates:{'2026-12-07#" + agLiveId + "#0':true}});");
+eq(ev(w, "checkStates['2026-12-07#" + agLiveId + "#0']"), true, 'and a document from another device restores them');
+ok(/cloudSyncField\('checkStates'/.test(FEATURES_SRC), 'saving a tick queues it for the cloud');
+
+// 11. A focus session ticks the day it started on.
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{id:'focusT',s:'00:00',e:'23:59',ti:'Focus target',c:categories[0].v}];
+  saveSchedule();store={};saveStore(store);dayTasks={};saveDayTasks();
+  setViewDate(todayK);render();
+  openFocus('0');
+  setViewDate(todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1)));render();
+  focusComplete();
+})()`);
+eq(ev(w, "!!(store[todayK]&&store[todayK]['0'])"), true, 'finishing focus ticks the starting day');
+eq(ev(w, "store[todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1))]"), undefined, 'never the day on screen');
+ok(/focusState\.dateKey/.test(FEATURES_SRC), 'the completion reads the session day, not the view');
+
+// 15. The focus timer follows real moments, not clock minutes.
+ok(ev(w, "(startMomentFor('2026-12-07',{s:'23:30',e:'00:30'}).getDate())===7"), 'an overnight block starts on its own day');
+ok(ev(w, "(endMomentFor('2026-12-07',{s:'23:30',e:'00:30'}).getDate())===8"), 'and ends on the next one');
+eq(ev(w, "endMomentFor('2026-12-07',{s:'',e:''})"), null, 'a cleared time has no end moment');
+
+// 12. A hostile category colour cannot break out of its style attribute.
+ev(w, "categories[0].__c=categories[0].color;categories[0].color='red\\\" onmouseover=\\\"window.__colXss=1';saveCategories();setViewDate(todayK);render();renderLegend();");
+eq($$('#blocks [onmouseover], #legend [onmouseover]').length, 0, 'a hostile colour never becomes an attribute');
+eq(ev(w, 'window.__colXss'), undefined, 'and no script runs from it');
+ev(w, "categories[0].color=categories[0].__c;delete categories[0].__c;saveCategories();render();renderLegend();");
+
+// 13. The week card says how many tasks it hides.
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=Array.from({length:15},(_,i)=>({id:'wk'+i,s:String(8+Math.floor(i/2)).padStart(2,'0')+':00',e:String(9+Math.floor(i/2)).padStart(2,'0')+':30',ti:'Week task '+i,c:categories[0].v}));
+  saveSchedule();setViewDate(todayK);setDashView('week');
+})()`);
+eq($$('#week-view .is-today .wk-item').length, 12, 'the week card still stops at 12 rows');
+ok(/\+\s*3\s*more/.test((($('#week-view .is-today .wk-more')||{}).textContent||'')), 'and offers the 3 hidden ones');
+ok(!!$('#week-view .is-today .wk-more') && $('#week-view .is-today .wk-more').getAttribute('onclick').indexOf('setViewDate') !== -1, 'the button opens that day');
+ev(w, "setDashView('day')");
+
+// 14. Calendar bands say low / mid / strong, and the CSS paints them.
+ok(/pct>=40\?'mid':'low'/.test(FEATURES_SRC), 'the calendar has three honest bands');
+ok(/\.cal-cell \.pct\.mid/.test(CSS_TEXT) && /\.cal-cell \.pct\.low/.test(CSS_TEXT), 'both lower bands are styled');
+
+// 16. A day-group tab never jumps into the past.
+ok(ev(w, "(function(){var ks=Object.keys(dayGroups);return ks.every(function(g){var dt=dateForGroupTab(g,todayK);return !dt||todayKey(dt)>=todayK;});})()"), 'a group tab opens today or later');
+
+// 17. The decorative rain respects reduced motion and a hidden tab.
+ok(/rainDisabled/.test(EFFECTS_SRC) && /prefers-reduced-motion/.test(EFFECTS_SRC) && /document\.hidden/.test(EFFECTS_SRC), 'the rain stops for reduced motion or a hidden tab');
+
+// 18. Auth text and the avatar URL are not trusted HTML.
+ok(/escapeAttr\(user\.photoURL\)/.test(SYNC_SRC), 'the avatar URL is escaped');
+ok(!/^\s+alert\(/m.test(SYNC_SRC), 'the sign-in failure no longer uses a blocking alert');
+ok(/errEl\.textContent/.test(SYNC_SRC), 'the error panel is built from text nodes');
+
+// 20. Per-task state for tasks that no longer exist is dropped.
+ev(w, `(function(){
+  const g=baseGroupForDate('2026-12-07');
+  D[g].blocks=[{id:'liveA',s:'08:00',e:'09:00',ti:'Live',c:categories[0].v}];
+  saveSchedule();
+  pins={liveA:{at:'x'},ghost:{at:'y'}};savePinsLocal();
+  reminders={'2026-12-07#liveA':true,'2026-12-07#ghost':true};saveReminders();
+  checkStates={'2026-12-07#liveA#0':true,'2026-12-07#ghost#0':true};saveCheckStates();
+  skipped={'2026-12-07#ghost':true};saveSkipped();
+  pruneOrphanState();
+})()`);
+eq(ev(w, "Object.keys(pins).join(',')"), 'liveA', 'a pin for a deleted task is dropped');
+eq(ev(w, "!!reminders['2026-12-07#ghost']"), false, 'so is its reminder');
+eq(ev(w, "!!skipped['2026-12-07#ghost']"), false, 'and its skip mark');
+eq(ev(w, "!!checkStates['2026-12-07#liveA#0']"), true, 'a live task keeps its ticks');
+
+// 7. Reset leaves no per-task detail behind.
+ev(w, "lateMarks={'2026-12-07#0':true};saveLateMarks();checkStates={'2026-12-07#0#0':true};saveCheckStates();reminders={'2026-12-07#0':true};saveReminders();skipped={'2026-12-07#0':true};saveSkipped();confirmReset(true);");
+eq(ev(w, "JSON.stringify(lateMarks)"), '{}', 'reset clears late marks');
+eq(ev(w, "JSON.stringify(checkStates)"), '{}', 'reset clears checklist ticks');
+eq(ev(w, "JSON.stringify(reminders)"), '{}', 'reset clears reminders');
+eq(ev(w, "JSON.stringify(skipped)"), '{}', 'reset clears skip marks');
+
 report();
 })();
 

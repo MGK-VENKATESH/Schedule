@@ -30,7 +30,22 @@ const RAIN_INTENSITY = 3;
   init();
   window.addEventListener('resize',()=>{W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;orbs.forEach(o=>{o.x=rand(0,W);o.y=rand(0,H);});});
   let t=0;
+  /* Round 20: the rain is decoration, so it respects the switches that already
+     exist — Preferences → Animations (applyPrefs writes body[data-anim]) and
+     the OS-level prefers-reduced-motion — and it stops drawing while the tab
+     is in the background instead of burning frames for nobody. */
+  function rainDisabled(){
+    try{
+      if(document.hidden) return true;
+      const anim=(document.body&&document.body.dataset)?document.body.dataset.anim:'';
+      if(anim==='off'||anim==='reduced') return true;
+      const mq=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
+      if(mq&&mq.matches) return true;
+    }catch(e){}
+    return false;
+  }
   function draw(){
+    if(rainDisabled()){ctx.clearRect(0,0,W,H);return;}
     ctx.clearRect(0,0,W,H);t+=0.012;
     if(W>0&&H>0) orbs.forEach(o=>{
       const pulse=o.op*(0.65+0.35*Math.sin(t*o.speed*600+o.phase));

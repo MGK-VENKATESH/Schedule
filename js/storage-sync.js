@@ -159,17 +159,21 @@ function applyCloudData(data){
   applyingRemote=true;
   try{ applyCloudDataInner(data); }
   finally{ applyingRemote=false; }
+  /* Round 20: now that the account's real schedule is in memory, per-task state
+     whose task no longer exists (an old pin, tick, reminder or skip) can be
+     dropped safely — this is the only moment it is safe to judge. */
+  try{ if(typeof pruneOrphanState==='function') pruneOrphanState(); }catch(e){}
 }
 function applyCloudDataInner(data){
   if(data.dayGroups){
     dayGroups=data.dayGroups;
-    try{localStorage.setItem(GROUP_CONFIG_KEY,JSON.stringify(dayGroups));}catch(e){}
+    try{lsSet(GROUP_CONFIG_KEY,JSON.stringify(dayGroups));}catch(e){}
     DAY_TYPE=buildDayTypeMap(dayGroups);
     todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];
   }
   if(data.categories){
     categories=data.categories.map(normalizeCategory);
-    try{localStorage.setItem(CAT_STORE_KEY,JSON.stringify(categories));}catch(e){}
+    try{lsSet(CAT_STORE_KEY,JSON.stringify(categories));}catch(e){}
   }
   if(data.schedule){
     D=data.schedule;
@@ -183,31 +187,31 @@ function applyCloudDataInner(data){
       if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
       if(!Array.isArray(D[k].blocks)) D[k].blocks=[];
     });
-    try{localStorage.setItem(SCHEDULE_STORE_KEY,JSON.stringify(D));}catch(e){}
+    try{lsSet(SCHEDULE_STORE_KEY,JSON.stringify(D));}catch(e){}
   }
   if(data.completion){
     store=data.completion;
-    try{localStorage.setItem(STORE_KEY,JSON.stringify(store));}catch(e){}
+    try{lsSet(STORE_KEY,JSON.stringify(store));}catch(e){}
   }
   if(data.dayTasks){
     dayTasks=normalizeDayTasks(data.dayTasks);
-    try{localStorage.setItem(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
+    try{lsSet(DAY_TASKS_KEY,JSON.stringify(dayTasks));}catch(e){}
   }
   if(data.scoreArchive){
     scoreArchive=normalizeScoreArchive(data.scoreArchive);
-    try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
+    try{lsSet(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
   }
   if(data.lateMarks){
     lateMarks=(typeof data.lateMarks==='object'&&!Array.isArray(data.lateMarks))?data.lateMarks:{};
-    try{localStorage.setItem(LATE_MARKS_KEY,JSON.stringify(lateMarks));}catch(e){}
+    try{lsSet(LATE_MARKS_KEY,JSON.stringify(lateMarks));}catch(e){}
   }
   if(data.quote){
-    try{localStorage.setItem(QUOTE_STORE_KEY,JSON.stringify(data.quote));}catch(e){}
+    try{lsSet(QUOTE_STORE_KEY,JSON.stringify(data.quote));}catch(e){}
   }
   /* Round-8 fields may not exist in older documents — absent means "leave as is". */
   if(data.prefs&&typeof data.prefs==='object'){
     prefs=normalizePrefs(data.prefs);
-    try{localStorage.setItem(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
+    try{lsSet(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
     applyPrefs();
     // Apply the account's dashboard layout (order + hidden sections/cards) too,
     // not just the colours — this is what makes a new device look the same.
@@ -223,6 +227,7 @@ function applyCloudDataInner(data){
      has no pins/focusLog/streakRecords/freezes, and absent means "leave as is"
      — the local value (possibly still empty) is kept untouched. */
   if(data.pins&&typeof data.pins==='object'&&!Array.isArray(data.pins)){pins=normalizePins(data.pins);savePinsLocal();}
+  if(data.checkStates&&typeof data.checkStates==='object'&&!Array.isArray(data.checkStates)){checkStates=data.checkStates;saveCheckStates();}
   if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLogLocal();}
   if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecordsLocal();}
   if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezesLocal();}
@@ -278,7 +283,7 @@ function localOwner(){
 function setLocalOwner(user){
   try{
     if(!user||!user.uid){localStorage.removeItem(LOCAL_OWNER_KEY);return;}
-    localStorage.setItem(LOCAL_OWNER_KEY,JSON.stringify({
+    lsSet(LOCAL_OWNER_KEY,JSON.stringify({
       uid:String(user.uid),name:String(user.displayName||''),
       email:String(user.email||''),at:Date.now()}));
   }catch(e){}
@@ -296,7 +301,7 @@ function saveDeviceBackup(owner){
     if(!hasLocalAppData()) return;
     const data={};
     APP_LOCAL_KEYS.forEach(k=>{const v=localStorage.getItem(k);if(v!==null)data[k]=v;});
-    localStorage.setItem(DEVICE_BACKUP_KEY,JSON.stringify({
+    lsSet(DEVICE_BACKUP_KEY,JSON.stringify({
       uid:(owner&&owner.uid)||'',name:(owner&&owner.name)||'',email:(owner&&owner.email)||'',
       at:Date.now(),data}));
   }catch(e){/* a full quota must never block the account switch */}
@@ -428,6 +433,8 @@ function buildInitialCloudDoc(){
     skipped:skipped,
     // Round-11 fields travel with the account like the rest.
     pins:pins,
+    // Round 20: checklist ticks travel with the account like the text they belong to.
+    checkStates:checkStates,
     focusLog:focusLog,
     streakRecords:streakRecords,
     freezes:freezes,
@@ -512,7 +519,7 @@ function confirmRestoreDeviceBackup(){
     ['quote','mc_quote_state_v1'],['ticksPacked','sched_ticks_packed_v1'],['historyMeta','sched_history_meta_v1']];
   APP_LOCAL_KEYS.forEach(k=>{
     if(k==='sched_pending_writes_v1'||k==='sched_sync_meta_v1'||k===LOCAL_OWNER_KEY||k==='sched_snapshots_v1') return;
-    if(typeof b.data[k]==='string'){try{localStorage.setItem(k,b.data[k]);}catch(e){}}
+    if(typeof b.data[k]==='string'){try{lsSet(k,b.data[k]);}catch(e){}}
   });
   try{currentUser&&setLocalOwner(currentUser);}catch(e){}
   if(currentUser&&dbRef){
@@ -575,7 +582,9 @@ async function startAppForUser(user){
   const chip=document.getElementById('auth-user-chip');
   if(chip){
     chip.style.display='flex';
-    chip.innerHTML=(user.photoURL?`<img class="auth-user-avatar" src="${user.photoURL}" alt="">`:`<span class="auth-user-avatar"></span>`)+`<span>${escapeHtml(user.displayName||user.email||'')}</span>`;
+    /* Round 20: the avatar URL comes from the provider, but it was still pasted
+   into an attribute unescaped — a quote in it could break out of src. */
+    chip.innerHTML=(user.photoURL?`<img class="auth-user-avatar" src="${escapeAttr(user.photoURL)}" alt="">`:`<span class="auth-user-avatar"></span>`)+`<span>${escapeHtml(user.displayName||user.email||'')}</span>`;
   }
   const signoutBtn=document.getElementById('signout-btn');
   if(signoutBtn) signoutBtn.style.display='inline-flex';
@@ -668,21 +677,24 @@ function signIn() {
             console.error("Message:", e.message);
             console.error("Full Error:", e);
 
+            /* Round 20: e.message is text from the auth service — it used to be
+               written into innerHTML, so any markup in it became live DOM. Build
+               the panel from text nodes instead, and drop the blocking alert():
+               the same information is already on screen (plus a toast). */
             if (errEl) {
-                errEl.innerHTML = `
-                    <strong>Authentication Failed</strong><br><br>
-                    <b>Error Code:</b> ${e.code}<br><br>
-                    <b>Message:</b><br>${e.message}
-                `;
+                errEl.textContent = '';
+                const head = document.createElement('strong');
+                head.textContent = 'Authentication Failed';
+                const body = document.createElement('div');
+                body.style.marginTop = '8px';
+                body.style.whiteSpace = 'pre-line';
+                body.textContent = 'Error code: ' + (e && e.code ? e.code : 'unknown') +
+                    '\nMessage: ' + (e && e.message ? e.message : 'no details were returned');
+                errEl.appendChild(head);
+                errEl.appendChild(body);
                 errEl.style.display = 'block';
             }
-
-            // Extra popup so the error can't be missed
-            alert(
-                "Firebase Authentication Failed\n\n" +
-                "Error Code:\n" + e.code +
-                "\n\nMessage:\n" + e.message
-            );
+            toast('Sign-in failed: ' + ((e && e.code) ? e.code : 'unknown error'));
         })
         .finally(() => {
             if (btn) btn.disabled = false;

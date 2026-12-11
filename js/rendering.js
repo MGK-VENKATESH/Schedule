@@ -47,16 +47,25 @@ function weekStartOf(d){
 /* The date a day-tab stands for: the day of that group inside the week that is
    currently on screen, closest to the date on screen (ties go forwards). */
 function dateForGroupTab(groupName,fromKey){
+  /* Round 20: a tab used to open the *nearest* day, which could be yesterday —
+     clicking a tab then showed a past, read-only day for no reason. It now
+     always lands on today or the next day that group really occurs. */
   const days=(dayGroups[groupName]||[]).map(Number);
   if(!days.length) return null;
   const from=parseLocalDate(fromKey);
+  /* Two weeks, not one: a group that only meets on Monday must still resolve to
+     the coming Monday when today is Tuesday. */
   const start=weekStartOf(from);
   let best=null;
-  days.forEach(wd=>{
-    const dt=new Date(start.getFullYear(),start.getMonth(),start.getDate()+wd);
+  for(let week=0;week<2;week++) days.forEach(wd=>{
+    const dt=new Date(start.getFullYear(),start.getMonth(),start.getDate()+wd+week*7);
     const diff=Math.round((dt-from)/86400000);
-    if(best===null||Math.abs(diff)<Math.abs(best.diff)||(Math.abs(diff)===Math.abs(best.diff)&&diff>0)){
-      best={dt:dt,diff:diff};
+    if(best===null) { best={dt:dt,diff:diff}; return; }
+    const bestFuture=best.diff>=0, thisFuture=diff>=0;
+    if(thisFuture&&!bestFuture){ best={dt:dt,diff:diff}; return; }
+    if(thisFuture===bestFuture){
+      if(thisFuture){ if(diff<best.diff) best={dt:dt,diff:diff}; }   // soonest ahead
+      else { if(diff>=best.diff) best={dt:dt,diff:diff}; }           // nearest behind
     }
   });
   return best?best.dt:null;
@@ -107,12 +116,29 @@ function renderDateBar(){
 }
 
 /* ── overnight tasks: an end earlier than the start ends the NEXT day ── */
-function blockEndMin(b){const st=toMinutes(b.s),en=toMinutes(b.e);return en<=st?en+1440:en;}
+/* Round 20: a block whose times were cleared (or hand-edited) used to give
+   NaN here, which poisoned the duration badge, the NOW bar and the ICS export.
+   A missing end now means "an hour after the start". */
+function blockEndMin(b){
+  const st=toMinutes(b&&b.s);
+  if(!isFinite(st)) return NaN;
+  const en=toMinutes(b.e);
+  if(!isFinite(en)) return st+60;
+  return en<=st?en+1440:en;
+}
 function blockDurationMin(b){return Math.max(0,blockEndMin(b)-toMinutes(b.s));}
 function isOvernight(b){return toMinutes(b.e)<=toMinutes(b.s);}
-function endMomentFor(dateKey,b){
+function startMomentFor(dateKey,b){
+  const m=toMinutes(b&&b.s);
+  if(!isFinite(m)) return null;
   const dt=parseLocalDate(dateKey);
-  return new Date(dt.getFullYear(),dt.getMonth(),dt.getDate(),0,blockEndMin(b),0,0);
+  return new Date(dt.getFullYear(),dt.getMonth(),dt.getDate(),0,m,0,0);
+}
+function endMomentFor(dateKey,b){
+  const m=blockEndMin(b);
+  if(!isFinite(m)) return null;
+  const dt=parseLocalDate(dateKey);
+  return new Date(dt.getFullYear(),dt.getMonth(),dt.getDate(),0,m,0,0);
 }
 
 /* ── late completion ──────────────────────────────────────────
@@ -128,7 +154,7 @@ function loadLateMarks(){
     return (p&&typeof p==='object'&&!Array.isArray(p))?p:{};}catch(e){return{}}
 }
 let lateMarks=loadLateMarks();
-function saveLateMarks(){try{localStorage.setItem(LATE_MARKS_KEY,JSON.stringify(lateMarks));}catch(e){}cloudSyncField('lateMarks',lateMarks);}
+function saveLateMarks(){try{lsSet(LATE_MARKS_KEY,JSON.stringify(lateMarks));}catch(e){}cloudSyncField('lateMarks',lateMarks);}
 function lateKeyFor(dateKey,key){return dateKey+'#'+key;}
 function wasDoneLate(dateKey,key){return !!lateMarks[lateKeyFor(dateKey,key)];}
 function markDoneLate(dateKey,key){lateMarks[lateKeyFor(dateKey,key)]=Date.now();saveLateMarks();}
@@ -160,7 +186,15 @@ function statusFor(dateKey,key,block,groupName){
     return nowMin>endMin?'done-locked':'done';
   }
   if(dateKey>todayK) return 'locked';
-  if(dateKey<todayK) return canMarkLate(dateKey,block)?'missed-late':'missed';
+  if(dateKey<todayK){
+    /* An overnight task that started yesterday is still running this morning —
+       it is not missed until its end (which lands on today) has passed. */
+    if(isOvernight(block)){
+      const endMoment=endMomentFor(dateKey,block);
+      if(endMoment&&endMoment>now) return 'open';
+    }
+    return canMarkLate(dateKey,block)?'missed-late':'missed';
+  }
   if(groupName!==todayDayType) return 'other';
   if(nowMin>endMin) return canMarkLate(dateKey,block)?'missed-late':'missed';
   if(nowMin>=startMin) return 'open';
@@ -169,7 +203,11 @@ function getStatus(idx,block){return statusFor(todayK,idx,block,active);}
 
 /* `key` is a recurring block index or a one-day task id. */
 function toggleTask(key){
-  const dateKey=viewK;                    // the date actually on screen
+  /* Round 20: an optional third argument names the day the tick belongs to.
+     finishFocus() passes the day the session started on, so completing a
+     session after midnight no longer ticks a task on today's date. */
+  const argDay=arguments[2];
+  const dateKey=(typeof argDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(argDay))?argDay:viewK;
   const group=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
   if(!it) return;
@@ -186,7 +224,7 @@ function toggleTask(key){
     const startMin=toMinutes(block.s),endMin=blockEndMin(block);
     const insideToday=(dateKey===todayK&&nowMin>=startMin&&nowMin<=endMin);
     if(insideToday||status==='done-late'){if(store[dateKey]) delete store[dateKey][it.key];clearDoneLate(dateKey,it.key);}
-    else return;
+    else {toast('That task is locked — its time window has passed.');return;}
   }else return;
   saveStore(store);
   // Sync the whole completion map (not a dotted per-day path — see note above
@@ -257,12 +295,14 @@ function render(){
     }
     const isTracked=trackedCats.has(b.c);
     const cat=getCatByVal(b.c);
-    const accentStyle=`style="--accent:${cat.color}"`;
-    /* NOW: the task whose window contains this minute, today only. */
+    const accentStyle=`style="--accent:${safeColor(cat.color,'#3a7ecf')}"`;
+    /* NOW: the task whose real window contains this moment. An overnight task
+       keeps its bar after midnight, when its start is on an earlier date. */
     const startMin=toMinutes(b.s),endMin=blockEndMin(b);
-    const isNow=viewingToday&&status==='open'&&nowMin>=startMin&&nowMin<endMin;
-    const span=Math.max(1,endMin-startMin);
-    const progress=isNow?Math.min(100,Math.max(0,Math.round(((nowMin-startMin)/span)*100))):0;
+    const startMoment=startMomentFor(viewK,b),endMoment=endMomentFor(viewK,b);
+    const isNow=!!(startMoment&&endMoment)&&status==='open'&&now>=startMoment&&now<endMoment;
+    const span=Math.max(1,(startMoment&&endMoment)?(endMoment-startMoment):(endMin-startMin));
+    const progress=isNow?Math.min(100,Math.max(0,Math.round(((now-startMoment)/span)*100))):0;
     let ringHTML='',checkCls='',blCls='';
     if(isTracked){
       if(status==='done')            {checkCls='done';        ringHTML=ringDone(false); blCls='tracked-done';}
@@ -292,7 +332,7 @@ function render(){
       lateBtn=`<button class="late-btn" onclick="markTaskDoneLate(${jsArg(it.key)})">Mark done late</button>`;
       lateNote=`<div class="late-note">Grace period open — ${fmtDuration(Math.max(0,left))} left (${LATE_GRACE_MIN/60}h after ${fmtTime(b.e)}).</div>`;
     }
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
   /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
      from EVERY repeating block and EVERY one-day task (not just the day on
@@ -343,7 +383,7 @@ function renderFilterBar(shown,total){
   if(!catFilter){el.style.display='none';el.innerHTML='';return;}
   const cat=getCatByVal(catFilter);
   el.style.display='flex';
-  el.innerHTML=`<span class="fb-dot" style="background:${cat.color}"></span><span role="status">Showing only <b>${escapeHtml(cat.label)}</b> — ${shown} of ${total} task${total===1?'':'s'}</span><button class="clear-filter" onclick="clearCatFilter()" aria-label="Clear the category filter">CLEAR FILTER &#x2715;</button>`;
+  el.innerHTML=`<span class="fb-dot" style="background:${safeColor(cat.color,'#3a7ecf')}"></span><span role="status">Showing only <b>${escapeHtml(cat.label)}</b> — ${shown} of ${total} task${total===1?'':'s'}</span><button class="clear-filter" onclick="clearCatFilter()" aria-label="Clear the category filter">CLEAR FILTER &#x2715;</button>`;
 }
 
 /* A thinned (history-only) day: the score is kept, the per-task detail is not
@@ -934,7 +974,7 @@ function renderInsights(){
     ? `<ul class="insight-list">${catKeys.sort((a,b)=>cats[b]-cats[a]).map(v=>{
         const c=getCatByVal(v);
         const w=totalMins?Math.round(cats[v]/totalMins*100):0;
-        return `<li style="--accent:${c.color}"><span class="dot" style="background:${c.color}"></span><span>${escapeHtml(c.label)}</span><span class="mini" aria-hidden="true"><i style="width:${w}%"></i></span><span class="val">${fmtDuration(cats[v])}</span></li>`;
+        return `<li style="--accent:${safeColor(c.color,'#3a7ecf')}"><span class="dot" style="background:${safeColor(c.color,'#3a7ecf')}"></span><span>${escapeHtml(c.label)}</span><span class="mini" aria-hidden="true"><i style="width:${w}%"></i></span><span class="val">${fmtDuration(cats[v])}</span></li>`;
       }).join('')}</ul>`
     : `<div class="insight-empty">No scheduled hours in this period.</div>`;
   const catCard=`<div class="insight-card"><h3>Scheduled hours by category</h3>${catHTML}${catKeys.length?`<div class="insight-sub">${fmtDuration(totalMins)} planned in total</div>`:''}</div>`;
@@ -1175,6 +1215,13 @@ function confirmReset(yes){
   store={};
   saveStore(store);
   cloudSyncField('completion',{});
+  /* Round 20: the per-task maps were left behind, so a task re-created at the
+     same date+position inherited its old ticks, its old reminder (already
+     marked as sent, so it never fired) and its old skip/late marks. */
+  lateMarks={};saveLateMarks();
+  checkStates={};saveCheckStates();
+  reminders={};saveReminders();
+  skipped={};saveSkipped();
 
   // Day groups (Mon/Wed/Fri …) are structure, not content: they are kept so
   // every weekday still has a place for new tasks.
@@ -1469,7 +1516,7 @@ function renderCategoriesSection(){
     if(hasNotes) parts.push('Notes');
     const sub=parts.length?parts.join(' · '):'No info page yet';
     return `<div class="ed-list-row">
-      <span class="cat-mgr-swatch" style="background:${cat.color}"></span>
+      <span class="cat-mgr-swatch" style="background:${safeColor(cat.color,'#3a7ecf')}"></span>
       <div class="ed-list-main">
         <div class="ed-list-title">${escapeHtml(cat.label)}</div>
         <div class="ed-list-sub">${sub}</div>
@@ -1492,8 +1539,8 @@ function renderCategoryEditPanel(i){
   return `<button class="ed-back-btn" onclick="editorCloseCategoryPanel()">&#8592; Back to Categories</button>
     <div class="ed-edit-panel">
       <div class="ed-field"><label>Color</label>
-        <div class="cat-mgr-swatch" style="background:${cat.color};width:32px;height:32px;border-radius:8px;">
-          <input type="color" value="${cat.color}" onchange="catMgrSetColor(${i},this.value);renderEditorSection()">
+        <div class="cat-mgr-swatch" style="background:${safeColor(cat.color,'#3a7ecf')};width:32px;height:32px;border-radius:8px;">
+          <input type="color" value="${safeColor(cat.color,'#3a7ecf')}" onchange="catMgrSetColor(${i},this.value);renderEditorSection()">
         </div>
       </div>
       <div class="ed-field"><label>Name</label><input type="text" value="${escapeAttr(cat.label)}" oninput="catMgrSetName(${i},this.value)"></div>
@@ -1529,7 +1576,7 @@ function renderPopupEditor(){
   }
   editorPopupSectionIdx=null;
   const rows=cat.popup.sections.map((sec,si)=>`<div class="ed-list-row">
-      <span class="cat-mgr-swatch" style="background:${sec.color}"></span>
+      <span class="cat-mgr-swatch" style="background:${safeColor(sec.color,'#3a7ecf')}"></span>
       <div class="ed-list-main">
         <div class="ed-list-title">${escapeHtml(sec.title)}</div>
         <div class="ed-list-sub">${(sec.tags||[]).length} topic${(sec.tags||[]).length===1?'':'s'}</div>
@@ -1584,8 +1631,8 @@ function renderPopupSectionEditPanel(si){
     <div class="ed-edit-panel">
       <div class="ed-field"><label>Section Title</label><input type="text" value="${escapeAttr(sec.title)}" oninput="popupSetSectionTitle(${si},this.value)"></div>
       <div class="ed-field"><label>Section Color</label>
-        <div class="cat-mgr-swatch" style="background:${sec.color};width:32px;height:32px;border-radius:8px;">
-          <input type="color" value="${sec.color}" onchange="popupSetSectionColor(${si},this.value);renderEditorSection()">
+        <div class="cat-mgr-swatch" style="background:${safeColor(sec.color,'#3a7ecf')};width:32px;height:32px;border-radius:8px;">
+          <input type="color" value="${safeColor(sec.color,'#3a7ecf')}" onchange="popupSetSectionColor(${si},this.value);renderEditorSection()">
         </div>
       </div>
       <div class="ed-field"><label>Topics</label></div>
@@ -1667,12 +1714,12 @@ function editorEnsureOnceBucket(dateKey){
 }
 function editorTaskCard(b,scope,idx){
   const cat=editorCategories.find(ec=>ec.v===b.c)||getCatByVal(b.c);
-  return `<div class="ed-task-card" style="--accent:${cat.color}">
+  return `<div class="ed-task-card" style="--accent:${safeColor(cat.color,'#3a7ecf')}">
     <div class="ed-task-time">${fmtTime(b.s)}<br>${fmtTime(b.e)}</div>
     <div class="ed-task-main">
       <div class="ed-task-title">${escapeHtml(b.ti)}</div>
       ${scope==='once'?'<span class="bdg once">One-day</span>':''}
-      <span class="bdg" style="border-color:${cat.color};color:${cat.color}">${escapeHtml(cat.label)}</span>
+      <span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span>
     </div>
     <div class="ed-list-actions">
       <button class="ed-mini-btn" onclick="editorEditTask('${scope}',${idx})">Edit</button>
@@ -1722,6 +1769,12 @@ function editorSetOnceDate(v){
 function editorEditTask(scope,idx){ editorTaskEditing={scope:scope,idx:idx}; renderEditorSection(); }
 function editorAddTask(scope){
   if(!editorCategories.length){ alert('Add a category first (Categories tab) \u2014 every task needs one.'); return; }
+  /* A one-day task on a past date can never be ticked and would change that
+     day's recorded score, so it is refused here like it is in the ＋ dialog. */
+  if(scope==='once'&&editorOnceDateInit()<todayK){
+    toast('That date is in the past — pick today or a later day for a one-day task.');
+    return;
+  }
   // Use the editor's draft categories (not the saved ones) so a category you
   // just created in this editing session can be picked up straight away.
   const defC=editorCategories[0]||categories[0];
@@ -1749,10 +1802,36 @@ function editorMoveTask(scope,idx,dir){
   editorTaskEditing={scope:scope,idx:ni};
   renderEditorSection();
 }
+/* Round 20: the editor writes what the form says, but never an impossible
+   value. A cleared time input used to be stored as '' — which turns every
+   duration, that day's score, the week view and the ICS export into NaN. */
 function editorUpdateField(scope,idx,field,value){
   const arr=editorTaskArray(scope);
   if(!arr[idx]) return;
-  arr[idx][field]=value;
+  const b=arr[idx];
+  const raw=String(value==null?'':value);
+  if(field==='s'||field==='e'){
+    const mins=/^\d{1,2}:\d{2}$/.test(raw)?toMinutes(raw):NaN;
+    if(!isFinite(mins)||mins<0||mins>=24*60){
+      toast((field==='s'?'Start':'End')+' time must be a real time (HH:MM) — the old one was kept.');
+      renderEditorSection();
+      return;
+    }
+    b[field]=raw;
+    return;
+  }
+  if(field==='ti'){
+    const title=plainText(raw.trim(),120);
+    if(!title){toast('A task needs a name — the old one was kept.');renderEditorSection();return;}
+    b.ti=title;
+    return;
+  }
+  if(field==='notes'){
+    const notes=plainText(raw,2000);
+    if(notes) b.notes=notes; else delete b.notes;
+    return;
+  }
+  b[field]=raw;
 }
 /* Switch a task between "repeats every <group>" and "one day only".
    The task object moves between D[group].blocks and dayTasks[<date>]. */
@@ -1761,15 +1840,22 @@ function editorSetTaskScope(scope,idx,next){
   const from=editorTaskArray(scope);
   const b=from[idx];
   if(!b) return;
+  /* Round 20: switching between "repeats" and "one day only" used to build a
+     brand-new task from five fields — silently dropping notes, links and the
+     checklist, and minting a new id (which orphaned the task's pin). The task
+     itself is carried over whole; only its container changes. */
+  const copy=JSON.parse(JSON.stringify(b));
   from.splice(idx,1);
   if(next==='once'){
+    if(!copy.id) copy.id=newTempId();
     const d=editorOnceDateInit();
     const bucketMap=editorDayTasks||dayTasks;
-    editorEnsureOnceBucket(d).push({id:newTempId(),s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c});
+    editorEnsureOnceBucket(d).push(copy);
     editorTaskEditing={scope:'once',idx:bucketMap[d].length-1};
   }else{
+    if(!copy.id) copy.id=newBlockId();
     const target=editorTaskArray('repeat');
-    target.push({s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c});
+    target.push(copy);
     editorTaskEditing={scope:'repeat',idx:target.length-1};
     const d=editorOnceDateInit();
     const bucketMap=editorDayTasks||dayTasks;
@@ -1780,6 +1866,7 @@ function editorSetTaskScope(scope,idx,next){
 /* Change the date of a one-day task (moves it to that date's bucket). */
 function editorMoveOnceTaskDate(idx,newDate){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(newDate||''))) return;
+  if(String(newDate)<todayK){toast('A one-day task cannot be moved into the past.');renderEditorSection();return;}
   const from=editorOnceDateInit();
   if(newDate===from) return;
   const map=editorDayTasks||dayTasks;
@@ -1815,8 +1902,8 @@ function renderTaskEditPanel(ref){
         <div class="ed-scope-note" style="margin-top:6px;">${typeNote}</div>
       </div>
       <div class="editor-row-fields">
-        <div class="ed-field"><label>Start Time</label><input type="time" value="${b.s}" onchange="editorUpdateField('${scope}',${i},'s',this.value)"></div>
-        <div class="ed-field"><label>End Time</label><input type="time" value="${b.e}" onchange="editorUpdateField('${scope}',${i},'e',this.value)"></div>
+        <div class="ed-field"><label>Start Time</label><input type="time" value="${escapeAttr(b.s)}" onchange="editorUpdateField('${scope}',${i},'s',this.value)"></div>
+        <div class="ed-field"><label>End Time</label><input type="time" value="${escapeAttr(b.e)}" onchange="editorUpdateField('${scope}',${i},'e',this.value)"></div>
       </div>
       <div class="ed-field"><label>Task Title</label><input type="text" value="${escapeAttr(b.ti)}" onchange="editorUpdateField('${scope}',${i},'ti',this.value)"></div>
       <div class="ed-field"><label>Description</label><textarea onchange="editorUpdateField('${scope}',${i},'d',this.value)">${escapeHtml(b.d)}</textarea></div>
@@ -2419,7 +2506,7 @@ function saveEditor(){
   }
   /* Snapshot the pre-save state so deletions made in the editor can be undone
      from the toolbar's Undo button (deletions only take effect on this Save). */
-  const beforeSave=JSON.parse(JSON.stringify({D:D,dayTasks:dayTasks,categories:categories}));
+  const beforeSave=JSON.parse(JSON.stringify({D:D,dayTasks:dayTasks,categories:categories,dayGroups:dayGroups}));
   /* Commit the drafts — this is the ONLY place the editor writes saved data. */
   categories=JSON.parse(JSON.stringify(editorCategories.map(normalizeCategory)));
   const committedGroups=dgmCommit(editorTasks||D);
@@ -2429,6 +2516,14 @@ function saveEditor(){
   Object.keys(D).forEach(k=>{
     if(Array.isArray(D[k].blocks)) D[k].blocks.sort((a,b)=>toMinutes(a.s)-toMinutes(b.s));
   });
+  /* Round 20: sorting (and deleting, moving or regrouping a task above) shifts
+     the POSITIONS that completion, late marks, reminders, checklist ticks and
+     skips are keyed by. Move those keys with the tasks so a tick never jumps to
+     its neighbour and a deleted task takes its tick with it. */
+  remapTaskPositions(beforeSave.D,beforeSave.dayGroups);
+  /* …and the per-task state (pins, reminders, skips, ticks) of a task that no
+     longer exists is dropped instead of lingering for ever. */
+  if(typeof pruneOrphanState==='function') pruneOrphanState();
   saveCategories();
   saveDayGroups();
   saveSchedule();
@@ -2444,10 +2539,17 @@ function saveEditor(){
   renderLegend();renderTabs();renderDateBar();render();renderStreak();
   closeModal();
   pushUndo('editor changes',()=>{
+    /* The undo restores the groups too, and moves the tick keys back — undoing
+       a save used to leave the new group names beside the old schedule, which
+       made whole weekdays look empty. */
+    const currentD=D,currentGroups=dayGroups;
     D=beforeSave.D;dayTasks=beforeSave.dayTasks;categories=beforeSave.categories;
-    saveSchedule();saveDayTasks();saveCategories();
+    dayGroups=beforeSave.dayGroups;
     DAY_TYPE=buildDayTypeMap(dayGroups);
+    todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];
     if(!D[active]||!dayGroups[active]) active=todayDayType;
+    remapTaskPositions(currentD,currentGroups);
+    saveSchedule();saveDayTasks();saveCategories();saveDayGroups();
     renderLegend();renderTabs();renderDateBar();render();renderStreak();
     toast('Editor changes reverted.');
   });

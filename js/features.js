@@ -38,7 +38,7 @@ function captureSnapshot(reason){
     // Snapshots are best-effort: if the quota is full we drop the oldest ones
     // rather than ever touching the live data.
     for(let attempt=0;attempt<3;attempt++){
-      try{localStorage.setItem(SNAPSHOT_KEY,JSON.stringify(all));return snap;}
+      try{lsSet(SNAPSHOT_KEY,JSON.stringify(all));return snap;}
       catch(e){all=all.slice(0,Math.max(1,all.length-1));if(all.length<=1&&attempt>=1) return snap;}
     }
     return snap;
@@ -101,7 +101,7 @@ function checkReminders(){
     try{
       new Notification(it.b.ti,{body:'Starts '+fmtTime(it.b.s)+(it.b.d?' · '+it.b.d:''),tag:'sched-'+k});
       rec.sent=Date.now();saveReminders();
-      try{const log=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');log.unshift({k,at:new Date().toISOString()});localStorage.setItem(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,30)));}catch(e){}
+      try{const log=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');log.unshift({k,at:new Date().toISOString()});lsSet(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,30)));}catch(e){}
     }catch(e){console.warn('notification failed',e);}
   });
 }
@@ -126,7 +126,12 @@ function openFocus(key){
   // Starting a new session over an old one records the old one first, so the
   // log never loses a session.
   if(focusState) recordFocusSession(false);
-  focusState={key:String(it.key),dateKey:viewK,title:it.b.ti,startSec:toMinutes(it.b.s)*60,endSec:toMinutes(it.b.e)*60,
+  const startSec=(isFinite(toMinutes(it.b.s))?toMinutes(it.b.s):0)*60;
+  const endSec=(isFinite(blockEndMin(it.b))?blockEndMin(it.b):toMinutes(it.b.s)+60)*60;
+  const startM=(typeof startMomentFor==='function')?startMomentFor(viewK,it.b):null;
+  const endM=(typeof endMomentFor==='function')?endMomentFor(viewK,it.b):null;
+  focusState={key:String(it.key),dateKey:viewK,title:it.b.ti,startSec:startSec,endSec:endSec,
+    plannedStart:startM?startM.getTime():0,plannedEnd:endM?endM.getTime():0,
     startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0};
   const ov=document.getElementById('focus-overlay');
   if(ov){ov.style.display='flex';const b=document.getElementById('focus-pause');if(b) b.textContent='Pause';}
@@ -194,13 +199,15 @@ function focusBreak(min){
 }
 function focusComplete(){
   if(!focusState) return;
-  const k=focusState.key, dateKey=viewK, g=baseGroupForDate(dateKey);
+  /* Round 20: the session belongs to the day it was started on, not to
+     whatever date happens to be on screen now. */
+  const k=focusState.key, dateKey=focusState.dateKey||viewK, g=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,g).find(x=>String(x.key)===k);
   recordFocusSession(true);              // completed session — logged as ✓
   focusState=null;
   const ov=document.getElementById('focus-overlay');
   if(ov) ov.style.display='none';
-  if(it&&!isReadOnlyDate(dateKey)){ toggleTask(k); }
+  if(it&&!isReadOnlyDate(dateKey)){ toggleTask(k,false,dateKey); }
 }
 function updateFocusUI(){
   if(!focusState) return;
@@ -221,9 +228,16 @@ function updateFocusUI(){
     if(sub) sub.textContent='Paused';
     return;
   }
-  const total=Math.max(0,focusState.endSec-focusState.startSec);
-  const elapsed=Math.max(0,n*60-focusState.startSec);
-  const left=Math.max(0,total-elapsed);
+  /* Real moments, so an overnight block keeps counting after midnight. */
+  const totalSec=focusState.plannedStart&&focusState.plannedEnd
+    ? Math.max(0,(focusState.plannedEnd-focusState.plannedStart)/1000)
+    : Math.max(0,focusState.endSec-focusState.startSec);
+  const nowSec=focusState.plannedStart
+    ? (Date.now()-focusState.plannedStart)/1000
+    : (n*60-focusState.startSec);
+  const elapsed=Math.max(0,Math.min(totalSec,nowSec));
+  const total=totalSec;
+  const left=Math.max(0,Math.round(totalSec-elapsed));
   el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
   if(sub) sub.textContent=total?Math.min(100,Math.round(elapsed/total*100))+'% of the planned block':'Free-form focus';
 }
@@ -411,8 +425,11 @@ function buildICS(){
   Object.keys(D).forEach(g=>{
     const days=Array.isArray(dayGroups[g])?dayGroups[g]:((dayGroups[g]&&dayGroups[g].days)||[]);
     (D[g].blocks||[]).forEach((b,i)=>{
-      if(!b.ti||toMinutes(b.s)===null) return;
-      const s=toMinutes(b.s), e=blockEndMin(b);
+      if(!b.ti||!isFinite(toMinutes(b.s))) return;
+      const s=toMinutes(b.s);
+      /* never export NaN or a zero-length event */
+      const eRaw=blockEndMin(b);
+      const e=(isFinite(eRaw)&&eRaw>s)?eRaw:s+60;
       const byday=days.map(d=>DAYCODES[d]).filter(Boolean);
       // first occurrence on/after today that matches one of the group's days
       let first=null;
@@ -436,9 +453,11 @@ function buildICS(){
   });
   Object.keys(dayTasks).forEach(k=>{
     (dayTasks[k]||[]).forEach(t=>{
-      if(!t.ti||toMinutes(t.s)===null) return;
+      if(!t.ti||!isFinite(toMinutes(t.s))) return;
       const d=parseLocalDate(k);
-      const s=toMinutes(t.s), e=blockEndMin(t);
+      const s=toMinutes(t.s);
+      const eRaw=blockEndMin(t);
+      const e=(isFinite(eRaw)&&eRaw>s)?eRaw:s+60;
       lines.push('BEGIN:VEVENT');
       lines.push('UID:day-'+k+'-'+String(t.id||'')+'@scheduler.local');
       lines.push('DTSTAMP:'+icsDate(new Date()));
@@ -711,14 +730,14 @@ const SYNC_META_KEY='sched_sync_meta_v1';
 const PENDING_WRITES_KEY='sched_pending_writes_v1';
 function loadSyncMeta(){try{const r=localStorage.getItem(SYNC_META_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object')?{lastAt:p.lastAt||null,error:p.error||null}:{lastAt:null,error:null};}catch(e){return{lastAt:null,error:null}}}
 let syncMeta=loadSyncMeta();
-function saveSyncMeta(){try{localStorage.setItem(SYNC_META_KEY,JSON.stringify(syncMeta));}catch(e){}}
+function saveSyncMeta(){try{lsSet(SYNC_META_KEY,JSON.stringify(syncMeta));}catch(e){}}
 function persistPendingWrites(){
   try{
     const keys=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt');
     if(!keys.length){localStorage.removeItem(PENDING_WRITES_KEY);return;}
     const plain={};
     keys.forEach(k=>{plain[k]=pendingCloudWrites[k];});
-    localStorage.setItem(PENDING_WRITES_KEY,JSON.stringify(plain));
+    lsSet(PENDING_WRITES_KEY,JSON.stringify(plain));
   }catch(e){}
 }
 function loadPendingWrites(){
@@ -801,7 +820,13 @@ function pruneHistory(){
     const d=String(k).slice(0,10);
     return /^\d{4}-\d{2}-\d{2}$/.test(d)&&d<cutoff;
   });
-  if(!todo.length&&!staleChecks.length) return 0;
+  /* lateMarks are keyed "date#position", so they never matched the date map
+     above and were never removed — the thinned day kept its detail for ever. */
+  const staleLate=Object.keys(lateMarks||{}).filter(k=>{
+    const d=String(k).slice(0,10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d)&&d<cutoff;
+  });
+  if(!todo.length&&!staleChecks.length&&!staleLate.length) return 0;
 
   historyPruning=true;
   try{
@@ -813,7 +838,10 @@ function pruneHistory(){
       if(sc.total>0) scoreArchive[k]={done:sc.done,total:sc.total};
       const g=baseGroupForDate(k);
       const blockCount=(D&&D[g]&&Array.isArray(D[g].blocks))?D[g].blocks.length:0;
-      const bits=packDayBits(store[k],blockCount);
+      /* …and the one-day tasks of that date are packed after the recurring
+         ones, so their ticks survive thinning too. */
+      const onceIds=(Array.isArray(dayTasks[k])?dayTasks[k]:[]).map(t=>t&&t.id).filter(Boolean);
+      const bits=packDayBits(store[k],blockCount,onceIds);
       if(bits) ticksPacked[k]=bits;
     });
     /* 3: only now is the detail removed. */
@@ -824,6 +852,8 @@ function pruneHistory(){
     });
     staleChecks.forEach(k=>{delete checkStates[k];});
     if(staleChecks.length) saveCheckStates();
+    staleLate.forEach(k=>{delete lateMarks[k];});
+    if(staleLate.length) saveLateMarks();
 
     historyMeta={
       v:1,
@@ -1050,7 +1080,7 @@ function loadPrefs(){
 }
 let prefs=loadPrefs();
 function savePrefs(sync){
-  try{localStorage.setItem(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
+  try{lsSet(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
   if(sync!==false) cloudSyncField('prefs',prefs);
 }
 function setPref(patch,rerender){
@@ -1453,12 +1483,12 @@ function renderWeekView(){
     const shown=taskSearch.trim()?items.filter(it=>taskMatchesSearch(it,taskSearch.trim().toLowerCase())):items;
     const sc=getDayScore(k);
     const isToday=k===todayK;
-    const rows=shown.length?shown.slice(0,12).map(it=>{
+    const rows=shown.length?(shown.slice(0,12).map(it=>{
       const st=statusFor(k,it.key,it.b,g);
       const cls=(st==='done'||st==='done-late'||st==='done-locked')?'done':((st==='missed'||st==='missed-late')?'missed':'');
       const cat=getCatByVal(it.b.c);
       return `<div class="wk-item ${cls}" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><span class="t">${fmtTime(it.b.s)} · ${escapeHtml(cat.label)}</span>${escapeHtml(it.b.ti)}</div>`;
-    }).join(''):`<div class="wk-empty">${items.length?'No matches':'Nothing planned'}</div>`;
+    }).join('')+(shown.length>12?`<button class="wk-more" type="button" onclick="setViewDate('${k}')">+${shown.length-12} more</button>`:'')):`<div class="wk-empty">${items.length?'No matches':'Nothing planned'}</div>`;
     return `<div class="wk-col${isToday?' is-today':''}">
       <button class="wk-head" type="button" onclick="setViewDate('${k}')" aria-label="Open ${escapeAttr(fmtDateLabel(k))}">
         <span class="wk-day">${WEEKDAY_NAMES[parseLocalDate(k).getDay()]}</span>
@@ -1483,7 +1513,7 @@ function renderCalendarView(){
     const sc=inMonth?getDayScore(k):{done:0,total:0,ratio:0};
     const pct=sc.total?Math.round(sc.ratio*100):null;
     const cls='cal-cell'+(inMonth?'':' out')+(k===todayK?' today':'');
-    const pctCls=pct===null?'none':(pct>=80?'':(pct>=40?'low':'low'));
+    const pctCls=pct===null?'none':(pct>=80?'':(pct>=40?'mid':'low'));
     cells.push(`<div class="${cls}" ${inMonth?`role="button" tabindex="0" onclick="openDayFromCalendar('${k}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDayFromCalendar('${k}')}" aria-label="${escapeAttr(fmtDateLabel(k)+(pct===null?'':', '+pct+'% complete'))}"`:'aria-hidden="true"'}>
       <span class="dn">${d.getDate()}</span>${inMonth?`<span class="pct ${pctCls}">${pct===null?'—':pct+'%'}</span>`:''}</div>`);
   }
@@ -1636,6 +1666,9 @@ function saveQuickAdd(){
   if(scope==='once'){
     const date=val('qa-date');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return quickAddError('Pick a date for the one-day task.');
+    /* A task written into the past can never be ticked and would change the
+       score that day already recorded, so it is refused here. */
+    if(date<todayK) return quickAddError('That date is in the past — pick today or a later day.');
     const before=deepClone(dayTasks);
     const task=Object.assign({id:newTempId(),s:s,e:e,ti:title,d:'',c:cat},JSON.parse(JSON.stringify(extra)));
     if(!Array.isArray(dayTasks[date])) dayTasks[date]=[];
@@ -1807,7 +1840,13 @@ function rowToolsHTML(it,dateKey,groupName,status,readOnly){
 const CHECK_STATES_KEY='sched_check_states_v1';
 function loadCheckStates(){try{const r=localStorage.getItem(CHECK_STATES_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object'&&!Array.isArray(p))?p:{}}catch(e){return{}}}
 let checkStates=loadCheckStates();
-function saveCheckStates(){try{localStorage.setItem(CHECK_STATES_KEY,JSON.stringify(checkStates));}catch(e){}}
+function saveCheckStates(){
+  try{lsSet(CHECK_STATES_KEY,JSON.stringify(checkStates));}catch(e){}
+  /* Round 20: the ticks used to stay on this device only — the checklist text
+     synced (it lives on the task) but every item came up unticked on the next
+     device. Additive cloud field, like pins/freezes. */
+  if(typeof cloudSyncField==='function') cloudSyncField('checkStates',checkStates);
+}
 function checkKey(dateKey,key,i){return dateKey+'#'+key+'#'+i;}
 function toggleCheckState(dateKey,key,i){
   const k=checkKey(dateKey,key,i);
@@ -1847,7 +1886,7 @@ function toggleTaskDetails(dateKey,key){
 const REMINDERS_KEY='sched_reminders_v1';
 function loadReminders(){try{const r=localStorage.getItem(REMINDERS_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object'&&!Array.isArray(p))?p:{}}catch(e){return{}}}
 let reminders=loadReminders();
-function saveReminders(){try{localStorage.setItem(REMINDERS_KEY,JSON.stringify(reminders));}catch(e){}cloudSyncField('reminders',reminders);}
+function saveReminders(){try{lsSet(REMINDERS_KEY,JSON.stringify(reminders));}catch(e){}cloudSyncField('reminders',reminders);}
 function reminderKey(dateKey,key){return dateKey+'#'+key;}
 function reminderOn(dateKey,key){return !!reminders[reminderKey(dateKey,key)];}
 function toggleReminder(dateKey,key){
@@ -1873,7 +1912,7 @@ function toggleReminder(dateKey,key){
 const SKIPPED_KEY='sched_skipped_v1';
 function loadSkipped(){try{const r=localStorage.getItem(SKIPPED_KEY);const p=r?JSON.parse(r):{};return (p&&typeof p==='object'&&!Array.isArray(p))?p:{}}catch(e){return{}}}
 let skipped=loadSkipped();
-function saveSkipped(){try{localStorage.setItem(SKIPPED_KEY,JSON.stringify(skipped));}catch(e){}cloudSyncField('skipped',skipped);}
+function saveSkipped(){try{lsSet(SKIPPED_KEY,JSON.stringify(skipped));}catch(e){}cloudSyncField('skipped',skipped);}
 function isSkipped(dateKey,key){return !!skipped[dateKey+'#'+key];}
 /* ── reschedule a missed/undone task ───────────────────────────
    The user picks the new day AND the new time. Only future moments are
@@ -2080,6 +2119,47 @@ function carryForwardTo(dateKey,key,mode){
   toast('Marked as skipped — it stays missed in the record.');
 }
 
+/* ── orphaned per-task state ──────────────────────────────────────
+   Pins, reminders, skip marks, late marks and checklist ticks are keyed by a
+   task id (or by date + position). When a task is deleted, moved to another
+   container or replaced, those keys stayed behind for ever: they grew the
+   cloud document and — because ids can be reused by a restored backup — could
+   even attach an old tick to a new task. This drops the ones whose task is
+   gone. */
+function liveTaskIds(){
+  const ids=Object.create(null);
+  Object.keys(D||{}).forEach(g=>{
+    const blocks=(D[g]&&Array.isArray(D[g].blocks))?D[g].blocks:[];
+    blocks.forEach(b=>{if(b&&typeof b.id==='string'&&b.id) ids[b.id]=true;});
+  });
+  Object.keys(dayTasks||{}).forEach(k=>{
+    (Array.isArray(dayTasks[k])?dayTasks[k]:[]).forEach(t=>{if(t&&t.id) ids[String(t.id)]=true;});
+  });
+  return ids;
+}
+function pruneOrphanState(){
+  if(applyingRemote) return false;
+  const ids=liveTaskIds();
+  let pinsChanged=false,touched=false;
+  Object.keys(pins||{}).forEach(id=>{if(!ids[id]){delete pins[id];pinsChanged=true;}});
+  if(pinsChanged){savePinsLocal();if(typeof cloudSyncField==='function') cloudSyncField('pins',pins);}
+  const pruneMap=obj=>{
+    if(!obj||typeof obj!=='object') return;
+    Object.keys(obj).forEach(k=>{
+      const m=/^(\d{4}-\d{2}-\d{2})#([^#]+)/.exec(k);
+      if(!m) return;
+      const key=m[2];
+      if(/^\d+$/.test(key)) return;          // a recurring position: remap handles it
+      if(!ids[key]){delete obj[k];touched=true;}
+    });
+  };
+  pruneMap(reminders);pruneMap(skipped);pruneMap(checkStates);pruneMap(lateMarks);
+  if(touched){
+    saveReminders();saveSkipped();saveCheckStates();saveLateMarks();
+  }
+  return pinsChanged||touched;
+}
+
 /* ── templates ───────────────────────────────────────────────── */
 const TEMPLATES_KEY='sched_templates_v1';
 function loadTemplates(){
@@ -2090,7 +2170,7 @@ function loadTemplates(){
   }catch(e){return[]}
 }
 let templates=loadTemplates();
-function saveTemplates(){try{localStorage.setItem(TEMPLATES_KEY,JSON.stringify(templates));}catch(e){}cloudSyncField('templates',templates);}
+function saveTemplates(){try{lsSet(TEMPLATES_KEY,JSON.stringify(templates));}catch(e){}cloudSyncField('templates',templates);}
 function openSaveTemplate(){
   const html=`<div class="ed-edit-panel" style="max-width:400px;">
     <div class="ed-list-title" style="margin-bottom:8px;">Save this routine as a template</div>

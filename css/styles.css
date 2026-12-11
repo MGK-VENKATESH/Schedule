@@ -799,6 +799,9 @@ body[data-contrast="high"] .bd,body[data-contrast="high"] .stat-sub,body[data-co
 .wk-item.done{opacity:0.7;text-decoration:line-through;border-left-color:#2adc9e;}
 .wk-item.missed{border-left-color:#d94f6e;color:#e8a3b3;}
 .wk-item .t{display:block;font-family:'JetBrains Mono',monospace;font-size:9px;color:#6a8aaa;}
+/* the week card stops at 12 rows and says how many are hidden (the button opens that day) */
+.wk-more{font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:0.4px;color:#7fa3c4;background:rgba(92,232,255,0.07);border:1px dashed rgba(92,232,255,0.3);border-radius:7px;padding:5px 7px;cursor:pointer;text-align:left;}
+.wk-more:hover,.wk-more:focus-visible{color:#c8e9ff;border-color:rgba(92,232,255,0.55);}
 .wk-empty{font-size:11px;color:#5a7a9a;font-style:italic;}
 .cal-view{margin-bottom:18px;}
 .cal-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;}
@@ -813,7 +816,10 @@ body[data-contrast="high"] .bd,body[data-contrast="high"] .stat-sub,body[data-co
 .cal-cell.today{box-shadow:0 0 0 2px rgba(92,232,255,0.5) inset;}
 .cal-cell .dn{font-family:'JetBrains Mono',monospace;font-size:10.5px;}
 .cal-cell .pct{font-size:8.5px;color:#2adc9e;letter-spacing:0.3px;}
-.cal-cell .pct.low{color:#e0a75c;}
+/* Round 20: three honest bands — strong (green), middling (amber), thin (red) —
+   instead of collapsing everything below 80% into one amber label. */
+.cal-cell .pct.mid{color:#e0a75c;}
+.cal-cell .pct.low{color:#ff8aa4;}
 .cal-cell .pct.none{color:#5a7a9a;}
 
 /* toasts */

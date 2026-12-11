@@ -308,6 +308,52 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   The records dialog shows “Freezes used this month: 0/1”, and using one is
   undoable.
 
+* **Round 20 — the small print is now honest.**
+  * **Ticks follow their task.** Completion, late marks, reminders, checklist
+    ticks and skip marks are stored by a recurring task's *position* inside its
+    day group, so inserting, deleting or re-sorting a task in the editor used to
+    leave a tick on whoever now sat in that slot. Saving the editor (and undoing
+    it) now rewrites those keys through each task's stable `id`: a tick moves
+    with its task, and a deleted task takes its own state with it. The stored
+    shapes are unchanged — nothing is re-keyed by id on disk.
+  * **A rescheduled copy keeps its whole history** across a reload: `moved`
+    keeps `fromId`/`fromKey` through `normalizeDayTasks`, and **undo** restores
+    the day groups along with the schedule.
+  * **A scope switch keeps the details.** Turning a one-day task into a
+    repeating one (or back) no longer drops its notes, links, checklist or pin.
+  * **Times are validated, not assumed.** The editor refuses a start/end that
+    is not a real `HH:MM` (and an empty task name) with a toast, and a block
+    whose times were cleared elsewhere renders `--:--` instead of
+    `12:undefined AM`. The duration badge, the NOW bar and the calendar export
+    treat a missing end as “one hour later”, so no `NaN` can reach an `.ics`
+    file.
+  * **No new tasks in the past.** Quick add and the editor refuse a one-day
+    task dated before today, because such a task can never be ticked and would
+    rewrite a day whose score is already recorded.
+  * **Reset leaves no per-task detail** — late marks, checklist ticks,
+    reminders and skip marks are cleared with the tasks they belong to — and
+    **orphaned state is pruned**: pins, reminders, skips and ticks whose task no
+    longer exists are dropped at startup and after every editor save.
+  * **A full device says so.** Every `localStorage` write goes through one
+    helper: a `QuotaExceededError` now raises a single toast (export a backup,
+    clear old snapshots) instead of being swallowed while the UI said “saved”;
+    the core saves retry once after dropping the snapshots.
+  * **Checklist ticks sync.** `sched_check_states_v1` → `checkStates` is an
+    additive cloud field, so a second device shows the ticks as well as the text.
+  * **Focus keeps its day.** Finishing a focus session ticks the date the
+    session started on, never the date that happens to be on screen, and the
+    session timer counts real moments (an overnight block keeps running after
+    midnight).
+  * **Smaller truths:** a day-group tab always opens today or the next
+    occurrence instead of a past day; the week card says “+N more” instead of
+    silently hiding rows; the calendar shows three bands (strong / middling /
+    thin) instead of collapsing everything under 80% into one; the decorative
+    rain stops for *Preferences → Animations = reduced/off*, for
+    `prefers-reduced-motion`, and while the tab is hidden; every category
+    colour is validated before it reaches a `style` attribute; the Google avatar
+    URL is escaped, and a failed sign-in prints plain text (no `innerHTML`, no
+    blocking `alert()`).
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:
@@ -334,6 +380,11 @@ tasks (escaped, with `javascript:` links dropped), that a 23:30 → 00:30 task i
 saved as an overnight block (while start = end is still refused), that Undo
 switches itself off after 15 s without a reload, and that a task accepts exactly
 one reschedule — with the button coming back when the copy is deleted.
+Round-20 suite **AG** covers the positions-follow-tasks remap, the tolerant
+times, the past-date refusals, the quota toast, `checkStates` in the cloud
+document, a focus session that ticks its own day, the overnight focus timer, a
+hostile category colour, the “+N more” row, the future-only group tabs, the
+rain's motion guards, the escaped avatar URL and the orphan pruning.
 
 ## 6. Data safety
 
@@ -383,3 +434,7 @@ one reschedule — with the button coming back when the copy is deleted.
   Settings → Snapshots.
 * Export is read-only. Only a confirmed **Restore** or **Reset** ever replaces
   data. Reset still keeps the streak and the streak/heatmap map.
+* Round 20 adds **no new localStorage keys**. The only storage change is
+  behavioural: writes go through `lsSet()`, which reports a full device instead
+  of swallowing the error, and the existing `sched_check_states_v1` gains an
+  additive top-level cloud field (`checkStates`) next to `pins`/`reminders`.
