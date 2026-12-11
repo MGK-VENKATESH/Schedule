@@ -77,6 +77,27 @@ function setSyncStatus(state,label,detail){
   lbl.textContent=label||{offline:'Local only',syncing:'Syncing…',synced:'Synced',err:'Sync failed'}[state]||'';
 }
 
+/* Firestore refuses a document over 1 MiB. We stop well before that: the write
+   is held (queued, never dropped) and the chip offers the history thinners. */
+const CLOUD_DOC_SOFT_MAX=950*1024;
+function utf8Bytes(str){
+  const s=String(str);
+  try{return new TextEncoder().encode(s).length;}catch(e){return s.length;}
+}
+function cloudDocSizeBytes(){
+  try{
+    const probe={
+      categories:categories.map(normalizeCategory),
+      dayGroups:dayGroups, schedule:D, completion:store, dayTasks:dayTasks,
+      scoreArchive:scoreArchive, lateMarks:lateMarks, quote:getQuoteState(),
+      prefs:prefs, templates:templates, reminders:reminders, skipped:skipped,
+      pins:pins, focusLog:focusLog, streakRecords:streakRecords, freezes:freezes,
+      ticksPacked:ticksPacked, historyMeta:historyMeta
+    };
+    return utf8Bytes(JSON.stringify(probe));
+  }catch(e){return 0;}
+}
+
 function cloudSyncField(path,value){
   if(applyingRemote) return; // came from the cloud, not a local edit — never echo it back
   if(!dbRef) return; // not signed in yet / cloud not configured — local save above still happened
@@ -91,6 +112,13 @@ function flushCloudWrites(){
   clearTimeout(cloudWriteTimer);
   cloudWriteTimer=null;
   if(!dbRef){flushInFlight=false;return;}
+  const size=cloudDocSizeBytes();
+  if(size>CLOUD_DOC_SOFT_MAX){
+    /* Keep everything queued: nothing is lost, and pruning makes it sendable. */
+    flushInFlight=false;
+    setSyncStatus('err','History full — thin it',Math.round(size/1024)+' KB');
+    return;
+  }
   const writes=pendingCloudWrites;
   pendingCloudWrites={};
   if(Object.keys(writes).length===0){flushInFlight=false;return;}
@@ -198,6 +226,10 @@ function applyCloudDataInner(data){
   if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLogLocal();}
   if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecordsLocal();}
   if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezesLocal();}
+  /* Round-17 fields: additive, absent means "leave as is" (an older document
+     simply has no packed history and keeps whatever this device already has). */
+  if(data.ticksPacked&&typeof data.ticksPacked==='object'&&!Array.isArray(data.ticksPacked)){ticksPacked=normalizePackedTicks(data.ticksPacked);savePackedTicks();}
+  if(data.historyMeta!==undefined){historyMeta=normalizeHistoryMeta(data.historyMeta);saveHistoryMeta();}
   if(typeof viewK!=='undefined' && viewK!==todayK) active=baseGroupForDate(viewK);
   if(!D[active]||!dayGroups[active]) active=todayDayType;
 }
@@ -225,7 +257,8 @@ const APP_LOCAL_KEYS=['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','s
   'sched_groups_v1','sched_score_archive_v1','sched_late_marks_v1','sched_prefs_v1','sched_templates_v1',
   'sched_reminders_v1','sched_skipped_v1','sched_check_states_v1','sched_snapshots_v1','sched_sync_meta_v1',
   'sched_pending_writes_v1','mc_quote_state_v1','sched_pins_v1','sched_focus_log_v1',
-  'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1'];
+  'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1',
+  'sched_ticks_packed_v1','sched_history_meta_v1'];
 let importPendingUser=null;
 
 function localOwner(){
@@ -333,6 +366,8 @@ function buildBlankCloudDoc(){
     focusLog:[],
     streakRecords:{best:0,bestEnd:null,breaks:[],recoveries:[],updatedAt:0},
     freezes:{},
+    ticksPacked:{},
+    historyMeta:null,
     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -396,6 +431,9 @@ function buildInitialCloudDoc(){
     focusLog:focusLog,
     streakRecords:streakRecords,
     freezes:freezes,
+    // Round-17 history thinning: scores stay in scoreArchive, packed detail here.
+    ticksPacked:ticksPacked,
+    historyMeta:historyMeta,
     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -471,7 +509,7 @@ function confirmRestoreDeviceBackup(){
     ['lateMarks','sched_late_marks_v1'],['prefs','sched_prefs_v1'],['templates','sched_templates_v1'],
     ['reminders','sched_reminders_v1'],['skipped','sched_skipped_v1'],['pins','sched_pins_v1'],
     ['focusLog','sched_focus_log_v1'],['streakRecords','sched_streak_records_v1'],['freezes','sched_freezes_v1'],
-    ['quote','mc_quote_state_v1']];
+    ['quote','mc_quote_state_v1'],['ticksPacked','sched_ticks_packed_v1'],['historyMeta','sched_history_meta_v1']];
   APP_LOCAL_KEYS.forEach(k=>{
     if(k==='sched_pending_writes_v1'||k==='sched_sync_meta_v1'||k===LOCAL_OWNER_KEY||k==='sched_snapshots_v1') return;
     if(typeof b.data[k]==='string'){try{localStorage.setItem(k,b.data[k]);}catch(e){}}
@@ -515,6 +553,12 @@ function startCloudListener(){
     applyCloudData(incoming);
     syncMeta.lastAt=Date.now();syncMeta.error=null;saveSyncMeta();refreshSyncChip();
     if(appStarted){renderLegend();renderTabs();renderDateBar();render();renderStreak();}
+    /* The window is account-wide, so every device applies it after a sync. */
+    try{
+      if(typeof maybePruneHistory==='function'&&maybePruneHistory()>0){
+        renderLegend();renderTabs();renderDateBar();render();renderStreak();
+      }
+    }catch(e){}
   },err=>{
     console.error('Cloud sync listener error:',err);
     setSyncStatus('err','Listener error',(err&&err.code)||'');

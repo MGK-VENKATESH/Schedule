@@ -1158,3 +1158,17 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
 .qa-error{font-size:11.5px;color:#ff8aa4;min-height:16px;margin-top:8px;}
 .qa-note{font-size:11px;color:#6a8aaa;line-height:1.5;margin-top:6px;}
 @media (max-width:520px){.qa-grid{grid-template-columns:1fr;}}
+
+/* ── round 17: history thinning (read-only day + storage readout) ── */
+.hist-strip{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;
+  margin:0 0 10px;padding:10px 14px;border-radius:12px;
+  border:1px solid rgba(255,195,107,0.28);background:rgba(255,195,107,0.06);}
+.hist-strip .hist-t{font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:1.6px;
+  text-transform:uppercase;color:#ffc36b;flex:0 0 auto;}
+.hist-strip .hist-s{font-size:11.5px;line-height:1.5;color:#a8bdd2;}
+.size-bar{height:6px;border-radius:4px;background:rgba(255,255,255,0.07);overflow:hidden;margin:2px 0 12px;}
+.size-bar i{display:block;height:100%;background:linear-gradient(90deg,#2aaa8e,#5ce8ff);border-radius:4px;}
+.size-bar.is-half i{background:linear-gradient(90deg,#c9893a,#ffc36b);}
+.size-bar.is-full i{background:linear-gradient(90deg,#b13a52,#ff8aa4);}
+.switch-row{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--text-dim);cursor:pointer;}
+.switch-row input{width:15px;height:15px;accent-color:#2adc9e;cursor:pointer;}

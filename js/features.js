@@ -766,6 +766,119 @@ function retrySyncNow(){
   flushCloudWrites();
   toast('Retrying sync…');
 }
+/* ── history thinning: keep the score, pack the detail ────────────
+   Runs on boot, after a cloud document is applied, when the window changes and
+   from the Settings button. Order matters and is the whole safety story:
+     1. freeze   the day's score into scoreArchive (the same number the heatmap
+                 is showing right now — getDayScore is the single source);
+     2. pack     the day's ticks into ticksPacked (one char per block index);
+     3. delete   completion / dayTasks / lateMarks / check-states for that day.
+   Never today, never inside the window, never when the window is "Everything".
+   A second run does nothing (idempotent). */
+const HISTORY_WINDOW_DAYS={'6m':182,'1y':365,'3y':1095};
+function historyWindowLabel(w){
+  return {'6m':'6 months','1y':'1 year','3y':'3 years','forever':'Everything'}[w]||'3 years';
+}
+function historyCutoffKey(win){
+  const days=HISTORY_WINDOW_DAYS[win||prefs.historyWindow];
+  if(!days) return '';
+  const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-days);
+  return todayKey(d);
+}
+let historyPruning=false;
+function pruneHistory(){
+  if(historyPruning||applyingRemote) return 0;
+  const cutoff=historyCutoffKey();
+  if(!cutoff) return 0;
+  const dayKeys=new Set();
+  [store,dayTasks,lateMarks].forEach(map=>{
+    Object.keys(map||{}).forEach(k=>{
+      if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&k<cutoff&&k!==todayK) dayKeys.add(k);
+    });
+  });
+  const todo=Array.from(dayKeys).sort();
+  const staleChecks=Object.keys(checkStates||{}).filter(k=>{
+    const d=String(k).slice(0,10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d)&&d<cutoff;
+  });
+  if(!todo.length&&!staleChecks.length) return 0;
+
+  historyPruning=true;
+  try{
+    try{captureSnapshot('Before thinning history');}catch(e){}
+    /* 1 + 2: freeze and pack while the detail still exists. */
+    todo.forEach(k=>{
+      let sc={done:0,total:0};
+      try{sc=getDayScore(k)||sc;}catch(e){}
+      if(sc.total>0) scoreArchive[k]={done:sc.done,total:sc.total};
+      const g=baseGroupForDate(k);
+      const blockCount=(D&&D[g]&&Array.isArray(D[g].blocks))?D[g].blocks.length:0;
+      const bits=packDayBits(store[k],blockCount);
+      if(bits) ticksPacked[k]=bits;
+    });
+    /* 3: only now is the detail removed. */
+    todo.forEach(k=>{
+      if(store[k]) delete store[k];
+      if(dayTasks[k]) delete dayTasks[k];
+      if(lateMarks[k]) delete lateMarks[k];
+    });
+    staleChecks.forEach(k=>{delete checkStates[k];});
+    if(staleChecks.length) saveCheckStates();
+
+    historyMeta={
+      v:1,
+      window:prefs.historyWindow,
+      packedFrom:(historyMeta&&historyMeta.packedFrom)?historyMeta.packedFrom:(todo[0]||''),
+      packedTo:todo.length?todo[todo.length-1]:((historyMeta&&historyMeta.packedTo)||''),
+      lastPruneAt:Date.now(),
+      thinnedDays:((historyMeta&&historyMeta.thinnedDays)||0)+todo.length
+    };
+    saveStore(store);cloudSyncField('completion',store);
+    saveDayTasks();
+    saveLateMarks();
+    saveScoreArchive();
+    savePackedTicks();
+    saveHistoryMeta();
+    return todo.length;
+  }finally{
+    historyPruning=false;
+  }
+}
+function maybePruneHistory(){
+  if(!prefs.historyThin) return 0;
+  if(prefs.historyWindow==='forever') return 0;
+  return pruneHistory();
+}
+function setHistoryThin(on){
+  prefs.historyThin=!!on;
+  savePrefs();
+  let thinned=0;
+  if(prefs.historyThin) thinned=maybePruneHistory();
+  renderEditorSection();
+  render();renderStreak();
+  if(!prefs.historyThin) toast('History detail is kept forever — nothing is thinned.');
+  else if(thinned) toast(thinned+' old day'+(thinned===1?'':'s')+' thinned to daily scores.');
+  else toast('History thinning on — '+historyWindowLabel(prefs.historyWindow)+' of detail kept.');
+}
+function setHistoryWindow(w){
+  const ok=['6m','1y','3y','forever'].includes(w)?w:'3y';
+  prefs.historyWindow=ok;
+  savePrefs();
+  const thinned=maybePruneHistory();
+  renderEditorSection();
+  render();renderStreak();
+  toast('Keeping task detail for '+historyWindowLabel(ok)+(thinned?(' — '+thinned+' older day'+(thinned===1?'':'s')+' thinned'):'')+'.');
+}
+function thinHistoryNow(){
+  const cutoff=historyCutoffKey();
+  if(!cutoff){toast('The window is “Everything” — nothing is eligible for thinning.');return;}
+  const n=pruneHistory();
+  renderEditorSection();
+  render();renderStreak();
+  if(n>0) toast(n+' day'+(n===1?'':'s')+' thinned to daily scores — scores and streaks are unchanged.');
+  else toast('Nothing is older than '+historyWindowLabel(prefs.historyWindow)+'.');
+}
+
 function showConflict(remote){
   conflictRemote=remote;
   const el=document.getElementById('conflict-banner');
@@ -875,7 +988,9 @@ const DEFAULT_PREFS={
   goals:{weeklyHours:10,weeklyTasks:20}, trendWeeks:8,
   quiet:{on:false,from:'22:00',to:'07:00'}, reminders:false,
   carryForward:'leave', gcalClientId:'', gcalOn:false,
-  autoFreeze:false
+  autoFreeze:false,
+  /* round 17 — history thinning (A): on by default, three years of task detail. */
+  historyThin:true, historyWindow:'3y'
 };
 /* Cards that can be hidden individually from Settings → Home cards.
    The streak heatmap is deliberately not in this list. */
@@ -924,6 +1039,9 @@ function normalizePrefs(raw){
   if(typeof raw.gcalClientId==='string'&&/^[\w.-]+\.apps\.googleusercontent\.com$/.test(raw.gcalClientId.trim())) out.gcalClientId=raw.gcalClientId.trim();
   out.gcalOn=!!raw.gcalOn;
   out.autoFreeze=!!raw.autoFreeze;   // additive: absent means off
+  /* additive: absent means "thin after 3 years", which is the shipped default */
+  out.historyThin=(raw.historyThin===undefined)?true:!!raw.historyThin;
+  out.historyWindow=['6m','1y','3y','forever'].includes(raw.historyWindow)?raw.historyWindow:'3y';
   return out;
 }
 function loadPrefs(){
@@ -1579,7 +1697,8 @@ function togglePin(dateKey,key){
   render();
   toast((had?'Unpinned — back in time order: ':'Pinned to the top: ')+taskTitleOf(it));
 }
-function rowToolsHTML(it,dateKey,groupName,status){
+function rowToolsHTML(it,dateKey,groupName,status,readOnly){
+  if(readOnly) return '';   // a thinned historical day has no actions left
   const isToday=dateKey===todayK;
   const open=status==='open';
   const done=(status==='done'||status==='done-late'||status==='done-locked');

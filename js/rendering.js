@@ -246,9 +246,15 @@ function render(){
   }
   document.getElementById('stats').innerHTML=statsHTML;
 
+  /* A thinned day has packed ticks but no live completion entry: it is shown
+     read-only, coloured from the packed bits, with its score kept. */
+  const packedBits=(typeof ticksPacked!=='undefined'&&ticksPacked[viewK]&&!store[viewK])?ticksPacked[viewK]:'';
   const dayListHTML=items.length?items.map(it=>{
     const b=it.b;
-    const status=statusFor(viewK,it.key,b,groupName);
+    let status=statusFor(viewK,it.key,b,groupName);
+    if(packedBits&&/^\d+$/.test(String(it.key))){
+      status=packedBitAt(packedBits,Number(it.key))?'done-locked':'missed';
+    }
     const isTracked=trackedCats.has(b.c);
     const cat=getCatByVal(b.c);
     const accentStyle=`style="--accent:${cat.color}"`;
@@ -286,7 +292,7 @@ function render(){
       lateBtn=`<button class="late-btn" onclick="markTaskDoneLate(${jsArg(it.key)})">Mark done late</button>`;
       lateNote=`<div class="late-note">Grace period open — ${fmtDuration(Math.max(0,left))} left (${LATE_GRACE_MIN/60}h after ${fmtTime(b.e)}).</div>`;
     }
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${escapeAttr(cat.color)};color:${escapeAttr(cat.color)}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
   /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
      from EVERY repeating block and EVERY one-day task (not just the day on
@@ -295,7 +301,7 @@ function render(){
      only and are deliberately ignored by the results panel. */
   document.getElementById('blocks').innerHTML=globalSearchActive()
     ? searchPanelHTML(taskSearch.trim().toLowerCase())+'<div class="search-day-label">This day</div>'+dayListHTML
-    : dayListHTML;
+    : (packedBits?thinnedDayHTML(viewK):'')+dayListHTML;
 
   const dayViewEl=document.getElementById('day-view');
   const weekEl=document.getElementById('week-view');
@@ -338,6 +344,60 @@ function renderFilterBar(shown,total){
   const cat=getCatByVal(catFilter);
   el.style.display='flex';
   el.innerHTML=`<span class="fb-dot" style="background:${cat.color}"></span><span role="status">Showing only <b>${escapeHtml(cat.label)}</b> — ${shown} of ${total} task${total===1?'':'s'}</span><button class="clear-filter" onclick="clearCatFilter()" aria-label="Clear the category filter">CLEAR FILTER &#x2715;</button>`;
+}
+
+/* A thinned (history-only) day: the score is kept, the per-task detail is not
+   editable any more. Never let it look like a day that was simply missed. */
+function thinnedDayHTML(dateKey){
+  const sc=getDayScore(dateKey);
+  const bits=(typeof ticksPacked!=='undefined'&&ticksPacked[dateKey])?ticksPacked[dateKey]:'';
+  const total=sc.total||bits.length||0;
+  if(!total) return '';
+  const done=Math.max(0,Math.min(total,sc.done||0));
+  const pct=Math.round((done/total)*100);
+  const when=(historyMeta&&historyMeta.window)?historyWindowLabel(historyMeta.window):'3 years';
+  return `<div class="hist-strip" role="status">
+    <span class="hist-t">Historical day</span>
+    <span class="hist-s">${done} of ${total} completed · ${pct}% — task detail was thinned after ${escapeHtml(when)}, the score is kept. Ticks are read-only here.</span>
+  </div>`;
+}
+
+/* Settings → Storage & history (round 17, D): the size readout that makes the
+   1 MB ceiling visible before it is reached, plus the thinning controls. */
+function historySettingsHTML(){
+  const size=cloudDocSizeBytes();
+  const pct=Math.max(0,Math.min(100,Math.round(size/(1024*1024)*100)));
+  const kb=size/1024;
+  const sizeTxt=kb>=1024?(kb/1024).toFixed(2)+' MB':(kb<10?kb.toFixed(1):String(Math.round(kb)))+' KB';
+  const thinOn=!!prefs.historyThin;
+  const win=['6m','1y','3y','forever'].includes(prefs.historyWindow)?prefs.historyWindow:'3y';
+  const opt=(v,l)=>`<option value="${v}"${win===v?' selected':''}>${l}</option>`;
+  const hm=historyMeta;
+  const pruned=hm&&hm.thinnedDays?(`${hm.thinnedDays} day${hm.thinnedDays===1?'':'s'} thinned${hm.lastPruneAt?' · last '+escapeHtml(new Date(hm.lastPruneAt).toLocaleDateString()):''}`):'nothing thinned yet';
+  const tone=pct>=80?' is-full':(pct>=50?' is-half':'');
+  return `
+      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Storage &amp; history</div>
+      <div class="device-row"><span>Cloud copy of this account</span><span>${escapeHtml(sizeTxt)} of 1 MB · ${pct}%</span></div>
+      <div class="size-bar${tone}" role="img" aria-label="Cloud copy ${pct}% of the 1 MB document limit"><i style="width:${pct}%"></i></div>
+      <div class="device-row">
+        <span>Thin old task detail automatically</span>
+        <label class="switch-row"><input type="checkbox" id="hist-thin" ${thinOn?'checked':''} onchange="setHistoryThin(this.checked)"><span>${thinOn?'On':'Off'}</span></label>
+      </div>
+      <div class="device-row">
+        <span>Keep task detail for</span>
+        <select class="sec-select" id="hist-window" onchange="setHistoryWindow(this.value)" ${thinOn&&win!=='forever'?'':'disabled'}>
+          ${opt('6m','6 months')}${opt('1y','1 year')}${opt('3y','3 years (default)')}${opt('forever','Everything')}
+        </select>
+      </div>
+      <div class="device-row"><span>Thinned so far</span><span>${escapeHtml(pruned)}</span></div>
+      <div class="ed-backup-row" style="margin-top:10px;">
+        <button class="ed-mini-btn" type="button" onclick="thinHistoryNow()">Thin history now</button>
+      </div>
+      <div class="ed-list-sub" style="margin-top:8px;">
+        Old days keep their <b>score</b> — the heatmap, the streak and the records are unchanged — and lose only the per-task tick detail.
+        The ticks are packed into a compact string, so such a day still shows what was done, read-only, with a note saying it was thinned.
+        Nothing inside the window, and nothing from today, is ever touched. A checkpoint is saved before every thinning run.
+      </div>`;
 }
 
 function emptyDayHTML(isToday){
@@ -398,7 +458,16 @@ function liveDayScore(dateKey){
 function getDayScore(dateKey){
   const live=liveDayScore(dateKey);
   const arc=(typeof scoreArchive!=='undefined')?scoreArchive[dateKey]:null;
-  if(!arc) return live;
+  /* A thinned day whose archive entry is missing (a document written by another
+     build) is still scored from its packed ticks rather than from an empty day. */
+  if(!arc){
+    const bits=(typeof ticksPacked!=='undefined')?ticksPacked[dateKey]:null;
+    if(bits&&typeof bits==='string'&&bits.length){
+      const done=packedDoneCount(bits);
+      return {ratio:done/bits.length,done:done,total:bits.length};
+    }
+    return live;
+  }
   if(dateKey===todayK){
     // Today is scored from the schedule that is actually on screen. A frozen
     // baseline is only used when today has no tasks at all (i.e. right after a
@@ -1813,6 +1882,9 @@ function collectBackup(){
       completion:store,
       scoreArchive:scoreArchive,
       lateMarks:lateMarks,
+      // Round 17: packed detail of thinned days + what was thinned.
+      ticksPacked:ticksPacked,
+      historyMeta:historyMeta,
       quote:getQuoteState(),
       settings:{insightsMode:insightsMode},
       // Round-8 extras. Older versions simply ignore keys they do not know,
@@ -1967,6 +2039,9 @@ function applyRestore(){
     if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLog();}
     if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecords();}
     if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezes();}
+    /* Round-17 additions: absent in an older file → keep what is here. */
+    if(data.ticksPacked&&typeof data.ticksPacked==='object'&&!Array.isArray(data.ticksPacked)){ticksPacked=normalizePackedTicks(data.ticksPacked);savePackedTicks();}
+    if(data.historyMeta!==undefined){historyMeta=normalizeHistoryMeta(data.historyMeta);saveHistoryMeta();}
     Object.keys(dayGroups).forEach(k=>{
       if(!D[k]) D[k]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
       if(!Array.isArray(D[k].blocks)) D[k].blocks=[];
@@ -2178,6 +2253,8 @@ function renderSettingsSection(){
       ${(()=>{const b=readDeviceBackup();return b?`<div class="device-row"><span>Backup of ${escapeHtml(b.name||b.email||'another account')}’s device copy · ${escapeHtml(new Date(b.at).toLocaleDateString())}</span><button class="mini-tool" type="button" onclick="restoreDeviceBackup()">Restore</button></div>`:'';})()}
       <div class="ed-list-sub" style="margin-top:8px;">A second Google account signing in on this browser never inherits the previous account’s schedule: its copy is taken off the shared local storage, kept here as a backup, and the app reloads onto the new account’s own cloud document.</div>
       <div class="ed-list-sub" style="margin-top:8px;">Signing out here ends the session on this device only. Browser code cannot revoke sessions on other devices — that must be done from your Google Account page.</div>
+
+      ${historySettingsHTML()}
 
       <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Snapshots</div>
       <div class="ed-list-sub" style="margin-bottom:10px;">Automatic checkpoints are saved before reset, restore and template changes (up to ${SNAPSHOT_MAX}).</div>

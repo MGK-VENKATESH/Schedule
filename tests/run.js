@@ -634,7 +634,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v8/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v9/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -1287,6 +1287,107 @@ ok(movedRow() && !!movedRow().querySelector('.pin-tool'), 'a rescheduled task ca
 ok(movedRow() && /Rescheduled from/.test(movedRow().textContent), 'and it is marked as rescheduled');
 // a pinned store is not touched by any of this
 ok(ev(w, "Object.keys(pins).every(id=>pins[id]&&typeof pins[id].at==='number')"), 'the pin store keeps its exact shape');
+
+// ── history thinning: score kept, detail packed, day read-only ──
+section('AE. History thinning — score kept, detail packed, day read-only');
+mount();
+const oldKeys = ev(w, "[0,1,2].map(i=>todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1100-i)))").sort();
+const k0 = oldKeys[0], k1 = oldKeys[1], k2 = oldKeys[2];
+ev(w, `(function(){
+  const g=baseGroupForDate('${k0}');
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Old A',d:'',c:'study'},
+                {s:'10:00',e:'11:00',ti:'Old B',d:'',c:'study'},
+                {s:'11:00',e:'12:00',ti:'Old C',d:'',c:'study'}];
+  ensureBlockIds();
+  store={};store['${k0}']={'0':true,'1':true};store['${k1}']={'0':true};store['${k2}']={};
+  saveStore(store);
+  scoreArchive={};saveScoreArchive();
+  ticksPacked={};savePackedTicks();
+  historyMeta=null;saveHistoryMeta();
+  prefs.historyThin=true;prefs.historyWindow='3y';savePrefs(false);
+  render();
+})()`);
+
+const before0 = ev(w, `JSON.stringify(getDayScore('${k0}'))`);
+const before2 = ev(w, `JSON.stringify(getDayScore('${k2}'))`);
+eq(ev(w, 'pruneHistory()'), 3, 'every day older than three years is thinned');
+eq(ev(w, `store['${k0}']===undefined`), true, 'its ticks are gone from the live completion map');
+eq(ev(w, `scoreArchive['${k0}'].done`), 2, 'its score was frozen first (2 done)');
+eq(ev(w, `scoreArchive['${k0}'].total`), 3, 'with the same denominator the heatmap used');
+eq(ev(w, `getDayScore('${k0}')`).done + '/' + ev(w, `getDayScore('${k0}')`).total, '2/3', 'getDayScore is identical before and after');
+eq(ev(w, `JSON.stringify(getDayScore('${k0}'))`), before0, 'the whole score object is unchanged');
+eq(ev(w, `JSON.stringify(getDayScore('${k2}'))`), before2, 'a 0-of-3 day keeps its 0/3 score instead of vanishing');
+eq(ev(w, `ticksPacked['${k0}']`), '110', 'the ticks survive as packed bits');
+eq(ev(w, `ticksPacked['${k2}']`), '000', 'a day with nothing ticked still packs its denominators');
+eq(ev(w, `Object.keys(store).length`), 0, 'no old day is left in the live map');
+eq(ev(w, 'historyMeta.v'), 1, 'the thinning metadata is written');
+eq(ev(w, 'historyMeta.thinnedDays'), 3, 'and counts what it thinned');
+eq(ev(w, 'historyMeta.window'), '3y', 'and records the window used');
+eq(ev(w, 'pruneHistory()'), 0, 'a second run is a no-op (idempotent)');
+
+// the heatmap cell did not change level
+eq(ev(w, `scoreToLevel(scoreArchive['${k0}'].done,scoreArchive['${k0}'].total)`),
+   ev(w, `scoreToLevel(2,3)`), 'the heatmap level for that day is unchanged');
+
+// a day inside a 6-month window is thinned only after the window changes,
+// and it still counts for the streak through its frozen score
+ev(w, `prefs.historyWindow='6m';savePrefs(false);`);
+const mid = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-200))");
+ev(w, `(function(){
+  const g=baseGroupForDate('${mid}');
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Mid A',d:'',c:'study'},{s:'10:00',e:'11:00',ti:'Mid B',d:'',c:'study'}];
+  ensureBlockIds();store['${mid}']={'0':true,'1':true};saveStore(store);render();
+})()`);
+const metBefore = ev(w, `dayMeetsStreak('${mid}')`);
+eq(ev(w, `pruneHistory()`), 1, 'shrinking the window thins the newly eligible day');
+eq(ev(w, `dayMeetsStreak('${mid}')`), metBefore, 'the day still meets the streak rule afterwards');
+eq(ev(w, `store['${mid}']===undefined`), true, 'while its tick detail is gone');
+ev(w, `prefs.historyWindow='3y';savePrefs(false);`);
+
+// “Everything” and the off switch never thin
+const keep = ev(w, "todayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1500))");
+ev(w, `store['${keep}']={'0':true};saveStore(store);prefs.historyWindow='forever';savePrefs(false);`);
+eq(ev(w, 'maybePruneHistory()'), 0, 'a window of Everything thins nothing');
+eq(ev(w, `store['${keep}']!==undefined`), true, 'and the day is untouched');
+ev(w, `prefs.historyWindow='3y';prefs.historyThin=false;savePrefs(false);`);
+eq(ev(w, 'maybePruneHistory()'), 0, 'switching automatic thinning off thins nothing either');
+ev(w, `prefs.historyThin=true;savePrefs(false);`);
+
+// the thinned day is read-only and says so
+ev(w, `setViewDate('${k0}');render();`);
+ok(!!$('.hist-strip'), 'a thinned day shows a history strip');
+ok(/Historical day/i.test(($('.hist-strip') || {}).textContent || ''), 'the strip names it as historical');
+ok(/2 of 3/.test(($('.hist-strip') || {}).textContent || ''), 'and states the kept score');
+ok(!$('#blocks .bl .row-tools'), 'no row actions are offered on a historical day');
+ok(!$('#blocks .bl .pin-tool'), 'in particular no Pin and no Reschedule');
+eq(ev(w, "document.querySelector('#blocks .bl .check').getAttribute('tabindex')"), '-1', 'the ticks are not focusable');
+eq(ev(w, "document.querySelector('#blocks .bl .check').getAttribute('onclick')"), '', 'and cannot be clicked');
+ok(ev(w, "(rowToolsHTML({b:{c:'study'},key:'0'},viewK,baseGroupForDate(viewK),'missed',true))===''"), 'rowToolsHTML renders nothing for a read-only day');
+
+// packed ticks are validated, never trusted blindly
+eq(ev(w, "Object.keys(normalizePackedTicks({bad:1,'2020-01-01':'12x','2020-01-02':'101'})).join(',')"), '2020-01-02', 'junk packed data is dropped');
+eq(ev(w, "normalizePackedTicks({'2020-01-02':'101'})['2020-01-02']"), '101', 'valid packed data is kept');
+eq(ev(w, 'packedDoneCount("1011")'), 3, 'packed bits count their ones');
+eq(ev(w, 'packedBitAt("1011",1)'), false, 'and read the right position');
+
+// size readout + write guard exist and are wired to the settings panel
+ok(ev(w, 'cloudDocSizeBytes()') > 0, 'the cloud copy size can be measured');
+ok(ev(w, "!!collectBackup().data.ticksPacked"), 'the JSON backup carries the packed history');
+ok(ev(w, "collectBackup().data.historyMeta!==undefined"), 'and the thinning metadata');
+ok(/CLOUD_DOC_SOFT_MAX/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'the write guard exists');
+ok(/History full/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'and it says what to do when the document is full');
+ev(w, "editorOpen=true;openModal('TEST','<div id=\\\"ed-section-tabs\\\"></div><div id=\\\"ed-section-body\\\"></div>');editorSection='settings';renderEditorSection();");
+ok(!!doc.getElementById('hist-thin'), 'Settings offers the thinning switch');
+ok(!!doc.getElementById('hist-window'), 'and the window selector');
+eq(doc.getElementById('hist-window').value, '3y', 'defaulting to three years');
+ok(/Cloud copy/.test(($('#ed-section-body') || {}).textContent || ''), 'and shows the cloud-copy size');
+ok(/of 1 MB/.test(($('#ed-section-body') || {}).textContent || ''), 'against the 1 MB limit');
+doc.getElementById('hist-window').value = '1y';
+doc.getElementById('hist-window').dispatchEvent(new w.Event('change', { bubbles: true }));
+eq(ev(w, 'prefs.historyWindow'), '1y', 'changing the window is applied immediately');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).historyWindow"), '1y', 'and persisted');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).historyThin"), true, 'the switch is persisted too');
+ev(w, "prefs.historyWindow='3y';savePrefs(false);closeModal(true);");
 } catch (e) {
   fail++; failures.push('AB suite crashed: ' + ((e && e.message) || e));
 }

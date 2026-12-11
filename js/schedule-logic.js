@@ -493,7 +493,10 @@ function normalizeScoreArchive(raw){
     if(!v||typeof v!=='object') return;
     const done=Math.max(0,Math.floor(Number(v.done)||0));
     const total=Math.max(done,Math.floor(Number(v.total)||0));
-    if(done>0&&total>0) out[k]={done:done,total:total};
+    /* A day with 0 done is kept when it HAD tasks: history thinning freezes
+       “planned but missed” days at 0/N, and dropping them would turn a missed
+       day into “nothing planned” on the next load. */
+    if(total>0) out[k]={done:done,total:total};
   });
   return out;
 }
@@ -505,6 +508,100 @@ let scoreArchive=loadScoreArchive();
 function saveScoreArchive(){
   try{localStorage.setItem(SCORE_ARCHIVE_KEY,JSON.stringify(scoreArchive));}catch(e){}
   cloudSyncField('scoreArchive',scoreArchive);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ROUND 17 — HISTORY THINNING (A + B)
+   ---------------------------------------------------------------
+   Old days keep their SCORE (sched_score_archive_v1, one entry per
+   day) and lose only their per-task detail. The detail is not simply
+   dropped: it is packed one character per block index into
+   sched_ticks_packed_v1 — '1' ticked, '0' not — so an old day can
+   still show which tasks were done, read-only.
+   Two NEW keys, two additive cloud fields (ticksPacked/historyMeta).
+   Nothing above is renamed, reshaped or rewritten.
+   ═══════════════════════════════════════════════════════════════ */
+const TICKS_PACKED_KEY='sched_ticks_packed_v1';
+const HISTORY_META_KEY='sched_history_meta_v1';
+const PACKED_BITS_MAX=512;
+const PACKED_BITS_RE=new RegExp('^[01]{1,'+PACKED_BITS_MAX+'}$');
+function normalizePackedTicks(raw){
+  const out={};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return out;
+  const keys=Object.keys(raw);
+  let n=0;
+  for(let i=0;i<keys.length;i++){
+    const k=keys[i];
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    const bits=String(raw[k]==null?'':raw[k]);
+    if(!PACKED_BITS_RE.test(bits)) continue;   // junk is dropped, never guessed
+    out[k]=bits;
+    if(++n>=4000) break;
+  }
+  return out;
+}
+function loadPackedTicks(){
+  try{const r=localStorage.getItem(TICKS_PACKED_KEY);if(r) return normalizePackedTicks(JSON.parse(r));}catch(e){}
+  return {};
+}
+let ticksPacked=loadPackedTicks();
+function savePackedTicks(){
+  try{localStorage.setItem(TICKS_PACKED_KEY,JSON.stringify(ticksPacked));}catch(e){}
+  cloudSyncField('ticksPacked',ticksPacked);
+}
+function normalizeHistoryMeta(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null;
+  if(Math.floor(Number(raw.v)||0)!==1) return null;
+  const okDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x||''));
+  return {
+    v:1,
+    window:['6m','1y','3y','forever'].includes(raw.window)?raw.window:'3y',
+    packedFrom:okDate(raw.packedFrom)?String(raw.packedFrom):'',
+    packedTo:okDate(raw.packedTo)?String(raw.packedTo):'',
+    lastPruneAt:Math.max(0,Math.floor(Number(raw.lastPruneAt)||0)),
+    thinnedDays:Math.max(0,Math.floor(Number(raw.thinnedDays)||0))
+  };
+}
+function loadHistoryMeta(){
+  try{const r=localStorage.getItem(HISTORY_META_KEY);if(r) return normalizeHistoryMeta(JSON.parse(r));}catch(e){}
+  return null;
+}
+let historyMeta=loadHistoryMeta();
+function saveHistoryMeta(){
+  try{
+    if(historyMeta) localStorage.setItem(HISTORY_META_KEY,JSON.stringify(historyMeta));
+    else localStorage.removeItem(HISTORY_META_KEY);
+  }catch(e){}
+  cloudSyncField('historyMeta',historyMeta);
+}
+/* { "0":true, "2":true } → "101" — one character per block index. `minLen` is
+   the day's block count, so an unticked tail is represented as zeros: the string
+   length then equals the number of tasks, which is what the score needs. */
+function packDayBits(day,minLen){
+  if(!day||typeof day!=='object') return '';
+  let max=-1;
+  Object.keys(day).forEach(k=>{
+    if(!/^\d+$/.test(k)) return;
+    const n=Number(k);
+    if(n>=0&&n<PACKED_BITS_MAX&&n>max) max=n;
+  });
+  const len=Math.max(max+1,Math.min(PACKED_BITS_MAX,Math.floor(Number(minLen)||0)));
+  if(len<=0) return '';
+  let out='';
+  for(let i=0;i<len;i++) out+=(day[String(i)]===true?'1':'0');
+  return out;
+}
+function packedDoneCount(bits){
+  const s=String(bits||'');
+  let n=0;
+  for(let i=0;i<s.length;i++) if(s.charCodeAt(i)===49) n++;
+  return n;
+}
+function packedBitAt(bits,index){
+  const s=String(bits||'');
+  const i=Number(index);
+  if(!isFinite(i)||i<0||i>=s.length) return false;
+  return s.charAt(i)==='1';
 }
 
 /* ═══════════════════════════════════════════════════════════════

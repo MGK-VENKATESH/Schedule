@@ -98,6 +98,20 @@ match /{document=**} { allow read, write: if false; }
     that account's cloud copy *and* the local one, keeps one restorable device
     backup, and reloads into that same empty dashboard — the way to clear a copy
     that an older build may have uploaded for you.
+* **History is thinned, never lost.** After **3 years** (configurable: 6 months
+  / 1 year / 3 years / Everything; the switch turns it off entirely) a day stops
+  keeping its per-task ticks — but its **score is frozen first** into the daily
+  archive, so the **heatmap, the current streak, the records and the goals are
+  unchanged**. The ticks themselves are packed into a compact string, so an old
+  day still shows *which* tasks were done, read-only, under a strip that says
+  *“Historical day · 17 of 20 completed · task detail was thinned”*. Nothing
+  inside the window, and nothing from today, is ever touched; a checkpoint is
+  saved before every thinning run, and a second run is a no-op.
+  * **Settings → Storage & history** shows the size of this account's cloud copy
+    against the 1 MB document limit, with the window and a *Thin history now*
+    button. At 80 % the bar turns amber; past 950 KB the app **holds** the write
+    (queued, never dropped) and says *“History full — thin it”* instead of
+    letting Firestore reject the document.
 * **Several Google accounts on one browser are kept apart.** The local copy
   belongs to exactly one account (`sched_local_owner_v1`). When a *different*
   account signs in, the previous copy is taken out of the shared local storage
@@ -226,7 +240,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r16`), and the service worker is **network-first for its
+  a version query (`?v=r17`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
@@ -299,6 +313,15 @@ back up, and an unscheduled queue never pretends to be `Syncing…`.
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,
   `sched_skipped_v1`, `sched_check_states_v1`, `sched_snapshots_v1`,
   `sched_sync_meta_v1`, `sched_pending_writes_v1`).
+* Round 17 adds two keys, both validated on read and additive in the cloud:
+  `sched_ticks_packed_v1` → `ticksPacked` (`{ "YYYY-MM-DD": "1011…" }`, one
+  character per block index, at most 512) and `sched_history_meta_v1` →
+  `historyMeta` (`{v:1,window,packedFrom,packedTo,lastPruneAt,thinnedDays}`,
+  anything unreadable becomes "no thinning yet"). Thinning only removes entries
+  from `completion`, `dayTasks`, `lateMarks` and checklist states **after** the
+  day's score has been written to `sched_score_archive_v1` — that key now also
+  keeps a `0/N` day, so a missed day stays missed instead of becoming "nothing
+  planned".
 * Two more keys keep accounts apart: `sched_local_owner_v1` (`{uid,name,email,at}`,
   junk or a partial object degrades to “unknown owner”, never throws) and
   `sched_account_backup_v1` (the last copy taken off the device when another
