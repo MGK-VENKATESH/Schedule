@@ -205,6 +205,11 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     dropped) and a `javascript:` line can never become a link. It validates the
     times, writes through the same stores the editor uses, jumps to the date
     where the task now lives, and is undoable — no need to open the editor.
+    An **end time earlier than the start** means the task runs **past
+    midnight** (23:30 → 00:30 ends the next morning): the dialog says so while
+    you type (“*Overnight task — it ends at 12:30 AM the next day (Sat 12 Dec)*”),
+    the card carries the **+1 day** badge, and the hours are counted normally.
+    Only a zero-length span (start = end) is refused.
   * **✎** opens the editor on **Tasks**, and the tabs read **Tasks →
     Categories → Groups → Settings**.
   * **⚙** goes straight to the editor's **Settings** tab.
@@ -252,7 +257,7 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     The choice is saved locally **and uploaded to the account** (`prefs`), so
     signing in on another device restores the same layout instead of the defaults.
 * **Updates are never masked by the cache.** The stylesheet and module tags carry
-  a version query (`?v=r18`), and the service worker is **network-first for its
+  a version query (`?v=r19`), and the service worker is **network-first for its
   own CSS/JS** (cache only as an offline fallback), so a new deploy shows up on the
   next load. If you use the installed app, a toast offers **Reload** when a new
   version is ready.
@@ -325,9 +330,10 @@ back up, and an unscheduled queue never pretends to be `Syncing…`.
 Round-17 suite **AE** proves the thinning keeps every score identical, packs the
 ticks and leaves a thinned day read-only; round-18 suite **AF** proves the
 home-page dialog saves notes/links/checklist into both one-day and repeating
-tasks (escaped, with `javascript:` links dropped), that Undo switches itself off
-after 15 s without a reload, and that a task accepts exactly one reschedule —
-with the button coming back when the copy is deleted.
+tasks (escaped, with `javascript:` links dropped), that a 23:30 → 00:30 task is
+saved as an overnight block (while start = end is still refused), that Undo
+switches itself off after 15 s without a reload, and that a task accepts exactly
+one reschedule — with the button coming back when the copy is deleted.
 
 ## 6. Data safety
 
