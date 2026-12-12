@@ -368,6 +368,19 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   keyboard shrinks the page instead of covering the field being typed in. Above
   640px, and on any device with a mouse, nothing changed.
 
+* **No glass on a phone.** The cards are glass — a translucent background plus a
+  `backdrop-filter` blur of whatever is behind them. On Android Chrome each
+  scrolled card keeps its own blurred backdrop texture, and with the animated
+  rain canvas behind them plus `background-attachment: fixed` on the page, that
+  texture goes **stale**: rows below the fold painted their text at a fraction of
+  its opacity until you scrolled back up. On a touch screen (≤640px, or any
+  coarse pointer) the cards are now **solid** — same palette, no per-frame blur,
+  no ghosting — each status keeps its colour (`tracked-open/done/missed`), panels
+  are opaque enough to stay legible without the blur, the page background scrolls
+  with the document, a tapped card no longer keeps its hover shift, and the rain
+  runs at roughly half the streaks and a third of the frames. Desktop keeps the
+  glass exactly as it was.
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:
@@ -403,6 +416,10 @@ Round-21 suite **AH** pins the phone-dialog rules in place: the device-width
 viewport with its notch/keyboard hints, the 16px controls that stop the focus
 zoom, the full-height sheet, one field per row, the scrolling editor tabs and the
 finger-sized buttons — while asserting the desktop 720px sheet is untouched.
+Round-22 suite **AI** pins the phone's solid-card mode in place: no `backdrop-filter`
+on a touch screen, opaque card/status colours, a scrolling page background, no
+sticky hover transforms and the lighter rain — with the desktop glass still
+asserted.
 
 ## 6. Data safety
 
