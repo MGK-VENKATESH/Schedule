@@ -2361,6 +2361,9 @@ function renderSettingsSection(){
 
       <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Device report</div>
       <div class="ed-list-sub" style="margin-bottom:10px;">What this browser actually reports about the screen and the layout. Nothing here leaves your device — it is here so a display problem on one phone can be read out instead of guessed at.</div>
+      <div class="ed-backup-row" style="margin:0 0 10px;">
+        <button class="ed-mini-btn" type="button" onclick="fitToScreen()">Fit to screen</button>
+      </div>
       <details class="device-report">
         <summary>Show the report</summary>
         <pre id="device-report-text">${escapeHtml(typeof deviceReport==='function'?deviceReport():'')}</pre>

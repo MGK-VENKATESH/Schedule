@@ -32,10 +32,11 @@ function healDialogState(){
    into the allowed range, which snaps the layout to the screen again. It only
    ever runs when the page is zoomed OUT (scale < 0.98): zooming IN to read
    something is never touched, and pinch-zoom is never disabled. */
-function resetPageZoomIfOut(){
+function resetPageZoomIfOut(force){
   try{
     const vv=window.visualViewport;
-    if(!vv||typeof vv.scale!=='number'||vv.scale>=0.98) return;
+    const zoomedOut=!!(vv&&typeof vv.scale==='number'&&vv.scale<0.98);
+    if(!zoomedOut&&!force) return;
     const m=document.querySelector('meta[name="viewport"]');
     if(!m) return;
     const base=m.getAttribute('content')||'width=device-width, initial-scale=1.0';

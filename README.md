@@ -422,6 +422,11 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   44vw, long task text wraps, and `html,body` can never exceed the screen width.
   The search box and the date picker are 16px, so Chrome does not zoom the page
   when one takes focus.
+* **“Fit to screen” (Settings).** One button for the case where the page has
+  ended up wider, narrower or more zoomed than the screen: it re-applies the
+  viewport, clears any zoom or fixed width on the column, returns the horizontal
+  scroll to 0 and confirms with a toast. The automatic repairs (below) run on
+  their own, but this is the control to reach for when a phone still looks wrong.
 * **A zoomed-out page snaps back.** If the visual viewport is ever left at a
   scale below 1, `resetPageZoomIfOut()` briefly re-clamps the viewport and then
   restores it — at boot, on resize, on `visualViewport` changes, on returning to
