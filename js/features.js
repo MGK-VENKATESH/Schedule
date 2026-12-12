@@ -1254,8 +1254,15 @@ function applyPrefs(){
   const prefersReduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   body.dataset.anim=prefersReduced&&prefs.animations==='full'?'reduced':prefs.animations;
   try{
+    /* Round 24: `zoom` scales the layout box but NOT its auto margins, so a
+       zoom below 1 leaves the whole app as a narrow column pinned to the left of
+       a phone screen. On a phone the text-size preference therefore never
+       shrinks the layout — at most it enlarges it — and "Smaller" is served by
+       the compact density instead. */
     const wrap=document.querySelector('.wrap');
-    if(wrap) wrap.style.zoom=prefs.fontScale!==1?String(prefs.fontScale):'';
+    const phone=window.matchMedia&&window.matchMedia('(max-width:640px)').matches;
+    const scale=(prefs.fontScale!==1&&!(phone&&prefs.fontScale<1))?String(prefs.fontScale):'';
+    if(wrap) wrap.style.zoom=scale;
   }catch(e){/* browsers without zoom support keep the default size */}
 }
 

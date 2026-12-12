@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v15/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v16/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1773,6 +1773,23 @@ ok(/PHONE\s*=\s*window\.matchMedia/.test(EFFECTS_SRC) && /canvas\.style\.display
 ok(/@media \(hover:none\)\{[\s\S]{0,220}\.bl:hover,\.tab:hover[\s\S]{0,80}transform:none/.test(phoneGlass), 'a tapped card never keeps its hover shift');
 ok(/LIGHT\?70:40/.test(EFFECTS_SRC), 'a coarse-pointer tablet runs the rain at a third of the frames');
 ok(/backdrop-filter:saturate\(200%\) blur\(28px\)!important/.test(CSS_TEXT), 'the desktop keeps its glass');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AJ. A dialog that is not open cannot paint, trap or stick');
+const MAIN_SRC = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+ok(/visibility:hidden;[\s\S]{0,120}visibility 0s linear \.4s/.test(CSS_TEXT), 'a closed dialog is removed from painting (the off-screen sheet used to ghost over the list)');
+ok(/\.modal-backdrop\.open\{[\s\S]{0,300}visibility:visible/.test(CSS_TEXT), 'an open one is visible');
+ok(/function healDialogState/.test(MAIN_SRC) && /healDialogState\(\);/.test(MAIN_SRC), 'a half-open dialog is healed at boot and when the page comes back');
+ok(/healDialogState/.test(MAIN_SRC) && /visibilitychange/.test(MAIN_SRC), 'and when the tab becomes visible again');
+ok(!/if\(!window\.confirm\('Discard unsaved changes\?'\)\) return false/.test(LOGIC_SRC), 'a suppressed confirm() can no longer trap the user inside the sheet');
+ok(/document\.body\.style\.overflow='';[\s\S]{0,220}bd\.classList\.remove\('open'\)|bd\.classList\.remove\('open'\);[\s\S]{0,220}document\.body\.style\.overflow='';/.test(LOGIC_SRC), 'closing gives the page its scrolling back at once');
+ok(/editor render failed/.test(RENDERING_SRC), 'an editor that cannot render closes itself instead of leaving an empty sheet');
+// The text-size preference must never shrink the phone layout into a left column.
+ok(/phone&&prefs\.fontScale<1/.test(FEATURES_SRC), 'the phone layout is never zoomed below its own width');
+ev(w, "prefs.fontScale=0.9;applyPrefs();");
+ok(ev(w, "document.querySelector('.wrap').style.zoom") === '' || ev(w, "window.matchMedia('(max-width:640px)').matches") === false, 'the “Smaller” setting cannot leave a narrow column on a phone');
+ev(w, "prefs.fontScale=1;applyPrefs();");
 
 report();
 })();

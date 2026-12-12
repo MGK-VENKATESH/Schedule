@@ -187,11 +187,19 @@ body{
   backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);
   display:flex;align-items:flex-end;justify-content:center;
   pointer-events:none;
-  transition:background .35s ease, backdrop-filter .35s ease;}
+  /* Round 24: a dialog that is not open is removed from painting altogether. It
+     used to sit in the DOM at display:flex, hidden only by translateY(100%) —
+     on a phone that off-screen sheet could be painted over the list (a “popup”
+     that was never opened) and stayed in the compositor's layer list. The 0.4s
+     delay keeps the slide-out animation intact. */
+  visibility:hidden;
+  transition:background .35s ease, backdrop-filter .35s ease, visibility 0s linear .4s;}
 .modal-backdrop.open{
   background:rgba(1,5,18,0.80);
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  pointer-events:all;}
+  pointer-events:all;
+  visibility:visible;
+  transition:background .35s ease, backdrop-filter .35s ease, visibility 0s linear 0s;}
 .modal-panel{
   width:100%;max-width:720px;max-height:88vh;
   background:rgba(4,14,38,0.97);

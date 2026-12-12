@@ -1407,8 +1407,17 @@ function openEditor(){
     </div>`;
   openModal('SCHEDULE EDITOR', editorHTML, 'var(--cyan)');
   requestAnimationFrame(()=>{
-    renderEditorSectionTabs();
-    renderEditorSection();
+    /* Round 24: if a section cannot render, say so and close the sheet — an
+       empty editor with a close button that quits asking about unsaved drafts
+       is worse than an error message. */
+    try{
+      renderEditorSectionTabs();
+      renderEditorSection();
+    }catch(err){
+      try{console.error('editor render failed',err);}catch(e){}
+      closeModal(true);
+      if(typeof toast==='function') toast('The editor could not open — nothing was changed.');
+    }
   });
 }
 
