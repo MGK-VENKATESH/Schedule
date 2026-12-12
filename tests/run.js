@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v20/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v21/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1845,12 +1845,26 @@ ok(/\.bl-main\{flex:1 1 auto;overflow-wrap:anywhere;\}/.test(CSS_TEXT), 'long ta
 
 section('AO. A zoomed-out page snaps back — zooming in is never touched');
 ok(/function resetPageZoomIfOut/.test(MAIN_SRC), 'the page has a zoom repair');
-ok(/vv\.scale>=0\.98\) return/.test(MAIN_SRC), 'it does nothing unless the page is zoomed out');
+ok(/zoomedOut=!!\(vv&&typeof vv\.scale==='number'&&vv\.scale<0\.98\)/.test(MAIN_SRC), 'it does nothing unless the page is zoomed out — or it is asked to');
 ok(/maximum-scale=1'\)/.test(MAIN_SRC) && /setAttribute\('content', base\)/.test(MAIN_SRC), 'it clamps the viewport for a moment, then restores it — pinch-zoom stays enabled');
 ok(/resetPageZoomIfOut\(\);\n  window\.addEventListener\('resize',resetPageZoomIfOut\)/.test(MAIN_SRC), 'it runs at boot and on resize');
 ok(/visualViewport\.addEventListener\('resize',resetPageZoomIfOut\)/.test(MAIN_SRC), 'and whenever the visual viewport changes');
 ok(/resetPageZoomIfOut,'80'\)|resetPageZoomIfOut,80\)/.test(LOGIC_SRC), 'closing a sheet repairs a stuck zoom');
 ok(!/user-scalable\s*=\s*no|maximum-scale=1\.0,/.test(require('fs').readFileSync(__dirname+'/../index.html','utf8')), 'the page never disables pinch-zoom in its markup');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AP. “Fit to screen” — the one control for a page that wandered off');
+ok(ev(w, 'typeof fitToScreen') === 'function', 'Settings can fit the page back to the screen on demand');
+ok(/function resetPageZoomIfOut\(force\)/.test(MAIN_SRC), 'the zoom repair can be asked to run even at scale 1');
+ok(/if\(!zoomedOut&&!force\) return;/.test(MAIN_SRC), 'and it still refuses to fight a deliberate zoom unless asked');
+ev(w, 'openEditor();switchEditorSection("settings");renderEditorSection();');
+ok(!!$('#modal-body') && /Fit to screen/.test($('#modal-body').textContent), 'the button is in Settings');
+ok(/onclick="fitToScreen\(\)"/.test($('#modal-body').innerHTML), 'and it calls the repair');
+ev(w, 'fitToScreen()');
+ok(/\$('#fit-toast')|Fitted to the screen/.test(LOGIC_SRC+FEATURES_SRC), 'it confirms the repair with a toast');
+ok(!/user-scalable=no/.test(require('fs').readFileSync(__dirname+'/../index.html','utf8')), 'pinch-zoom is still never disabled');
+ev(w, 'closeModal(true)');
 
 report();
 })();

@@ -1706,6 +1706,15 @@ function saveQuickAdd(){
 }
 
 /* The gear on the home page: straight to the editor's Settings tab. */
+/* Round 29: the one control a phone user needs when the page decides to sit
+   half-off its own screen — "Fit to screen". It re-applies the viewport and
+   clears any zoom or fixed width on the column, then says so. */
+function fitToScreen(){
+  try{ if(typeof resetPageZoomIfOut==='function') resetPageZoomIfOut(true); }catch(e){}
+  try{ if(typeof enforceFullWidth==='function') enforceFullWidth(); }catch(e){}
+  try{ window.scrollTo({left:0,top:window.scrollY||0,behavior:'auto'}); }catch(e){ try{window.scrollTo(0,0);}catch(e2){} }
+  try{ toast('Fitted to the screen width.'); }catch(e){}
+}
 /* ── device report ────────────────────────────────────────────────
    Round 25: "it looks like a desktop site on my phone" is a claim about the
    browser, not about the code — and the two differ per device. This prints what
