@@ -413,6 +413,13 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   dialog whose body is empty (a failed render or an empty category used to leave
   a blank panel covering the list with only a close button), and a category page
   always has a title.
+* **The phone treatment starts where the phone is.** The breakpoint was 640px;
+  the reported phone is **666px** wide (1080 device px at a 1.62 pixel ratio —
+  Android's smaller display size), so *none* of the phone rules ever matched on
+  it: it kept the blurred glass (the ghosting), the desktop bottom-sheet with its
+  empty look, and 12–13px fields that make Chrome zoom the page when one takes
+  focus. The phone rules, the rain switch and the text-size gate are now keyed to
+  **700px or a coarse pointer**.
 * **A touch screen always gets a full-width column.** If a phone ever renders the
   app as a narrow column on the left — the symptom that was reported — a guard in
   `init()` clears the `zoom`, `transform` and any fixed width on the column. It

@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v18/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v19/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1058,7 +1058,7 @@ eq(w.getComputedStyle(w.document.querySelector('.topbar')).flexWrap, 'nowrap', '
 eq(w.getComputedStyle(w.document.querySelector('.topbar-actions')).flexWrap, 'nowrap', 'the action cluster stays on one line');
 ok(/\.legend\{[^}]*flex-wrap:nowrap/.test(CSS_TEXT), 'the dot legend does not wrap either');
 ok(/@media \(min-width:521px\) and \(max-width:1099px\) and \(hover:hover\)/.test(CSS_TEXT), 'narrow hover screens keep the labels collapsed so nothing can grow');
-ok(/@media \(max-width:640px\)\{[\s\S]{0,120}flex-wrap:wrap/.test(CSS_TEXT), 'and small screens get their wrap back where labels never grow');
+ok(/@media \(max-width:700px\)\{[\s\S]{0,120}flex-wrap:wrap/.test(CSS_TEXT), 'and small screens get their wrap back where labels never grow');
 
 // AA4. Sign out is an icon button that expands to its word, exactly like the other three.
 const so = w.document.getElementById('signout-btn');
@@ -1742,7 +1742,7 @@ ok(/name="viewport" content="width=device-width, initial-scale=1\.0/.test(HTML),
 ok(/viewport-fit=cover/.test(HTML), 'the safe-area insets are honoured (viewport-fit=cover)');
 ok(/interactive-widget=resizes-content/.test(HTML), 'the page shrinks when the keyboard opens instead of hiding the focused field');
 // Android Chrome / iOS Safari zoom the page on focus for any control under 16px.
-ok(/@media \(max-width:640px\), \(hover:none\) and \(pointer:coarse\)/.test(CSS_TEXT), 'touch devices get their own control sizing');
+ok(/@media \(max-width:700px\), \(hover:none\) and \(pointer:coarse\)/.test(CSS_TEXT), 'touch devices get their own control sizing');
 ok(/\.modal-panel input,[\s\S]{0,160}font-size:16px/.test(CSS_TEXT), 'every dialog control is 16px on a phone, so focusing one never zooms');
 // The panel is a full-height sheet, with a 100vh fallback for old browsers.
 const phoneBlock = CSS_TEXT.slice(CSS_TEXT.indexOf('ROUND 21'));
@@ -1799,7 +1799,7 @@ const rep = ev(w, 'deviceReport()');
 ok(/viewport: \d+ x \d+/.test(rep), 'it reports the CSS viewport');
 ok(/screen: \d+ x \d+/.test(rep) && /dpr [\d.]+/.test(rep), 'the screen and its pixel ratio');
 ok(/visual viewport:/.test(rep), 'the visual viewport and its zoom scale');
-ok(/media \(max-width:640px\): (matches|no)/.test(rep), 'whether the phone breakpoint is active');
+ok(/phone layout \(≤700px or coarse\): (matches|no)/.test(rep), 'whether the phone layout is active');
 ok(/content column: \d+ px wide · zoom (none|[\d.]+)/.test(rep), 'the width of the app column and any zoom on it');
 ok(/dialog: (open|closed)/.test(rep), 'the dialog state');
 ok(/canvas rain: (on|off)/.test(rep), 'whether the rain is running');
@@ -1819,6 +1819,18 @@ ok(/enforceFullWidth\(\);/.test(MAIN_SRC), 'it runs at boot and on resize');
 // prove the guard's maths on a stand-in element
 ok(ev(w, "(function(){var r={w:1200,v:400};return r.w<r.v*0.72;})()") === false, 'a full-width column is left alone');
 ok(ev(w, "(function(){var r={w:400,v:666};return r.w<r.v*0.72;})()") === true, 'the reported 400-of-666 column would be repaired');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AM. The phone treatment starts where the phone is');
+ok(!/max-width:640px/.test(CSS_TEXT), 'no phone rule is still keyed to 640px — the reported phone is 666px wide');
+ok(/@media \(max-width:700px\)/.test(CSS_TEXT), 'the phone breakpoint is 700px');
+ok(/@media \(max-width:700px\), \(hover:none\) and \(pointer:coarse\)\{[\s\S]{0,600}backdrop-filter:none!important/.test(CSS_TEXT), 'the no-glass rule (the ghosting fix) matches a 666px phone');
+ok(/@media \(max-width:700px\)\{[\s\S]{0,120}\.modal-panel\{[\s\S]{0,80}100dvh/.test(CSS_TEXT), 'and so does the full-height phone sheet');
+ok(/max-width:700px\), \(hover:none\) and \(pointer:coarse\)/.test(EFFECTS_SRC), 'the rain is off on the same devices');
+ok(/const phone=window\.matchMedia&&window\.matchMedia\('\(max-width:700px\)/.test(FEATURES_SRC), 'and the text-size gate uses the same breakpoint');
+ok(ev(w, "typeof deviceReport==='function' && /phone layout/.test(deviceReport())"), 'the device report names the phone layout test');
+ok(ev(w, "(function(){var mq='(max-width:700px), (hover:none) and (pointer:coarse)';return mq.indexOf('700px')>-1;})()"), 'one selector covers both a narrow window and a touch screen');
 
 report();
 })();

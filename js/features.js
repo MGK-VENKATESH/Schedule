@@ -1260,7 +1260,7 @@ function applyPrefs(){
        shrinks the layout — at most it enlarges it — and "Smaller" is served by
        the compact density instead. */
     const wrap=document.querySelector('.wrap');
-    const phone=window.matchMedia&&window.matchMedia('(max-width:640px)').matches;
+    const phone=window.matchMedia&&window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches;
     const scale=(prefs.fontScale!==1&&!(phone&&prefs.fontScale<1))?String(prefs.fontScale):'';
     if(wrap) wrap.style.zoom=scale;
   }catch(e){/* browsers without zoom support keep the default size */}
@@ -1725,7 +1725,7 @@ function deviceReport(){
     const de=document.documentElement;
     out.push('document: client '+(de?de.clientWidth:0)+' · scroll '+(de?de.scrollWidth+' x '+de.scrollHeight:0));
     out.push('pointer: '+(q(()=>window.matchMedia('(pointer:coarse)').matches)?'coarse':'fine')+' · hover: '+(q(()=>window.matchMedia('(hover:none)').matches)?'none':'available'));
-    out.push('media (max-width:640px): '+q(()=>window.matchMedia('(max-width:640px)').matches?'matches':'no'));
+    out.push('phone layout (≤700px or coarse): '+q(()=>window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches?'matches':'no'));
     const wrap=document.querySelector('.wrap');
     out.push('content column: '+(wrap?Math.round(wrap.getBoundingClientRect().width):0)+' px wide · zoom '+(wrap&&wrap.style.zoom?wrap.style.zoom:'none'));
     out.push('body: overflow '+(document.body.style.overflow||'auto')+' · background-attachment '+(q(()=>getComputedStyle(document.body).backgroundAttachment)));

@@ -36,7 +36,8 @@ const RAIN_INTENSITY = 3;
      (.ambient) stay, so the page still has its glow.
      A tablet-sized coarse-pointer device keeps the rain, at half density and a
      third of the frames. */
-  const PHONE = window.matchMedia ? window.matchMedia('(max-width:640px)').matches : false;
+  /* round 27: a phone can report 641-700 css px — see the CSS note */
+  const PHONE = window.matchMedia ? window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches : false;
   const LIGHT = window.matchMedia ? window.matchMedia('(pointer:coarse)').matches : false;
   if(PHONE){
     canvas.style.display='none';

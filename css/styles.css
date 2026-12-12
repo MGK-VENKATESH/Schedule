@@ -1152,7 +1152,7 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
   .ha-btn,.ha-btn:hover,.ha-btn:focus-visible{padding-right:9px;}
 }
 /* small screens may wrap again — labels cannot grow there (touch shows them, hover hides them) */
-@media (max-width:640px){
+@media (max-width:700px){
   .topbar{flex-wrap:wrap;gap:8px;}
   .legend{flex:1 1 100%;}
 }
@@ -1200,15 +1200,15 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
    On a phone the panel is now a full-height sheet, every control is
    16px (below 16px Android Chrome and iOS Safari zoom the page when
    a field takes focus), fields are one per row and every button is
-   finger-sized. Desktop above 640px is unchanged.
+   finger-sized. Desktop above 700px is unchanged.
    ═══════════════════════════════════════════════════════════════ */
-@media (max-width:640px), (hover:none) and (pointer:coarse){
+@media (max-width:700px), (hover:none) and (pointer:coarse){
   /* 16px is the threshold browsers zoom at — never go below it on touch */
   .modal-panel input,.modal-panel select,.modal-panel textarea,
   .qa-field input,.qa-field select,.qa-field textarea,
   .modal-panel .dbar-date{font-size:16px;line-height:1.35;}
 }
-@media (max-width:640px){
+@media (max-width:700px){
   .modal-backdrop{align-items:stretch;}
   .modal-panel{
     width:100%;max-width:none;
@@ -1261,6 +1261,17 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   ROUND 27 — the phone breakpoint was 640px; the reported phone is
+   666px wide (1080 device px at a 1.62 pixel ratio, i.e. Android's
+   smaller display size). None of the phone treatment below ever
+   matched on that device: it kept the blurred glass (the ghosting),
+   the desktop bottom-sheet, and 12-13px fields that make Chrome zoom
+   the page on focus — which reads as "it thinks this is a desktop".
+   Everything touch-related is therefore keyed to 700px or a coarse
+   pointer. A desktop window below 700px gets the same compact layout,
+   which is what it looked like at 640px already.
+   ═══════════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════════
    ROUND 22 — no glass on a phone (fixes the ghosted cards on scroll)
    Android Chrome's compositor keeps ONE backdrop texture per scrolled
    card. With a 60 fps animated canvas behind them, several blurred
@@ -1271,7 +1282,7 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
    the page background scrolls with the document instead of being
    repainted every frame.
    ═══════════════════════════════════════════════════════════════ */
-@media (max-width:640px), (hover:none) and (pointer:coarse){
+@media (max-width:700px), (hover:none) and (pointer:coarse){
   .header,.clock,.glass,.tab,.stat,.bl,.tip,.loophole,.subj,
   .modal-backdrop,.modal-panel,.ed-actions-bar,.auth-overlay,.focus-overlay,
   .filter-bar,.empty-day,.insight-card,.hist-banner,.freeze-banner{
