@@ -1330,3 +1330,44 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
 .device-report summary::before{content:'▸ ';color:#5d7c99;}
 .device-report[open] summary::before{content:'▾ ';}
 .device-report pre{margin:0;padding:0 13px 12px;font-family:'JetBrains Mono',monospace;font-size:10.5px;line-height:1.6;color:#a8d4f0;white-space:pre-wrap;overflow-wrap:anywhere;}
+
+/* ═══════════════════════════════════════════════════════════════
+   ROUND 28 — the dashboard fits the screen it is on.
+
+   The phone screenshot showed ADD / EDIT / SETTINGS / SIGN OUT running
+   off the right edge. The action row was `flex-wrap:nowrap` with
+   `flex:0 0 auto` at every width, so once the row was wider than the
+   screen the *document* became wider than the screen: Chrome then lets
+   the page be pinched out and panned sideways, which is exactly the
+   "half a dashboard on the left, empty space on the right" state that
+   survived closing the dialog.
+
+   Nothing here hides anything: the rows wrap instead, so every control
+   stays on the screen at any width a phone reports (641-700px included).
+   ═══════════════════════════════════════════════════════════════ */
+.topbar-actions{flex-wrap:wrap;justify-content:flex-end;min-width:0;}
+.auth-user-chip,.sync-chip{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.legend{min-width:0;}
+
+@media (max-width:700px), (hover:none) and (pointer:coarse){
+  /* the page itself can never be wider than the screen */
+  html,body{max-width:100%;overflow-x:hidden;}
+  .wrap{max-width:100%;}
+  .topbar{flex-wrap:wrap;row-gap:8px;}
+  .topbar-actions{flex:1 1 100%;justify-content:flex-start;gap:8px;}
+  .legend{flex:1 1 100%;gap:10px;}
+  .ha-btn{height:36px;}
+  .ha-btn .ha-label{max-width:88px;opacity:1;margin-left:6px;}
+  .datebar{row-gap:8px;}
+  .dbar-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+  .dbar-date{max-width:44vw;}
+  .toolbar{flex-wrap:wrap;}
+  .search-wrap{flex:1 1 100%;min-width:0;}
+  /* 16px is the threshold below which Chrome zooms the page when a field
+     takes focus — the search box and the date picker are the two fields that
+     live outside a dialog */
+  .search-wrap input,.dbar-date{font-size:16px;line-height:1.3;}
+  /* long task text and badges wrap instead of pushing a card wider */
+  .bl,.bl-main{min-width:0;}
+  .bl-main{flex:1 1 auto;overflow-wrap:anywhere;}
+}

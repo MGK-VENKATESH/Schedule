@@ -413,6 +413,20 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   dialog whose body is empty (a failed render or an empty category used to leave
   a blank panel covering the list with only a close button), and a category page
   always has a title.
+* **The dashboard fits whatever width the phone reports.** The action row was
+  `flex-wrap:nowrap` at every width, so once ADD / EDIT / SETTINGS / SIGN OUT no
+  longer fitted, the *document* became wider than the screen — and Chrome then
+  lets a phone pinch out and pan sideways, leaving half a dashboard on the left
+  and empty space on the right (a state that survived closing a dialog). The
+  action row now wraps, the account chips truncate, the date picker is capped at
+  44vw, long task text wraps, and `html,body` can never exceed the screen width.
+  The search box and the date picker are 16px, so Chrome does not zoom the page
+  when one takes focus.
+* **A zoomed-out page snaps back.** If the visual viewport is ever left at a
+  scale below 1, `resetPageZoomIfOut()` briefly re-clamps the viewport and then
+  restores it — at boot, on resize, on `visualViewport` changes, on returning to
+  the tab, on rotation and when a sheet closes. Zooming **in** is never touched
+  and pinch-zoom is never disabled.
 * **The phone treatment starts where the phone is.** The breakpoint was 640px;
   the reported phone is **666px** wide (1080 device px at a 1.62 pixel ratio —
   Android's smaller display size), so *none* of the phone rules ever matched on

@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v19/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v20/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1055,7 +1055,7 @@ ev(w, "categories[0].label=categories[0].__l;delete categories[0].__l;renderLege
 
 // AA3. The bar physically cannot wrap, so a growing hover label cannot flicker.
 eq(w.getComputedStyle(w.document.querySelector('.topbar')).flexWrap, 'nowrap', 'the top bar stays on one line');
-eq(w.getComputedStyle(w.document.querySelector('.topbar-actions')).flexWrap, 'nowrap', 'the action cluster stays on one line');
+eq(w.getComputedStyle(w.document.querySelector('.legend')).flexWrap, 'nowrap', 'the legend row never re-wraps under a hover label (round 28 lets the action row wrap instead)');
 ok(/\.legend\{[^}]*flex-wrap:nowrap/.test(CSS_TEXT), 'the dot legend does not wrap either');
 ok(/@media \(min-width:521px\) and \(max-width:1099px\) and \(hover:hover\)/.test(CSS_TEXT), 'narrow hover screens keep the labels collapsed so nothing can grow');
 ok(/@media \(max-width:700px\)\{[\s\S]{0,120}flex-wrap:wrap/.test(CSS_TEXT), 'and small screens get their wrap back where labels never grow');
@@ -1831,6 +1831,26 @@ ok(/max-width:700px\), \(hover:none\) and \(pointer:coarse\)/.test(EFFECTS_SRC),
 ok(/const phone=window\.matchMedia&&window\.matchMedia\('\(max-width:700px\)/.test(FEATURES_SRC), 'and the text-size gate uses the same breakpoint');
 ok(ev(w, "typeof deviceReport==='function' && /phone layout/.test(deviceReport())"), 'the device report names the phone layout test');
 ok(ev(w, "(function(){var mq='(max-width:700px), (hover:none) and (pointer:coarse)';return mq.indexOf('700px')>-1;})()"), 'one selector covers both a narrow window and a touch screen');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AN. The dashboard fits any width the phone reports');
+ok(/\.topbar-actions\{flex-wrap:wrap/.test(CSS_TEXT), 'the action row wraps instead of running off the right edge');
+ok(/\.topbar-actions\{[^}]*min-width:0/.test(CSS_TEXT), 'and it is allowed to shrink');
+ok(/\.auth-user-chip,\.sync-chip\{[^}]*text-overflow:ellipsis/.test(CSS_TEXT), 'the account chips truncate instead of widening the row');
+ok(/html,body\{max-width:100%;overflow-x:hidden;\}/.test(CSS_TEXT), 'the page can never be wider than the screen on a phone');
+ok(/\.dbar-date\{max-width:44vw;\}/.test(CSS_TEXT), 'the date picker stays inside the screen');
+ok(/\.search-wrap input,\.dbar-date\{font-size:16px/.test(CSS_TEXT), 'the two fields outside a dialog are 16px, so Chrome does not zoom on focus');
+ok(/\.bl-main\{flex:1 1 auto;overflow-wrap:anywhere;\}/.test(CSS_TEXT), 'long task text wraps instead of stretching a card');
+
+section('AO. A zoomed-out page snaps back — zooming in is never touched');
+ok(/function resetPageZoomIfOut/.test(MAIN_SRC), 'the page has a zoom repair');
+ok(/vv\.scale>=0\.98\) return/.test(MAIN_SRC), 'it does nothing unless the page is zoomed out');
+ok(/maximum-scale=1'\)/.test(MAIN_SRC) && /setAttribute\('content', base\)/.test(MAIN_SRC), 'it clamps the viewport for a moment, then restores it — pinch-zoom stays enabled');
+ok(/resetPageZoomIfOut\(\);\n  window\.addEventListener\('resize',resetPageZoomIfOut\)/.test(MAIN_SRC), 'it runs at boot and on resize');
+ok(/visualViewport\.addEventListener\('resize',resetPageZoomIfOut\)/.test(MAIN_SRC), 'and whenever the visual viewport changes');
+ok(/resetPageZoomIfOut,'80'\)|resetPageZoomIfOut,80\)/.test(LOGIC_SRC), 'closing a sheet repairs a stuck zoom');
+ok(!/user-scalable\s*=\s*no|maximum-scale=1\.0,/.test(require('fs').readFileSync(__dirname+'/../index.html','utf8')), 'the page never disables pinch-zoom in its markup');
 
 report();
 })();
