@@ -26,10 +26,23 @@ const RAIN_INTENSITY = 3;
   const ORB_COUNT=RAIN_INTENSITY===3?9:RAIN_INTENSITY===2?7:5;
   function mkOrb(){const col=COLORS[Math.floor(Math.random()*COLORS.length)];return{x:rand(0,W||1200),y:rand(0,H||800),r:rand(100,280),op:rand(C.orbOp*0.6,C.orbOp),phase:rand(0,Math.PI*2),speed:rand(0.0004,0.0014),col};}
   let streaks=[],orbs=[];
-  /* Round 22: a phone cannot afford 460 blurred streaks at 25 fps behind a list
-     that scrolls — the compositor falls behind and scroll-painted layers go
-     stale. Half the streaks, a third of the frames. */
-  const LIGHT = window.matchMedia ? window.matchMedia('(max-width:640px)').matches : false;
+  /* Round 23: on a PHONE the rain is not drawn at all.
+     It is a fixed, full-screen canvas repainted ~25 times a second, and mobile
+     Chrome re-sizes it every time the URL bar slides in or out — and assigning
+     canvas.width resets the canvas and forces a full repaint. Scrolling down
+     (which hides the bar) therefore repainted a full-screen canvas mid-scroll on
+     every frame, starving the compositor: rows below the fold came back
+     unpainted or ghosted until you scrolled back up. The static gradient layers
+     (.ambient) stay, so the page still has its glow.
+     A tablet-sized coarse-pointer device keeps the rain, at half density and a
+     third of the frames. */
+  const PHONE = window.matchMedia ? window.matchMedia('(max-width:640px)').matches : false;
+  const LIGHT = window.matchMedia ? window.matchMedia('(pointer:coarse)').matches : false;
+  if(PHONE){
+    canvas.style.display='none';
+    try{canvas.width=0;canvas.height=0;}catch(e){}
+    return;
+  }
   const COUNT = LIGHT ? Math.round(C.count*0.45) : C.count;
   function init(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;streaks=Array.from({length:COUNT},mkStreak);orbs=Array.from({length:ORB_COUNT},mkOrb);streaks.forEach(s=>{s.y=rand(-s.len,H);s.op=rand(0,s.targetOp*0.5);s.fadingIn=true;});}
   init();

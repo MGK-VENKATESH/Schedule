@@ -377,9 +377,19 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   coarse pointer) the cards are now **solid** — same palette, no per-frame blur,
   no ghosting — each status keeps its colour (`tracked-open/done/missed`), panels
   are opaque enough to stay legible without the blur, the page background scrolls
-  with the document, a tapped card no longer keeps its hover shift, and the rain
-  runs at roughly half the streaks and a third of the frames. Desktop keeps the
-  glass exactly as it was.
+  with the document, and a tapped card no longer keeps its hover shift.
+  * **One card colour, whatever the status.** The status tints only ever read as
+    a whisper of colour *through the blur*; without it, a missed task became a red
+    card. On a phone every row now uses the same navy as the desktop glass, and
+    the coloured left bar, the check ring and the badges mark open / done /
+    missed — the original look.
+  * **No animated rain on a phone.** It is a fixed, full-screen canvas repainted
+    ~25 times a second, and mobile Chrome re-sizes it every time the URL bar
+    slides in or out (which resets the canvas and forces a full repaint). That is
+    what left rows below the fold unpainted or ghosted while scrolling *down*.
+    The static gradient layers stay, so the page keeps its glow; a tablet with a
+    coarse pointer keeps the effect at half density and a third of the frames.
+    Desktop is untouched.
 
 ## 5. Tests
 
