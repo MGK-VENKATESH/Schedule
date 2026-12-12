@@ -639,9 +639,17 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v21/.test(SW), 'the shell cache was versioned up so old assets are dropped');
-const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
-ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
+/* Round 30: sw.js owns the build number — the cache name and its own shell URLs
+   are derived from it, and index.html's ?v= strings are rewritten by
+   tools/bump-version.js to match. One number, one place. */
+const BUILD=(SW.match(/const BUILD = '([^']+)'/)||[])[1];
+ok(!!BUILD, 'the worker declares a single BUILD constant');
+ok(/scheduler-shell-' \+ BUILD/.test(SW), 'the cache name is derived from that build, not typed twice');
+ok(/const Q = '\?v=' \+ BUILD/.test(SW), 'and so are the shell URLs it precaches');
+const PAGE_VERS=[...new Set((HTML.match(/\?v=([A-Za-z0-9._-]+)/g)||[]))];
+ok(PAGE_VERS.length===1 && PAGE_VERS[0]==='?v='+BUILD, 'every asset the page loads carries exactly that build');
+ok(!/\?v=r\d/.test(SW), 'no build string is still hand-typed in the worker');
+ok(require('fs').existsSync(path.join(ROOT,'tools/bump-version.js')), 'one command bumps the build everywhere');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
@@ -1865,6 +1873,84 @@ ev(w, 'fitToScreen()');
 ok(/\$('#fit-toast')|Fitted to the screen/.test(LOGIC_SRC+FEATURES_SRC), 'it confirms the repair with a toast');
 ok(!/user-scalable=no/.test(require('fs').readFileSync(__dirname+'/../index.html','utf8')), 'pinch-zoom is still never disabled');
 ev(w, 'closeModal(true)');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AQ. The dialog is a dialog — role, focus, Escape, Tab');
+const PANEL = $('#modal-panel');
+ok(!!PANEL, 'the sheet has its own panel element');
+eq(PANEL.getAttribute('role'), 'dialog', 'the sheet is announced as a dialog');
+eq(PANEL.getAttribute('aria-modal'), 'true', 'and as modal');
+eq(PANEL.getAttribute('aria-labelledby'), 'modal-title', 'the title is its accessible name');
+eq(PANEL.getAttribute('tabindex'), '-1', 'the panel itself can take focus');
+ok(!!$('.modal-close').getAttribute('aria-label'), 'the close button has an accessible name');
+ok(/function modalKeydown/.test(LOGIC_SRC), 'there is a key handler for the dialog');
+ok(/e\.key==='Escape'\|\|e\.key==='Esc'/.test(LOGIC_SRC), 'Escape closes it');
+ok(/e\.key!=='Tab'\) return;/.test(LOGIC_SRC) && /last\.focus\(\)/.test(LOGIC_SRC), 'Tab is trapped inside it');
+/* focus in, focus back out */
+ev(w, "document.getElementById('task-search').focus()");
+ev(w, "var __raf=window.requestAnimationFrame; window.requestAnimationFrame=function(cb){return cb(0);}; openModal('T','<button id=\"inner-btn\">x</button>'); window.requestAnimationFrame=__raf;");
+ok(ev(w, "document.activeElement===document.getElementById('modal-panel')"), 'opening moves focus into the dialog');
+/* with the real (deferred) frame, nothing is locked until .open exists */
+ev(w, "closeModal(true);render();document.body.style.overflow='';openModal('T','<div>x</div>')");
+ok(ev(w, "document.body.style.overflow") === '', 'the page is not scroll-locked before the sheet is painted');
+ev(w, 'closeModal(true)');
+ok(/bd\.classList\.add\('open'\);\n?[\s\S]{0,260}document\.body\.style\.overflow='hidden'/.test(LOGIC_SRC), 'the lock happens only once .open is applied');
+ev(w, "closeModal(true)");
+ok(ev(w, "document.activeElement===document.getElementById('task-search')"), 'closing returns focus to what opened it');
+/* Escape really closes */
+ev(w, "openModal('T','<div>hello</div>')");
+ev(w, "document.getElementById('modal-backdrop').classList.add('open')");
+ev(w, "document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+ok(!ev(w, "document.getElementById('modal-backdrop').classList.contains('open')"), 'Escape closes the open dialog');
+ev(w, "closeModal(true)");
+
+section('AR. Reminders work on Android — the worker raises them');
+ok(/function notifyViaServiceWorker/.test(FEATURES_SRC), 'notifications go through the service worker registration');
+ok(/reg\.showNotification\(title,opts\)/.test(FEATURES_SRC), 'which is the only API Android Chrome supports');
+ok(/notifyViaServiceWorker\(title,opts\)\.catch/.test(FEATURES_SRC), 'the window constructor is only a fallback inside the catch');
+ok(/if\(typeof Notification==='undefined'\|\|Notification\.permission!=='granted'\) return;/.test(FEATURES_SRC), 'it still refuses to run without permission');
+const SW_TEXT = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+ok(/addEventListener\('notificationclick'/.test(SW_TEXT), 'tapping a reminder has a handler in the worker');
+ok(/clients\.openWindow/.test(SW_TEXT), 'and opens the app when it is not already running');
+ok(/data:\{url:'\.\/index\.html'\}/.test(FEATURES_SRC), 'the reminder carries where to go');
+
+section('AS. A rebuild only happens when something really changed');
+ok(/function setHTML\(el,html\)/.test(RENDERING_SRC), 'rendering has a compare-then-write helper');
+ok(/if\(el\.__lastHTML===next\) return false;/.test(RENDERING_SRC), 'identical markup is not assigned again');
+ok(/setHTML\(document\.getElementById\('blocks'\)/.test(RENDERING_SRC), 'the day list uses it');
+ok(/if\(document\.hidden\) return; render\(\);/.test(MAIN_SRC), 'and the 30 s refresh does no work in a hidden tab');
+/* behaviour, not just source: the same state must not recreate the nodes */
+const listNode = ev(w, "document.querySelector('#blocks .bl')");
+ev(w, 'render()');
+ok(ev(w, "document.querySelector('#blocks .bl')") === listNode, 're-rendering unchanged state keeps the very same rows in the DOM');
+eq(ev(w, "(function(){var el=document.getElementById('blocks');return setHTML(el, el.__lastHTML);})()"), false, 'writing the same markup is refused');
+ok(ev(w, "(function(){var el=document.getElementById('blocks');return setHTML(el, el.__lastHTML+' ');})()"), true, 'a real change is written');
+
+section('AT. The rest of the audit, fixed');
+/* storage: clearing snapshots is no longer silent */
+ok(/old snapshots and the reminder log were cleared/.test(LOGIC_SRC), 'freeing storage says so instead of vanishing quietly');
+/* firebase is not blocking */
+ok(!/gstatic\.com[^"]*firebase[^"]*"\s*><\/script>/.test(fs.readFileSync(path.join(ROOT,'index.html'),'utf8')), 'no blocking Firebase script tag is left in the page');
+ok(/function loadFirebaseSDK/.test(fs.readFileSync(path.join(ROOT,'js/storage-sync.js'),'utf8')), 'the SDK is loaded on demand');
+ok(/if\(typeof appStarted!=='undefined' && !appStarted\)\{ appStarted=true; init\(\); \}/.test(MAIN_SRC), 'the dashboard paints first, without waiting for the cloud layer');
+/* firestore rules */
+const RULES = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+ok(/function knownFields\(\)/.test(RULES), 'the rules whitelist the fields the app actually syncs');
+ok(/affectedKeys\(\)\.hasOnly\(knownFields\(\)\)/.test(RULES), 'updates are validated as a diff, so legacy fields are not broken');
+ok(/request\.resource\.size < 900 \* 1024/.test(RULES), 'and a document cannot be written past a sane size');
+/* colour scheme */
+ok(/color-scheme" content="dark"/.test(fs.readFileSync(path.join(ROOT,'index.html'),'utf8')), 'the page declares a dark colour scheme to the browser');
+ok(/html\{scroll-behavior:smooth;color-scheme:dark;\}/.test(CSS_TEXT), 'and so does the stylesheet');
+/* worker robustness */
+ok(/function fetchWithTimeout/.test(SW_TEXT), 'the worker gives the network a deadline before using the cache');
+ok(/offline\.html/.test(SW_TEXT) && require('fs').existsSync(path.join(ROOT,'offline.html')), 'an offline page exists and is precached');
+ok(/console\.warn\('\[sw\] could not precache'/.test(SW_TEXT), 'a failed precache says which file failed');
+ok(!/cache\.addAll\(SHELL\)\.catch/.test(SW_TEXT), 'the old silent addAll catch-all is gone');
+/* css ownership ratchet */
+const cssSels=(CSS_TEXT.match(/^[.#:a-zA-Z][^{}\n]{0,120}\{/gm)||[]).map(s=>s.trim());
+const dupCount=cssSels.filter((s,i)=>cssSels.indexOf(s)!==i).length;
+ok(dupCount<=17, 'no new duplicate top-level CSS selectors are introduced (ratchet: 17 legacy, was 19)');
 
 report();
 })();

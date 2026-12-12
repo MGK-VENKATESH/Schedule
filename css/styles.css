@@ -763,7 +763,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 /* ══ ROUND 8 — toolbar, views, focus, toasts, themes, details ══ */
 :root{--font-zoom:1;--accent-1:#5ce8ff;--accent-2:#2aaa8e;}
-html{scroll-behavior:smooth;}
+html{scroll-behavior:smooth;color-scheme:dark;}
 body[data-anim="off"] *,body[data-anim="off"] *::before,body[data-anim="off"] *::after{animation:none!important;transition:none!important;}
 body[data-anim="reduced"] .bl:hover,body[data-anim="reduced"] .stat:hover{transform:none!important;}
 @media (prefers-reduced-motion: reduce){

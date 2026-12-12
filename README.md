@@ -451,6 +451,45 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   appearance preferences. It is read-only and stays on the device; it exists so a
   display problem on one phone can be read out instead of guessed at.
 
+### Round 30 — the audit fixes
+
+* **Reminders actually reach the phone.** Chrome for Android has no working
+  `new Notification()` constructor; `checkReminders()` now raises the
+  notification through `ServiceWorkerRegistration.showNotification()`, with the
+  window constructor only as a desktop fallback, and `sw.js` has a
+  `notificationclick` handler that focuses the open app (or opens it).
+* **The dashboard paints before the cloud layer.** The three blocking,
+  non-deferred Firebase `<script>` tags in `<head>` are gone. `init()` runs
+  synchronously as before, and `loadFirebaseSDK()` fetches the SDK afterwards
+  (12 s deadline); a slow or blocked gstatic no longer holds the first paint, and
+  the app simply stays local-only if the SDK never arrives.
+* **The dialog is a dialog.** `role="dialog"`, `aria-modal`,
+  `aria-labelledby="modal-title"`, an accessible name on ✕, focus moved into the
+  sheet when it opens, **Escape** to close, **Tab** trapped inside, and focus
+  returned to whatever opened it. The scroll lock is applied only once `.open`
+  exists, so a throttled frame can no longer leave the page locked behind an
+  invisible sheet.
+* **No rebuild when nothing changed.** `setHTML()` compares the markup before
+  assigning it, so the 30 s refresh no longer recreates every row (that rewrite
+  was dropping focus and forcing a full relayout mid-scroll); the refresh also
+  does nothing at all while the tab is hidden.
+* **Freeing storage says so.** `lsSetWithRetry()` now tells you when it clears
+  old snapshots and the reminder log to make room for a save.
+* **Firestore rules validate the document,** not just the path: a field
+  whitelist (validated as a diff, so legacy fields survive) and a 900 KB cap.
+* **One build number.** `sw.js` owns `BUILD`; the cache name and its own shell
+  URLs are derived from it, and `npm run build:bump` rewrites the page's `?v=`
+  strings in the same command.
+* **Worker robustness.** Network-first requests now have a deadline before the
+  cache is used, the precache adds files one at a time and says which one failed,
+  the page is fetched with `cache:'reload'` so a deploy is never masked, and
+  `offline.html` is the last resort.
+* **`color-scheme: dark`** on the page and the stylesheet, so native scrollbars,
+  pickers and autofill match the dark UI.
+* **CSS ownership.** Two fully-overridden duplicate blocks are gone and a test
+  ratchets the number of duplicate top-level selectors so the file cannot keep
+  growing by append.
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:

@@ -10,9 +10,16 @@ rules_version = '2';
 // Firebase client config (apiKey, projectId, …) is public by design — it is not
 // a secret and not an access control. Security lives in this file.
 //
-// The client stores its whole dashboard in that single document and writes it
-// with mergeFields, so the rules must not require extra fields to exist: they
-// key off the document path only, which is what actually isolates users.
+// Round 30 — the path was the only thing checked before. A signed-in client
+// could write any field, of any shape, at any size, into its own document: one
+// bug (or one compromised tab) could write a document past Firestore's limits
+// and break that account's sync permanently. The rules now also check WHICH
+// fields may change and HOW BIG the document may get.
+//
+// The field list is the set the app actually syncs (see cloudSyncField callers
+// and buildInitialCloudDoc). Unknown keys already present in an old document
+// are left alone: updates are validated as a *diff*, so legacy fields survive
+// without allowing new ones.
 //
 // Deploy:  firebase deploy --only firestore:rules
 // or paste into Firebase Console → Firestore Database → Rules → Publish.
@@ -20,9 +27,35 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function knownFields() {
+      return [
+        'schedule', 'dayGroups', 'categories', 'dayTasks', 'completion',
+        'quote', 'scoreArchive', 'streakRecords', 'freezes', 'historyMeta',
+        'ticksPacked', 'pins', 'reminders', 'checkStates', 'skipped',
+        'lateMarks', 'templates', 'prefs', 'focusLog', 'syncMeta', 'updatedAt'
+      ];
+    }
+
+    // Hard ceiling well under Firestore's 1 MiB document limit; the client
+    // throttles itself far below this (CLOUD_DOC_SOFT_MAX).
+    function smallEnough() {
+      return request.resource.size < 900 * 1024;
+    }
+
     match /dashboards/{userId} {
-      // Signed-in users may read/update/delete only their own dashboard…
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(knownFields())
+        && smallEnough();
+
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(knownFields())
+        && smallEnough();
+
+      allow delete: if request.auth != null && request.auth.uid == userId;
     }
 
     // …and nothing else in the database is reachable from the client.
