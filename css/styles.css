@@ -1278,10 +1278,15 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
   .tab{background:rgba(9,22,54,0.94);}
   .tab.on{background:rgba(20,50,110,0.95);}
   .stat{background:rgba(9,24,56,0.96)!important;}
-  .bl{background:rgba(7,20,50,0.96)!important;}
-  .bl.tracked-open{background:rgba(16,38,90,0.97)!important;}
-  .bl.tracked-done{background:rgba(18,56,42,0.96)!important;}
-  .bl.tracked-missed{background:rgba(64,18,30,0.96)!important;}
+  /* One card colour for every status — the old look. The status tints only ever
+     read as a whisper of colour *through the blur*; without it, a missed task
+     turned into a red card. The coloured left bar, the check ring and the badges
+     are what mark open / done / missed, exactly as on the desktop.
+     (Round 23, owner's colour request.) */
+  .bl,.bl.tracked-open,.bl.tracked-done,.bl.tracked-missed{background:rgba(7,20,50,0.96)!important;}
+  /* and a cheaper card shadow: the 28px glow on every row was pure overdraw on
+     a phone, which is the paint budget the scroll needs */
+  .bl{box-shadow:0 1px 0 rgba(255,255,255,0.06) inset,0 2px 12px rgba(0,0,0,0.34)!important;}
   .tip,.loophole,.subj{background:rgba(8,20,50,0.95)!important;}
   .filter-bar{background:rgba(12,34,74,0.95);}
   .empty-day{background:rgba(8,22,52,0.95);}
