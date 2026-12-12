@@ -1311,3 +1311,11 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
   .bl:hover{background:rgba(7,20,50,0.96)!important;}
   .check:hover{transform:none;}
 }
+
+/* round 25 — the device report in Settings (read-only diagnostics) */
+.device-report{margin:2px 0 4px;border:1px solid rgba(255,255,255,0.10);border-radius:12px;background:rgba(255,255,255,0.03);}
+.device-report summary{cursor:pointer;padding:10px 13px;font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#8ec8e8;list-style:none;}
+.device-report summary::-webkit-details-marker{display:none;}
+.device-report summary::before{content:'▸ ';color:#5d7c99;}
+.device-report[open] summary::before{content:'▾ ';}
+.device-report pre{margin:0;padding:0 13px 12px;font-family:'JetBrains Mono',monospace;font-size:10.5px;line-height:1.6;color:#a8d4f0;white-space:pre-wrap;overflow-wrap:anywhere;}

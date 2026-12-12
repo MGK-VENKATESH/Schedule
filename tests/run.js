@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v16/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v17/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1790,6 +1790,24 @@ ok(/phone&&prefs\.fontScale<1/.test(FEATURES_SRC), 'the phone layout is never zo
 ev(w, "prefs.fontScale=0.9;applyPrefs();");
 ok(ev(w, "document.querySelector('.wrap').style.zoom") === '' || ev(w, "window.matchMedia('(max-width:640px)').matches") === false, 'the “Smaller” setting cannot leave a narrow column on a phone');
 ev(w, "prefs.fontScale=1;applyPrefs();");
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AK. Device report — the browser’s own numbers, on demand');
+ok(ev(w, 'typeof deviceReport') === 'function', 'Settings exposes a read-only device report');
+const rep = ev(w, 'deviceReport()');
+ok(/viewport: \d+ x \d+/.test(rep), 'it reports the CSS viewport');
+ok(/screen: \d+ x \d+/.test(rep) && /dpr [\d.]+/.test(rep), 'the screen and its pixel ratio');
+ok(/visual viewport:/.test(rep), 'the visual viewport and its zoom scale');
+ok(/media \(max-width:640px\): (matches|no)/.test(rep), 'whether the phone breakpoint is active');
+ok(/content column: \d+ px wide · zoom (none|[\d.]+)/.test(rep), 'the width of the app column and any zoom on it');
+ok(/dialog: (open|closed)/.test(rep), 'the dialog state');
+ok(/canvas rain: (on|off)/.test(rep), 'whether the rain is running');
+ok(/prefs: text/.test(rep), 'and the appearance preferences');
+ev(w, "openEditor();switchEditorSection('settings');renderEditorSection();");
+ok(!!$('#device-report-text'), 'the report is in Settings, folded away');
+ok(($('#device-report-text') || {}).textContent.indexOf('viewport:') !== -1, 'and it is filled in');
+ev(w, 'closeModal(true)');
 
 report();
 })();

@@ -971,6 +971,10 @@ let viewK=todayK;
 
 /* ═══ MODAL ═══ */
 function openModal(titleText,bodyHTML,accentColor){
+  /* Round 25: an empty sheet is never useful and, on a phone, it is a blank
+     panel covering the list with only a close button. Refuse to open one; the
+     callers all pass real content, and a failed render is caught by the caller. */
+  if(!String(bodyHTML==null?'':bodyHTML).trim()) return false;
   document.getElementById('modal-title').textContent=titleText;
   document.getElementById('modal-title').style.color=accentColor||'var(--cyan)';
   document.getElementById('modal-body').innerHTML=bodyHTML;
@@ -1056,7 +1060,7 @@ function openCatInfoPage(catVal){
     </div>
     ${body}
   `;
-  openModal(cat.label, html, safeColor(cat.color,'#3a7ecf'));
+  openModal(cat.label||'CATEGORY', html, safeColor(cat.color,'#3a7ecf'));
 }
 
 function openQuotePanel(){

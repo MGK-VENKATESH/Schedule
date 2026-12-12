@@ -1706,6 +1706,40 @@ function saveQuickAdd(){
 }
 
 /* The gear on the home page: straight to the editor's Settings tab. */
+/* ── device report ────────────────────────────────────────────────
+   Round 25: "it looks like a desktop site on my phone" is a claim about the
+   browser, not about the code — and the two differ per device. This prints what
+   the page can actually see, so a display problem can be diagnosed from a
+   screenshot instead of guessed at. Read-only; nothing is sent anywhere. */
+function deviceReport(){
+  const out=[];
+  const q=(fn)=>{try{return fn();}catch(e){return 'n/a';}};
+  try{
+    const link=document.querySelector('link[href*="styles.css"]');
+    const ver=link&&(link.getAttribute('href').match(/v=(r\d+)/)||[])[1];
+    out.push('build: '+(ver||'unknown'));
+    out.push('viewport: '+(window.innerWidth||0)+' x '+(window.innerHeight||0)+' css px');
+    out.push('screen: '+(window.screen?window.screen.width:0)+' x '+(window.screen?window.screen.height:0)+' · dpr '+q(()=>window.devicePixelRatio.toFixed(2)));
+    const vv=window.visualViewport;
+    out.push('visual viewport: '+(vv?(Math.round(vv.width)+' x '+Math.round(vv.height)+' · scale '+Number(vv.scale).toFixed(2)):'not reported'));
+    const de=document.documentElement;
+    out.push('document: client '+(de?de.clientWidth:0)+' · scroll '+(de?de.scrollWidth+' x '+de.scrollHeight:0));
+    out.push('pointer: '+(q(()=>window.matchMedia('(pointer:coarse)').matches)?'coarse':'fine')+' · hover: '+(q(()=>window.matchMedia('(hover:none)').matches)?'none':'available'));
+    out.push('media (max-width:640px): '+q(()=>window.matchMedia('(max-width:640px)').matches?'matches':'no'));
+    const wrap=document.querySelector('.wrap');
+    out.push('content column: '+(wrap?Math.round(wrap.getBoundingClientRect().width):0)+' px wide · zoom '+(wrap&&wrap.style.zoom?wrap.style.zoom:'none'));
+    out.push('body: overflow '+(document.body.style.overflow||'auto')+' · background-attachment '+(q(()=>getComputedStyle(document.body).backgroundAttachment)));
+    const bd=document.getElementById('modal-backdrop');
+    out.push('dialog: '+(bd?(bd.classList.contains('open')?'open':'closed')+' · display '+getComputedStyle(bd).display+' · visibility '+getComputedStyle(bd).visibility:'none'));
+    out.push('rows rendered: '+document.querySelectorAll('#blocks .bl').length+' · canvas rain: '+(document.getElementById('matrix-canvas')&&getComputedStyle(document.getElementById('matrix-canvas')).display==='none'?'off':'on'));
+    out.push('prefs: text '+prefs.fontScale+' · density '+prefs.density+' · animations '+prefs.animations);
+    out.push('day: '+viewK+' ('+(typeof baseGroupForDate==='function'?baseGroupForDate(viewK):'?')+') · tasks '+(typeof getDayItems==='function'?getDayItems(viewK,baseGroupForDate(viewK)).length:0));
+  }catch(e){
+    out.push('report failed: '+((e&&e.message)||e));
+  }
+  return out.join('\n');
+}
+
 function openSettingsPanel(){
   openEditor();
   switchEditorSection('settings');

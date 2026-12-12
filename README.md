@@ -409,6 +409,17 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     preference only ever enlarges the layout; “Smaller” is served by the compact
     density.
 
+* **A blank sheet can no longer open at all.** `openModal()` refuses to open a
+  dialog whose body is empty (a failed render or an empty category used to leave
+  a blank panel covering the list with only a close button), and a category page
+  always has a title.
+* **Device report.** Settings → **Device report** prints what the browser
+  actually reports — viewport and screen size, pixel ratio, visual-viewport zoom
+  scale, whether the phone breakpoint matches, the width of the app column and
+  any `zoom` on it, whether a dialog is open, whether the rain is running, and the
+  appearance preferences. It is read-only and stays on the device; it exists so a
+  display problem on one phone can be read out instead of guessed at.
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:
