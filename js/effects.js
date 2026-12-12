@@ -26,7 +26,12 @@ const RAIN_INTENSITY = 3;
   const ORB_COUNT=RAIN_INTENSITY===3?9:RAIN_INTENSITY===2?7:5;
   function mkOrb(){const col=COLORS[Math.floor(Math.random()*COLORS.length)];return{x:rand(0,W||1200),y:rand(0,H||800),r:rand(100,280),op:rand(C.orbOp*0.6,C.orbOp),phase:rand(0,Math.PI*2),speed:rand(0.0004,0.0014),col};}
   let streaks=[],orbs=[];
-  function init(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;streaks=Array.from({length:C.count},mkStreak);orbs=Array.from({length:ORB_COUNT},mkOrb);streaks.forEach(s=>{s.y=rand(-s.len,H);s.op=rand(0,s.targetOp*0.5);s.fadingIn=true;});}
+  /* Round 22: a phone cannot afford 460 blurred streaks at 25 fps behind a list
+     that scrolls — the compositor falls behind and scroll-painted layers go
+     stale. Half the streaks, a third of the frames. */
+  const LIGHT = window.matchMedia ? window.matchMedia('(max-width:640px)').matches : false;
+  const COUNT = LIGHT ? Math.round(C.count*0.45) : C.count;
+  function init(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;streaks=Array.from({length:COUNT},mkStreak);orbs=Array.from({length:ORB_COUNT},mkOrb);streaks.forEach(s=>{s.y=rand(-s.len,H);s.op=rand(0,s.targetOp*0.5);s.fadingIn=true;});}
   init();
   window.addEventListener('resize',()=>{W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;orbs.forEach(o=>{o.x=rand(0,W);o.y=rand(0,H);});});
   let t=0;
@@ -76,5 +81,5 @@ const RAIN_INTENSITY = 3;
         ctx.beginPath();ctx.arc(s.x,headY,glowR*0.55,0,Math.PI*2);
         ctx.fillStyle=`rgba(${s.col[0]},${s.col[1]},${s.col[2]},${glowOp})`;ctx.fill();}});
   }
-  setInterval(draw,40);
+  setInterval(draw,LIGHT?70:40);
 })();

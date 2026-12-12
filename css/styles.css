@@ -1251,3 +1251,50 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
   .modal-body button,.modal-body .tab{overflow-wrap:normal;}
   .modal-body a,.modal-body .task-link{word-break:break-word;}
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   ROUND 22 — no glass on a phone (fixes the ghosted cards on scroll)
+   Android Chrome's compositor keeps ONE backdrop texture per scrolled
+   card. With a 60 fps animated canvas behind them, several blurred
+   cards and background-attachment:fixed, that texture goes stale:
+   the cards below the fold paint their text at a fraction of its
+   opacity until you scroll back up. On a touch screen the glass is
+   therefore solid — same palette, no per-frame blur, no ghosts — and
+   the page background scrolls with the document instead of being
+   repainted every frame.
+   ═══════════════════════════════════════════════════════════════ */
+@media (max-width:640px), (hover:none) and (pointer:coarse){
+  .header,.clock,.glass,.tab,.stat,.bl,.tip,.loophole,.subj,
+  .modal-backdrop,.modal-panel,.ed-actions-bar,.auth-overlay,.focus-overlay,
+  .filter-bar,.empty-day,.insight-card,.hist-banner,.freeze-banner{
+    backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;
+  }
+  /* the blur used to carry legibility, so the panels go opaque instead */
+  body{background-attachment:scroll;}
+  .header{background:rgba(4,18,38,0.97);}
+  .clock{background:rgba(10,28,60,0.96);}
+  .glass{background:rgba(9,24,56,0.94);}
+  .tab{background:rgba(9,22,54,0.94);}
+  .tab.on{background:rgba(20,50,110,0.95);}
+  .stat{background:rgba(9,24,56,0.96)!important;}
+  .bl{background:rgba(7,20,50,0.96)!important;}
+  .bl.tracked-open{background:rgba(16,38,90,0.97)!important;}
+  .bl.tracked-done{background:rgba(18,56,42,0.96)!important;}
+  .bl.tracked-missed{background:rgba(64,18,30,0.96)!important;}
+  .tip,.loophole,.subj{background:rgba(8,20,50,0.95)!important;}
+  .filter-bar{background:rgba(12,34,74,0.95);}
+  .empty-day{background:rgba(8,22,52,0.95);}
+  .insight-card{background:rgba(8,20,52,0.96);}
+  .modal-backdrop.open{background:rgba(1,5,18,0.93);}
+  .modal-panel{background:#050f28;}
+  .ed-actions-bar{background:linear-gradient(180deg,rgba(5,15,40,0) 0%,rgba(5,15,40,0.98) 40%,#050f28 100%);}
+  .auth-overlay{background:rgba(1,5,18,0.98);}
+  .focus-overlay{background:rgba(1,5,18,0.94);}
+}
+/* a tap leaves :hover behind on a touch screen — never leave a card shifted */
+@media (hover:none){
+  .bl:hover,.tab:hover,.stat:hover,.job-card:hover,.code-badge:hover{transform:none;}
+  .bl:hover{background:rgba(7,20,50,0.96)!important;}
+  .check:hover{transform:none;}
+}

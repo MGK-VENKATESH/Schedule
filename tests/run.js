@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v13/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v14/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1759,6 +1759,18 @@ ok(/\.set-row > label\{min-width:0;flex:1 1 100%/.test(phoneBlock), 'settings ro
 ok(/\.modal-body\{overflow-wrap:anywhere;\}/.test(phoneBlock), 'a long task name or URL wraps instead of widening the sheet');
 // Desktop is untouched: the base panel is still the 720px sheet.
 ok(/\.modal-panel\{\s*width:100%;max-width:720px;max-height:88vh/.test(CSS_TEXT), 'the desktop sheet is unchanged');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AI. Phones drop the glass — no ghosted cards while scrolling');
+const phoneGlass = CSS_TEXT.slice(CSS_TEXT.indexOf('ROUND 22'));
+ok(/\.header,\.clock,\.glass,[\s\S]{0,420}backdrop-filter:none!important/.test(phoneGlass), 'a touch screen drops every backdrop blur');
+ok(/body\{background-attachment:scroll;\}/.test(phoneGlass), 'the page background scrolls with the document instead of repainting every frame');
+ok(/\.bl\{background:rgba\(7,20,50,0\.96\)!important;\}/.test(phoneGlass), 'the cards stay legible without the blur');
+ok(/\.bl\.tracked-done\{background:rgba\(18,56,42,0\.96\)!important;\}/.test(phoneGlass), 'and each status keeps its own colour');
+ok(/@media \(hover:none\)\{[\s\S]{0,220}\.bl:hover,\.tab:hover[\s\S]{0,80}transform:none/.test(phoneGlass), 'a tapped card never keeps its hover shift');
+ok(/LIGHT\s*=\s*window\.matchMedia/.test(EFFECTS_SRC) && /LIGHT\?70:40/.test(EFFECTS_SRC), 'the rain runs at half density and a third of the frames on a phone');
+ok(/backdrop-filter:saturate\(200%\) blur\(28px\)!important/.test(CSS_TEXT), 'the desktop keeps its glass');
 
 report();
 })();
