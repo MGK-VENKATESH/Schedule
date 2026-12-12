@@ -971,6 +971,10 @@ let viewK=todayK;
 
 /* ═══ MODAL ═══ */
 function openModal(titleText,bodyHTML,accentColor){
+  /* Round 25: an empty sheet is never useful and, on a phone, it is a blank
+     panel covering the list with only a close button. Refuse to open one; the
+     callers all pass real content, and a failed render is caught by the caller. */
+  if(!String(bodyHTML==null?'':bodyHTML).trim()) return false;
   document.getElementById('modal-title').textContent=titleText;
   document.getElementById('modal-title').style.color=accentColor||'var(--cyan)';
   document.getElementById('modal-body').innerHTML=bodyHTML;
@@ -984,17 +988,34 @@ function openModal(titleText,bodyHTML,accentColor){
   document.body.style.overflow='hidden';
 }
 function closeModal(force){
-  /* Closing the editor with drafts in flight must be a deliberate choice. */
-  if(!force&&editorOpen&&editorDirty()){
-    if(!window.confirm('Discard unsaved changes?')) return false;
+  /* Closing the editor with drafts in flight must be a deliberate choice.
+     Round 24: a dialog that asks a question is still a dialog the user can be
+     trapped in — a browser that suppresses confirm() (or an exception inside
+     editorDirty()) left the sheet on screen for ever. Asking is best-effort now:
+     if the question cannot be put, or answering it throws, the dialog closes. */
+  if(!force&&editorOpen){
+    let dirty=false;
+    try{ dirty=!!editorDirty(); }catch(e){ dirty=false; }
+    if(dirty){
+      let discard=true;
+      try{ discard=window.confirm('Discard unsaved changes?'); }catch(e){ discard=true; }
+      if(!discard) return false;
+    }
   }
-  if(editorOpen) editorDiscardDrafts();
+  try{ if(editorOpen) editorDiscardDrafts(); }catch(e){}
   const bd=document.getElementById('modal-backdrop');
+  if(!bd) return true;
   bd.classList.remove('open');
+  /* The sheet is no longer painted once .open is gone (see styles.css), so the
+     page behind it must become usable again immediately — not after a timer. */
+  document.body.style.overflow='';
+  const body=document.getElementById('modal-body');
   setTimeout(()=>{
-    bd.style.display='none';
-    document.getElementById('modal-body').innerHTML='';
-    document.body.style.overflow='';
+    try{
+      bd.style.display='none';
+      if(body) body.innerHTML='';
+      document.body.style.overflow='';
+    }catch(e){}
   },400);
   return true;
 }
@@ -1039,7 +1060,7 @@ function openCatInfoPage(catVal){
     </div>
     ${body}
   `;
-  openModal(cat.label, html, safeColor(cat.color,'#3a7ecf'));
+  openModal(cat.label||'CATEGORY', html, safeColor(cat.color,'#3a7ecf'));
 }
 
 function openQuotePanel(){

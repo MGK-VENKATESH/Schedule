@@ -391,6 +391,35 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     coarse pointer keeps the effect at half density and a third of the frames.
     Desktop is untouched.
 
+* **A dialog that is not open cannot haunt the page.** The editor sheet used to
+  stay in the DOM at `display:flex`, hidden only by `translateY(100%)`. On a
+  phone that off-screen sheet could be **painted over the list** — a “popup” that
+  was never opened — and it stayed in the compositor's layer list. A dialog now
+  has `visibility: hidden` unless it is open (with a 0.4 s delay so the slide-out
+  still animates). And if one is ever left half-open — the tab was killed, the
+  phone suspended the page mid-animation, a section threw — **`healDialogState()`**
+  closes it at boot and whenever the page becomes visible again.
+  * Closing is never a trap: if `confirm()` is suppressed (or `editorDirty()`
+    throws), the sheet closes; the page gets its scrolling back immediately
+    instead of after the animation; and an editor whose sections cannot render
+    closes itself with a message rather than leaving an empty sheet.
+  * The **text-size** preference can no longer shrink the layout on a phone:
+    `zoom` scales a box but not its auto margins, so “Smaller (90%)” left the
+    whole app as a narrow column pinned to the left of the screen. On a phone the
+    preference only ever enlarges the layout; “Smaller” is served by the compact
+    density.
+
+* **A blank sheet can no longer open at all.** `openModal()` refuses to open a
+  dialog whose body is empty (a failed render or an empty category used to leave
+  a blank panel covering the list with only a close button), and a category page
+  always has a title.
+* **Device report.** Settings → **Device report** prints what the browser
+  actually reports — viewport and screen size, pixel ratio, visual-viewport zoom
+  scale, whether the phone breakpoint matches, the width of the app column and
+  any `zoom` on it, whether a dialog is open, whether the rain is running, and the
+  appearance preferences. It is read-only and stays on the device; it exists so a
+  display problem on one phone can be read out instead of guessed at.
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:
@@ -430,6 +459,11 @@ Round-22 suite **AI** pins the phone's solid-card mode in place: no `backdrop-fi
 on a touch screen, opaque card/status colours, a scrolling page background, no
 sticky hover transforms and the lighter rain — with the desktop glass still
 asserted.
+Round-24 suite **AJ** holds the dialog invariants: a closed sheet is not painted,
+an open one is, a half-open one is healed at boot and on `visibilitychange`, a
+suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
+a broken editor closes itself, and the phone layout is never zoomed below its own
+width.
 
 ## 6. Data safety
 

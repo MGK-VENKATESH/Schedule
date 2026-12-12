@@ -1407,8 +1407,17 @@ function openEditor(){
     </div>`;
   openModal('SCHEDULE EDITOR', editorHTML, 'var(--cyan)');
   requestAnimationFrame(()=>{
-    renderEditorSectionTabs();
-    renderEditorSection();
+    /* Round 24: if a section cannot render, say so and close the sheet — an
+       empty editor with a close button that quits asking about unsaved drafts
+       is worse than an error message. */
+    try{
+      renderEditorSectionTabs();
+      renderEditorSection();
+    }catch(err){
+      try{console.error('editor render failed',err);}catch(e){}
+      closeModal(true);
+      if(typeof toast==='function') toast('The editor could not open — nothing was changed.');
+    }
   });
 }
 
@@ -2349,6 +2358,13 @@ function renderSettingsSection(){
         ${currentUser?'<button class="ed-mini-btn danger" onclick="startAccountFromScratch()">Start this account from scratch</button>':''}
       </div>
       <div class="ed-list-sub" style="margin-top:8px;">A new account starts <b>empty</b> — one GENERAL category and no tasks — so nothing from the built-in demo or another account is ever inherited. “Start this account from scratch” deletes this account’s cloud copy and the local one, keeps a restorable device backup, and reloads empty.</div>
+
+      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Device report</div>
+      <div class="ed-list-sub" style="margin-bottom:10px;">What this browser actually reports about the screen and the layout. Nothing here leaves your device — it is here so a display problem on one phone can be read out instead of guessed at.</div>
+      <details class="device-report">
+        <summary>Show the report</summary>
+        <pre id="device-report-text">${escapeHtml(typeof deviceReport==='function'?deviceReport():'')}</pre>
+      </details>
       ${(()=>{const b=readDeviceBackup();return b?`<div class="device-row"><span>Backup of ${escapeHtml(b.name||b.email||'another account')}’s device copy · ${escapeHtml(new Date(b.at).toLocaleDateString())}</span><button class="mini-tool" type="button" onclick="restoreDeviceBackup()">Restore</button></div>`:'';})()}
       <div class="ed-list-sub" style="margin-top:8px;">A second Google account signing in on this browser never inherits the previous account’s schedule: its copy is taken off the shared local storage, kept here as a backup, and the app reloads onto the new account’s own cloud document.</div>
       <div class="ed-list-sub" style="margin-top:8px;">Signing out here ends the session on this device only. Browser code cannot revoke sessions on other devices — that must be done from your Google Account page.</div>

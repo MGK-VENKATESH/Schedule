@@ -4,8 +4,32 @@
    All files share one global scope (that is how the original single-file build
    worked), so the load order is the only contract between them. */
 
+/* Round 24: a dialog left half-open by an interrupted close (the tab was killed,
+   the phone suspended the page mid-animation, a render threw) must never survive
+   into the next load — it would cover the list with an empty sheet that eats the
+   page's scrolling. Called at boot and whenever the page becomes visible again. */
+function healDialogState(){
+  try{
+    const bd=document.getElementById('modal-backdrop');
+    const body=document.getElementById('modal-body');
+    if(!bd) return;
+    const open=bd.classList.contains('open');
+    const empty=!body||!String(body.innerHTML||'').trim();
+    if(open&&empty){
+      bd.classList.remove('open');
+      bd.style.display='none';
+      if(body) body.innerHTML='';
+      if(typeof editorOpen!=='undefined'&&editorOpen&&typeof editorDiscardDrafts==='function'){
+        try{editorDiscardDrafts();}catch(e){}
+      }
+    }
+    if(!bd.classList.contains('open')) document.body.style.overflow='';
+  }catch(e){}
+}
 function init(){
   applyPrefs();
+  healDialogState();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) healDialogState();});
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
   applyDashboardLayout();
   refreshSyncChip();

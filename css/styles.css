@@ -187,11 +187,19 @@ body{
   backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);
   display:flex;align-items:flex-end;justify-content:center;
   pointer-events:none;
-  transition:background .35s ease, backdrop-filter .35s ease;}
+  /* Round 24: a dialog that is not open is removed from painting altogether. It
+     used to sit in the DOM at display:flex, hidden only by translateY(100%) —
+     on a phone that off-screen sheet could be painted over the list (a “popup”
+     that was never opened) and stayed in the compositor's layer list. The 0.4s
+     delay keeps the slide-out animation intact. */
+  visibility:hidden;
+  transition:background .35s ease, backdrop-filter .35s ease, visibility 0s linear .4s;}
 .modal-backdrop.open{
   background:rgba(1,5,18,0.80);
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  pointer-events:all;}
+  pointer-events:all;
+  visibility:visible;
+  transition:background .35s ease, backdrop-filter .35s ease, visibility 0s linear 0s;}
 .modal-panel{
   width:100%;max-width:720px;max-height:88vh;
   background:rgba(4,14,38,0.97);
@@ -1303,3 +1311,11 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
   .bl:hover{background:rgba(7,20,50,0.96)!important;}
   .check:hover{transform:none;}
 }
+
+/* round 25 — the device report in Settings (read-only diagnostics) */
+.device-report{margin:2px 0 4px;border:1px solid rgba(255,255,255,0.10);border-radius:12px;background:rgba(255,255,255,0.03);}
+.device-report summary{cursor:pointer;padding:10px 13px;font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#8ec8e8;list-style:none;}
+.device-report summary::-webkit-details-marker{display:none;}
+.device-report summary::before{content:'▸ ';color:#5d7c99;}
+.device-report[open] summary::before{content:'▾ ';}
+.device-report pre{margin:0;padding:0 13px 12px;font-family:'JetBrains Mono',monospace;font-size:10.5px;line-height:1.6;color:#a8d4f0;white-space:pre-wrap;overflow-wrap:anywhere;}
