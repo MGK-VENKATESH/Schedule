@@ -26,8 +26,31 @@ function healDialogState(){
     if(!bd.classList.contains('open')) document.body.style.overflow='';
   }catch(e){}
 }
+/* Round 26: on a touch screen the app column must fill the screen. If anything
+   (a CSS zoom carried over from another device, a stale rule) ever leaves it as
+   a narrow column on the left — the exact symptom reported on the phone — this
+   clears it. It only ever acts on coarse-pointer devices and only when the
+   column is under 72% of the viewport, so a deliberately narrow desktop window
+   is never touched. */
+function enforceFullWidth(){
+  try{
+    if(!window.matchMedia||!window.matchMedia('(pointer:coarse)').matches) return;
+    const wrap=document.querySelector('.wrap');
+    if(!wrap) return;
+    const vw=document.documentElement.clientWidth||window.innerWidth||0;
+    const w=wrap.getBoundingClientRect().width;
+    if(vw>0&&w>0&&w<vw*0.72){
+      wrap.style.zoom='';
+      wrap.style.transform='';
+      wrap.style.width='100%';
+      wrap.style.maxWidth='100%';
+    }
+  }catch(e){}
+}
 function init(){
   applyPrefs();
+  enforceFullWidth();
+  window.addEventListener('resize',()=>{clearTimeout(enforceFullWidth._t);enforceFullWidth._t=setTimeout(enforceFullWidth,300);});
   healDialogState();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) healDialogState();});
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
