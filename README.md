@@ -354,6 +354,20 @@ focus timer all work offline. Cloud data is never written into the shared cache.
     URL is escaped, and a failed sign-in prints plain text (no `innerHTML`, no
     blocking `alert()`).
 
+* **On a phone the dialogs are real phone dialogs.** The day page already
+  reflowed for a small screen, but the editor, **Add a task** and Settings opened
+  as a desktop sheet: 24px gutters, two 13px time fields side by side, and
+  controls small enough that Android Chrome (and iOS Safari) **zoom the page** as
+  soon as a field takes focus — which is why the only way to edit a task was to
+  pinch-zoom. At 640px and below the panel is now a **full-height sheet** with
+  `100dvh` (and a `100vh` fallback), every input, select and textarea is **16px**
+  (the threshold browsers zoom at), fields are **one per row**, the editor's four
+  tabs scroll sideways instead of stacking, settings rows read label-over-control,
+  and buttons are finger-sized (44–46px). The page also declares
+  `viewport-fit=cover` for notches and `interactive-widget=resizes-content` so the
+  keyboard shrinks the page instead of covering the field being typed in. Above
+  640px, and on any device with a mouse, nothing changed.
+
 ## 5. Tests
 
 The repository ships a jsdom test suite:
@@ -385,6 +399,10 @@ times, the past-date refusals, the quota toast, `checkStates` in the cloud
 document, a focus session that ticks its own day, the overnight focus timer, a
 hostile category colour, the “+N more” row, the future-only group tabs, the
 rain's motion guards, the escaped avatar URL and the orphan pruning.
+Round-21 suite **AH** pins the phone-dialog rules in place: the device-width
+viewport with its notch/keyboard hints, the 16px controls that stop the focus
+zoom, the full-height sheet, one field per row, the scrolling editor tabs and the
+finger-sized buttons — while asserting the desktop 720px sheet is untouched.
 
 ## 6. Data safety
 

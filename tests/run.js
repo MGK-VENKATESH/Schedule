@@ -467,6 +467,11 @@ eq(ev(w4, 'typeof window.__xss'), 'undefined', 'clicking rendered handlers canno
 ok(Array.from(doc4.querySelectorAll('#blocks [onclick]')).every(el => {
   try { new w4.Function('event', el.getAttribute('onclick') || ''); return true; } catch (e) { return false; }
 }), 'every rendered handler attribute is still valid JS (no broken-out statement)');
+/* Clicking every rendered handler leaves the day filtered (the status chips and
+   the category cards are part of that sweep). What this line is about is that the
+   day still RENDERS after the hostile ids, so clear the filters first — otherwise
+   the assertion depends on the wall clock and on click order. */
+ev(w4, 'clearTaskFilters()');ev(w4, 'render()');
 ok(doc4.querySelectorAll('#blocks .bl').length > 0, 'the dashboard still renders after the hostile ids');
 dom4.window.close();
 
@@ -634,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v12/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v13/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1727,6 +1732,33 @@ eq(ev(w, "JSON.stringify(lateMarks)"), '{}', 'reset clears late marks');
 eq(ev(w, "JSON.stringify(checkStates)"), '{}', 'reset clears checklist ticks');
 eq(ev(w, "JSON.stringify(reminders)"), '{}', 'reset clears reminders');
 eq(ev(w, "JSON.stringify(skipped)"), '{}', 'reset clears skip marks');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AH. Phone dialogs — a full-height sheet with 16px controls');
+// The viewport tag is what makes the phone use its own width at all, and the two
+// extra hints keep the notch and the on-screen keyboard from covering a field.
+ok(/name="viewport" content="width=device-width, initial-scale=1\.0/.test(HTML), 'the viewport is device-width, not a fixed desktop width');
+ok(/viewport-fit=cover/.test(HTML), 'the safe-area insets are honoured (viewport-fit=cover)');
+ok(/interactive-widget=resizes-content/.test(HTML), 'the page shrinks when the keyboard opens instead of hiding the focused field');
+// Android Chrome / iOS Safari zoom the page on focus for any control under 16px.
+ok(/@media \(max-width:640px\), \(hover:none\) and \(pointer:coarse\)/.test(CSS_TEXT), 'touch devices get their own control sizing');
+ok(/\.modal-panel input,[\s\S]{0,160}font-size:16px/.test(CSS_TEXT), 'every dialog control is 16px on a phone, so focusing one never zooms');
+// The panel is a full-height sheet, with a 100vh fallback for old browsers.
+const phoneBlock = CSS_TEXT.slice(CSS_TEXT.indexOf('ROUND 21'));
+ok(/\.modal-panel\{[\s\S]{0,160}height:100vh;height:100dvh;max-height:100dvh/.test(phoneBlock), 'the dialog is a full-height sheet on a phone');
+ok(/\.modal-backdrop\{align-items:stretch;\}/.test(phoneBlock), 'the sheet starts at the top of the screen');
+ok(/\.modal-body\{padding:14px 14px calc\(14px \+ env\(safe-area-inset-bottom\)\)/.test(phoneBlock), 'the body has phone-sized gutters and clears the home indicator');
+ok(/\.modal-body .ed-field input[\s\S]{0,120}min-height:44px/.test(phoneBlock), 'fields are finger-sized');
+ok(/\.editor-row-fields\{grid-template-columns:1fr;\}/.test(phoneBlock), 'start/end fields get a row each instead of two squeezed columns');
+ok(/\.qa-grid\{grid-template-columns:1fr;\}/.test(phoneBlock), 'the Add dialog is one column too');
+ok(/#ed-section-tabs\{[^}]*overflow-x:auto/.test(phoneBlock), 'the editor tabs scroll sideways instead of stacking');
+ok(/\.modal-close\{width:40px;height:40px/.test(phoneBlock), 'the close button is a 40px tap target');
+ok(/\.ed-add-btn,\.ed-save-btn,\.ed-reset-sched-btn\{min-height:46px;\}/.test(phoneBlock), 'the primary buttons are finger-sized');
+ok(/\.set-row > label\{min-width:0;flex:1 1 100%/.test(phoneBlock), 'settings rows put the label above its control on a phone');
+ok(/\.modal-body\{overflow-wrap:anywhere;\}/.test(phoneBlock), 'a long task name or URL wraps instead of widening the sheet');
+// Desktop is untouched: the base panel is still the 720px sheet.
+ok(/\.modal-panel\{\s*width:100%;max-width:720px;max-height:88vh/.test(CSS_TEXT), 'the desktop sheet is unchanged');
 
 report();
 })();
