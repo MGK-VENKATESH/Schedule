@@ -1009,6 +1009,8 @@ function closeModal(force){
   /* The sheet is no longer painted once .open is gone (see styles.css), so the
      page behind it must become usable again immediately — not after a timer. */
   document.body.style.overflow='';
+  /* round 28: a stuck zoom-out is repaired as soon as the sheet closes */
+  try{ if(typeof resetPageZoomIfOut==='function') setTimeout(resetPageZoomIfOut,80); }catch(e){}
   const body=document.getElementById('modal-body');
   setTimeout(()=>{
     try{

@@ -26,6 +26,29 @@ function healDialogState(){
     if(!bd.classList.contains('open')) document.body.style.overflow='';
   }catch(e){}
 }
+/* Round 28: a pinch that zoomed the page OUT used to stay put across screens —
+   half a dashboard on the left, background on the right — until the page was
+   reloaded. Re-applying the viewport meta briefly clamps the page scale back
+   into the allowed range, which snaps the layout to the screen again. It only
+   ever runs when the page is zoomed OUT (scale < 0.98): zooming IN to read
+   something is never touched, and pinch-zoom is never disabled. */
+function resetPageZoomIfOut(){
+  try{
+    const vv=window.visualViewport;
+    if(!vv||typeof vv.scale!=='number'||vv.scale>=0.98) return;
+    const m=document.querySelector('meta[name="viewport"]');
+    if(!m) return;
+    const base=m.getAttribute('content')||'width=device-width, initial-scale=1.0';
+    if(resetPageZoomIfOut._busy) return;
+    resetPageZoomIfOut._busy=true;
+    m.setAttribute('content', base+', maximum-scale=1');
+    setTimeout(function(){
+      try{ m.setAttribute('content', base); }catch(e){}
+      resetPageZoomIfOut._busy=false;
+    },120);
+  }catch(e){}
+}
+
 /* Round 26: on a touch screen the app column must fill the screen. If anything
    (a CSS zoom carried over from another device, a stale rule) ever leaves it as
    a narrow column on the left — the exact symptom reported on the phone — this
@@ -51,6 +74,11 @@ function init(){
   applyPrefs();
   enforceFullWidth();
   window.addEventListener('resize',()=>{clearTimeout(enforceFullWidth._t);enforceFullWidth._t=setTimeout(enforceFullWidth,300);});
+  resetPageZoomIfOut();
+  window.addEventListener('resize',resetPageZoomIfOut);
+  window.addEventListener('orientationchange',()=>setTimeout(resetPageZoomIfOut,250));
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) setTimeout(resetPageZoomIfOut,60); });
+  if(window.visualViewport) window.visualViewport.addEventListener('resize',resetPageZoomIfOut);
   healDialogState();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) healDialogState();});
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
