@@ -413,6 +413,11 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   dialog whose body is empty (a failed render or an empty category used to leave
   a blank panel covering the list with only a close button), and a category page
   always has a title.
+* **A touch screen always gets a full-width column.** If a phone ever renders the
+  app as a narrow column on the left — the symptom that was reported — a guard in
+  `init()` clears the `zoom`, `transform` and any fixed width on the column. It
+  only runs on coarse-pointer devices, and only when the column is under 72% of
+  the viewport, so a narrow desktop window is never touched.
 * **Device report.** Settings → **Device report** prints what the browser
   actually reports — viewport and screen size, pixel ratio, visual-viewport zoom
   scale, whether the phone breakpoint matches, the width of the app column and

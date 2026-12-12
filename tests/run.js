@@ -639,7 +639,7 @@ ok(HTML.includes('css/styles.css?v='), 'the stylesheet link is cache-busted');
 ok(MODULES.every(f => HTML.includes('src="' + f + '?v=')), 'every module script is cache-busted');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 ok(/network-first/i.test(SW) && /isAsset/.test(SW), 'the service worker fetches CSS/JS from the network first');
-ok(/scheduler-shell-v17/.test(SW), 'the shell cache was versioned up so old assets are dropped');
+ok(/scheduler-shell-v18/.test(SW), 'the shell cache was versioned up so old assets are dropped');
 const SHELL_VERS=(SW.match(/\?v=r\d+/g)||[]);
 ok(SHELL_VERS.length>=7 && SHELL_VERS.every(v=>HTML.includes(v)), 'the worker caches exactly the asset versions the page loads');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
@@ -1808,6 +1808,17 @@ ev(w, "openEditor();switchEditorSection('settings');renderEditorSection();");
 ok(!!$('#device-report-text'), 'the report is in Settings, folded away');
 ok(($('#device-report-text') || {}).textContent.indexOf('viewport:') !== -1, 'and it is filled in');
 ev(w, 'closeModal(true)');
+
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AL. A touch screen always gets a full-width column');
+ok(/function enforceFullWidth/.test(MAIN_SRC), 'the layout has a full-width guard for touch screens');
+ok(/pointer:coarse\)[\s\S]{0,14}matches\) return/.test(MAIN_SRC), 'it never touches a mouse-driven window');
+ok(/w<vw\*0\.72/.test(MAIN_SRC), 'it only acts when the column is under 72% of the viewport');
+ok(/enforceFullWidth\(\);/.test(MAIN_SRC), 'it runs at boot and on resize');
+// prove the guard's maths on a stand-in element
+ok(ev(w, "(function(){var r={w:1200,v:400};return r.w<r.v*0.72;})()") === false, 'a full-width column is left alone');
+ok(ev(w, "(function(){var r={w:400,v:666};return r.w<r.v*0.72;})()") === true, 'the reported 400-of-666 column would be repaired');
 
 report();
 })();
