@@ -282,6 +282,9 @@ function render(){
   if(!statCardCount){
     statsHTML=`<div class="card-hint" style="grid-column:1/-1;">All summary cards are hidden. <button type="button" onclick="openCardSettings()">Choose which cards to show</button></div>`;
   }
+  /* #stats is left as a plain assignment: applyDashboardLayout() then reorders
+     and removes those cards in place, so a cached copy of its markup would go
+     stale. It is a handful of nodes — the list below is the expensive one. */
   document.getElementById('stats').innerHTML=statsHTML;
 
   /* A thinned day has packed ticks but no live completion entry: it is shown
@@ -339,9 +342,10 @@ function render(){
      screen); clearing the box restores the ordinary day view. The category
      filter applies to the results too; the status chips are a day-view filter
      only and are deliberately ignored by the results panel. */
-  document.getElementById('blocks').innerHTML=globalSearchActive()
-    ? searchPanelHTML(taskSearch.trim().toLowerCase())+'<div class="search-day-label">This day</div>'+dayListHTML
-    : (packedBits?thinnedDayHTML(viewK):'')+dayListHTML;
+  setHTML(document.getElementById('blocks'),
+    globalSearchActive()
+      ? searchPanelHTML(taskSearch.trim().toLowerCase())+'<div class="search-day-label">This day</div>'+dayListHTML
+      : (packedBits?thinnedDayHTML(viewK):'')+dayListHTML);
 
   const dayViewEl=document.getElementById('day-view');
   const weekEl=document.getElementById('week-view');
@@ -353,7 +357,7 @@ function render(){
   if(dashView==='calendar') renderCalendarView();
   renderToolbar();
 
-  document.getElementById('extra').innerHTML=`${s.tip?`<div class="tip glass">${sanitizeHTML(s.tip)}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${sanitizeHTML(l)}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${sanitizeHTML(s.subj)}</div></div>`:''}`;
+  setHTML(document.getElementById('extra'),`${s.tip?`<div class="tip glass">${sanitizeHTML(s.tip)}</div>`:''}${(s.loopholes&&s.loopholes.length)?`<div class="loophole glass"><div class="loophole-t">&#x26a1; Loophole timing today</div><ul>${s.loopholes.map(l=>`<li>${sanitizeHTML(l)}</li>`).join('')}</ul></div>`:''}${s.subj?`<div class="subj glass"><div class="subj-t">&#x1f4da; SSC subject rotation</div><div>${sanitizeHTML(s.subj)}</div></div>`:''}`);
 
   renderFilterBar(items.length,allItems.length);
   renderInsights();
@@ -2505,6 +2509,19 @@ function safeColor(v,fallback){
   return fallback||'#3a7ecf';
 }
 function escapeAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+/* Round 30: assigning innerHTML throws away the DOM that was already there —
+   focus, text selection, scroll anchoring and, on a phone, the compositor's
+   painted layer for every row. The 30 s refresh rebuilds the same list nearly
+   every time, so it now compares first and only writes when the markup really
+   changed. A plain string compare is far cheaper than a relayout. */
+function setHTML(el,html){
+  if(!el) return false;
+  const next=String(html==null?'':html);
+  if(el.__lastHTML===next) return false;
+  el.__lastHTML=next;
+  el.innerHTML=next;
+  return true;
+}
 function escapeHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 /* Argument for an inline handler. The attribute is HTML-decoded BEFORE the JS
    runs, so entity-escaping alone is not enough for attacker-supplied ids:

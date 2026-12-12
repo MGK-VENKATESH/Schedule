@@ -10,6 +10,7 @@
 <title>Time Management</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23071b34'/%3E%3Crect x='13' y='15' width='38' height='36' rx='7' fill='none' stroke='%235ce8ff' stroke-width='3'/%3E%3Cpath d='M13 26h38' stroke='%235ce8ff' stroke-width='3'/%3E%3Cpath d='M22 11v8M42 11v8' stroke='%232aaa8e' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M25 39l5 5 10-12' fill='none' stroke='%232adc9e' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#041226">
+<meta name="color-scheme" content="dark">
 <meta name="description" content="SCHEDULER — personal schedule, streak and progress tracker. Works offline; optional cloud sync and calendar export.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,15 +18,18 @@
 <meta name="apple-mobile-web-app-title" content="Scheduler">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="css/styles.css?v=r29">
+<link rel="stylesheet" href="css/styles.css?v=r30">
 
 <!-- ══ FIREBASE (Cloud Sync) ══
      Fill in YOUR_FIREBASE_CONFIG below with the values from
      Firebase Console → Project Settings → General → Your apps → SDK setup and configuration.
      Also enable: Authentication → Sign-in method → Google, and Firestore Database (production mode). -->
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<!-- Round 30: these are loaded AFTER the dashboard paints (see loadFirebaseSDK in
+     js/storage-sync.js). As three blocking <head> scripts they held the first paint
+     hostage: on a slow phone, or any network that blocks gstatic, the page stayed
+     blank until they timed out. The app runs fully without them — cloud sync simply
+     switches on when they arrive. Add `integrity`/`crossorigin` here if you pin the
+     SDK through your own build. -->
 </head>
 <body>
 
@@ -66,11 +70,15 @@
 </svg>
 
 <div class="modal-backdrop" id="modal-backdrop" onclick="closeModalOnBackdrop(event)">
-  <div class="modal-panel" id="modal-panel">
-    <div class="modal-drag"></div>
+  <!-- Round 30: the sheet is a real dialog for assistive technology too — a role,
+       a modal flag, the title as its accessible name, and a focus stop of its own
+       (the panel takes focus when it opens; Escape closes it; Tab stays inside;
+       focus returns to whatever opened it). -->
+  <div class="modal-panel" id="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
+    <div class="modal-drag" aria-hidden="true"></div>
     <div class="modal-header">
       <span class="modal-title" id="modal-title"></span>
-      <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      <button class="modal-close" type="button" onclick="closeModal()" aria-label="Close this dialog" title="Close">&#x2715;</button>
     </div>
     <div class="modal-body" id="modal-body"></div>
   </div>
@@ -199,11 +207,11 @@
   </div>
 </div>
 
-<script src="js/storage-sync.js?v=r29"></script>
-<script src="js/schedule-logic.js?v=r29"></script>
-<script src="js/rendering.js?v=r29"></script>
-<script src="js/features.js?v=r29"></script>
-<script src="js/effects.js?v=r29"></script>
-<script src="js/main.js?v=r29"></script>
+<script src="js/storage-sync.js?v=r30"></script>
+<script src="js/schedule-logic.js?v=r30"></script>
+<script src="js/rendering.js?v=r30"></script>
+<script src="js/features.js?v=r30"></script>
+<script src="js/effects.js?v=r30"></script>
+<script src="js/main.js?v=r30"></script>
 </body>
 </html>

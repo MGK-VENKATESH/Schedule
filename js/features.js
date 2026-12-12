@@ -84,9 +84,37 @@ function reminderSupport(){
   if(Notification.permission==='denied') return {state:'denied',text:'Blocked — enable notifications for this site in browser settings'};
   return {state:'ask',text:'Not requested yet — turning on a reminder asks for permission'};
 }
+/* Round 30 — reminders were invisible on the phone that this app is made for.
+   `new Notification(...)` has no working constructor in Chrome for Android (it
+   throws "Illegal constructor"); only `ServiceWorkerRegistration.showNotification`
+   can raise a notification there. The service worker is preferred everywhere and
+   the constructor is now only a fallback for desktop browsers that still allow it,
+   so the try/catch no longer hides a silently dead feature. */
+function notifyViaServiceWorker(title,opts){
+  return new Promise(function(resolve,reject){
+    try{
+      if(!('serviceWorker' in navigator)||!navigator.serviceWorker||!navigator.serviceWorker.ready){
+        reject(new Error('no service worker'));return;
+      }
+      const timer=setTimeout(function(){ reject(new Error('service worker not ready')); },2500);
+      navigator.serviceWorker.ready.then(function(reg){
+        clearTimeout(timer);
+        if(!reg||typeof reg.showNotification!=='function'){ reject(new Error('showNotification unavailable')); return; }
+        Promise.resolve(reg.showNotification(title,opts)).then(function(){ resolve('service-worker'); },function(e){ reject(e); });
+      },function(e){ clearTimeout(timer); reject(e); });
+    }catch(e){ reject(e); }
+  });
+}
+function showReminderNotification(title,opts){
+  return notifyViaServiceWorker(title,opts).catch(function(){
+    if(typeof Notification==='undefined') throw new Error('notifications unavailable');
+    new Notification(title,opts);   // desktop fallback; throws on Android, and the caller reports it
+    return 'window';
+  });
+}
 function checkReminders(){
   if(!prefs.reminders) return;
-  if(!('Notification' in window)||Notification.permission!=='granted') return;
+  if(typeof Notification==='undefined'||Notification.permission!=='granted') return;
   if(inQuietHours()) return;
   const g=baseGroupForDate(todayK);
   getDayItems(todayK,g).forEach(it=>{
@@ -98,11 +126,22 @@ function checkReminders(){
     if(start===null) return;
     const n=now.getHours()*60+now.getMinutes();
     if(n<start-5||n>start+45) return;
-    try{
-      new Notification(it.b.ti,{body:'Starts '+fmtTime(it.b.s)+(it.b.d?' · '+it.b.d:''),tag:'sched-'+k});
+    const title=it.b.ti;
+    const body='Starts '+fmtTime(it.b.s)+(it.b.d?' · '+it.b.d:'');
+    let done=false;
+    const settle=function(){
+      if(done) return;
+      done=true;
       rec.sent=Date.now();saveReminders();
-      try{const log=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');log.unshift({k,at:new Date().toISOString()});lsSet(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,30)));}catch(e){}
-    }catch(e){console.warn('notification failed',e);}
+      try{
+        const log=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');
+        log.unshift({k,at:new Date().toISOString()});
+        lsSet(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,30)));
+      }catch(e){}
+    };
+    showReminderNotification(title,{body:body,tag:'sched-'+k,icon:'icon.svg',badge:'icon.svg',data:{url:'./index.html'}})
+      .then(settle)
+      .catch(function(e){ console.warn('notification failed',e); });
   });
 }
 setInterval(checkReminders,30000);

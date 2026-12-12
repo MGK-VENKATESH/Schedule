@@ -54,6 +54,41 @@ let pendingCloudWrites={}, cloudWriteTimer=null;
 let applyingRemote=false;
 let flushInFlight=false;
 
+/* Round 30 — the SDK is fetched in the background instead of blocking the page.
+   Three synchronous <script> tags in <head> used to hold the first paint hostage:
+   on a slow phone, or a network that blocks gstatic, the dashboard stayed blank
+   until they timed out. Nothing here is required for the app to work; if the SDK
+   cannot be fetched the app simply stays local-only. */
+const FIREBASE_SDK_VERSION='10.13.0';
+const FIREBASE_SDK_FILES=['firebase-app-compat.js','firebase-auth-compat.js','firebase-firestore-compat.js'];
+let firebaseSdkPromise=null;
+function firebaseConfigured(){
+  return !!(firebaseConfig&&firebaseConfig.apiKey&&firebaseConfig.apiKey!=='YOUR_API_KEY'&&!/^YOUR_/.test(String(firebaseConfig.apiKey)));
+}
+function loadFirebaseSDK(timeoutMs){
+  if(firebaseSdkPromise) return firebaseSdkPromise;
+  firebaseSdkPromise=new Promise(function(resolve,reject){
+    if(!firebaseConfigured()){ reject(new Error('Firebase is not configured — running local-only')); return; }
+    if(typeof document==='undefined'){ reject(new Error('no document')); return; }
+    let done=false;
+    const timer=setTimeout(function(){ if(!done){ done=true; reject(new Error('Firebase SDK timed out')); } },timeoutMs||12000);
+    let i=0;
+    const next=function(){
+      if(done) return;
+      if(i>=FIREBASE_SDK_FILES.length){ done=true; clearTimeout(timer); resolve(true); return; }
+      const s=document.createElement('script');
+      s.src='https://www.gstatic.com/firebasejs/'+FIREBASE_SDK_VERSION+'/'+FIREBASE_SDK_FILES[i++];
+      s.async=false;
+      s.crossOrigin='anonymous';
+      s.onload=next;
+      s.onerror=function(){ if(!done){ done=true; clearTimeout(timer); reject(new Error('Could not load '+s.src)); } };
+      document.head.appendChild(s);
+    };
+    next();
+  });
+  return firebaseSdkPromise;
+}
+
 function firebaseReady(){
   return firebaseConfig.apiKey && firebaseConfig.apiKey!=='YOUR_API_KEY' && typeof firebase!=='undefined';
 }

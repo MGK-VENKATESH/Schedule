@@ -5,7 +5,8 @@
   "description": "SCHEDULER — offline-first schedule, streak and progress tracker",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node tests/run.js"
+    "test": "node tests/run.js",
+    "build:bump": "node tools/bump-version.js"
   },
   "devDependencies": {
     "jsdom": "^31.0.1"

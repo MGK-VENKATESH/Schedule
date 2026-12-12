@@ -105,9 +105,29 @@ function init(){
   try{
     if(typeof pruneOrphanState==='function' && !(typeof currentUser!=='undefined' && currentUser)) pruneOrphanState();
   }catch(e){}
+  /* Round 30: the dialog is operable from the keyboard (Escape / Tab / focus). */
+  document.addEventListener('keydown',modalKeydown);
   setInterval(tick,1000);
-  setInterval(()=>{render();renderStreakCounter();},30000);
+  /* Round 30: no work at all while the tab is hidden — a phone in a pocket used
+     to re-render the whole dashboard every 30 s, and render() itself now skips
+     the DOM write when nothing actually changed (see setHTML in rendering.js). */
+  setInterval(()=>{ if(document.hidden) return; render();renderStreakCounter(); },30000);
   window.addEventListener('online',()=>{refreshSyncChip();toast('Back online — queued changes will sync.');retrySyncNow();});
   window.addEventListener('offline',()=>{refreshSyncChip();toast('You are offline. Everything still saves on this device.');});
 }
-initFirebaseAuth();
+/* Round 30: the Firebase SDK is fetched after the dashboard is on screen, so a
+   slow phone — or a network where gstatic is blocked — never waits on it. The
+   app is fully usable while it loads, and cloud sync switches on when it lands. */
+function startCloudWhenReady(){
+  try{
+    if(typeof loadFirebaseSDK!=='function'){ initFirebaseAuth(); return; }
+    loadFirebaseSDK().then(()=>{ try{ initFirebaseAuth(); }catch(e){ console.warn('cloud sync unavailable',e); } })
+      .catch(e=>{ try{ console.warn('Firebase could not be loaded — the app stays local-only.',e); }catch(_){} });
+  }catch(e){ try{ console.warn('cloud sync skipped',e); }catch(_){} }
+}
+/* Round 30: the dashboard is painted FIRST, synchronously, exactly as before —
+   the cloud layer is only attached afterwards, so a slow or blocked SDK can never
+   delay the first paint (it used to be three blocking <head> scripts). */
+if(typeof appStarted!=='undefined' && !appStarted){ appStarted=true; init(); }
+if(document.readyState==='complete') setTimeout(startCloudWhenReady,0);
+else window.addEventListener('load',()=>setTimeout(startCloudWhenReady,0));

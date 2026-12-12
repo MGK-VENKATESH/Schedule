@@ -148,11 +148,16 @@ function lsSet(key,value){
 /* Core data gets one more try after dropping the recoverable extras. */
 function lsSetWithRetry(key,value){
   if(lsSet(key,value)) return true;
-  try{
-    localStorage.removeItem('sched_snapshots_v1');
-    localStorage.removeItem('sched_reminder_log_v1');
-  }catch(e){}
-  return lsSet(key,value);
+  /* Round 30: freeing these used to be silent — the change was saved but every
+     snapshot and the reminder log vanished with no word to the user. */
+  let cleared=false;
+  try{ if(localStorage.getItem('sched_snapshots_v1')){ localStorage.removeItem('sched_snapshots_v1'); cleared=true; } }catch(e){}
+  try{ if(localStorage.getItem('sched_reminder_log_v1')){ localStorage.removeItem('sched_reminder_log_v1'); cleared=true; } }catch(e){}
+  const ok=lsSet(key,value);
+  if(ok&&cleared&&typeof toast==='function'){
+    toast('This device was full — old snapshots and the reminder log were cleared so the change could be saved.');
+  }
+  return ok;
 }
 
 function loadCategories(){
@@ -970,22 +975,59 @@ let active=todayDayType;
 let viewK=todayK;
 
 /* ═══ MODAL ═══ */
+/* Round 30 — the dialog behaves like a dialog for the keyboard as well as the
+   screen: Escape closes it, Tab cycles inside it, focus is moved in when it
+   opens and returned to its opener when it closes. */
+let modalReturnFocus=null;
+function modalFocusables(){
+  const panel=document.getElementById('modal-panel');
+  if(!panel) return [];
+  const sel='a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  return Array.prototype.slice.call(panel.querySelectorAll(sel));
+}
+function modalKeydown(e){
+  const bd=document.getElementById('modal-backdrop');
+  if(!bd||!bd.classList.contains('open')) return;
+  if(e.key==='Escape'||e.key==='Esc'){
+    e.preventDefault();
+    closeModal();
+    return;
+  }
+  if(e.key!=='Tab') return;
+  const panel=document.getElementById('modal-panel');
+  const f=modalFocusables();
+  if(!f.length){ e.preventDefault(); if(panel) panel.focus(); return; }
+  const first=f[0],last=f[f.length-1];
+  const active=document.activeElement;
+  const inside=!!(panel&&panel.contains(active));
+  if(e.shiftKey&&(!inside||active===first||active===panel)){ e.preventDefault(); last.focus(); }
+  else if(!e.shiftKey&&(!inside||active===last)){ e.preventDefault(); first.focus(); }
+}
 function openModal(titleText,bodyHTML,accentColor){
   /* Round 25: an empty sheet is never useful and, on a phone, it is a blank
      panel covering the list with only a close button. Refuse to open one; the
      callers all pass real content, and a failed render is caught by the caller. */
   if(!String(bodyHTML==null?'':bodyHTML).trim()) return false;
+  const bd=document.getElementById('modal-backdrop');
+  if(!bd) return false;
+  /* Round 30: remember what had focus so it can be given back on close. */
+  modalReturnFocus=(document.activeElement&&document.activeElement!==document.body)?document.activeElement:null;
   document.getElementById('modal-title').textContent=titleText;
   document.getElementById('modal-title').style.color=accentColor||'var(--cyan)';
   document.getElementById('modal-body').innerHTML=bodyHTML;
-  const bd=document.getElementById('modal-backdrop');
   bd.style.display='flex';
   requestAnimationFrame(()=>{
     requestAnimationFrame(()=>{
       bd.classList.add('open');
+      /* Round 30: the scroll lock moved here — it used to be applied before the
+         sheet was visible, so a throttled requestAnimationFrame (background tab)
+         left the page unscrollable behind an invisible dialog. */
+      document.body.style.overflow='hidden';
+      const panel=document.getElementById('modal-panel');
+      if(panel){ try{ panel.focus({preventScroll:true}); }catch(e){ try{panel.focus();}catch(e2){} } }
     });
   });
-  document.body.style.overflow='hidden';
+  return true;
 }
 function closeModal(force){
   /* Closing the editor with drafts in flight must be a deliberate choice.
@@ -1009,6 +1051,13 @@ function closeModal(force){
   /* The sheet is no longer painted once .open is gone (see styles.css), so the
      page behind it must become usable again immediately — not after a timer. */
   document.body.style.overflow='';
+  /* Round 30: focus goes back where it came from, never to <body>. */
+  try{
+    if(modalReturnFocus&&modalReturnFocus.isConnected&&typeof modalReturnFocus.focus==='function'){
+      modalReturnFocus.focus({preventScroll:true});
+    }
+  }catch(e){}
+  modalReturnFocus=null;
   /* round 28: a stuck zoom-out is repaired as soon as the sheet closes */
   try{ if(typeof resetPageZoomIfOut==='function') setTimeout(resetPageZoomIfOut,80); }catch(e){}
   const body=document.getElementById('modal-body');
