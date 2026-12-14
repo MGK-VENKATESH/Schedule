@@ -378,6 +378,10 @@ function render(){
       },160);
     }
   }
+  /* Milestone 2: the dashboard grid is re-applied after every render, because
+     renderInsights() and render() rebuild the nodes the layout orders. It is a
+     no-op while the Balanced layout is active. */
+  if(typeof applyWorkspace==='function'){ try{ applyWorkspace(); }catch(e){} }
 }
 
 function renderFilterBar(shown,total){
@@ -844,7 +848,7 @@ function radarCardHTML(mode,dates){
   const curMin=periodDoneCatMinutes(dates);
   const axes=radarAxesFor(curMin);
   if(axes.length<2){
-    return `<div class="insight-card"><h3>Category balance</h3><div class="insight-empty">Not enough completed categories in this period to draw a balance chart yet.</div></div>`;
+    return `<div class="insight-card" data-ins="balance"><h3>Category balance</h3><div class="insight-empty">Not enough completed categories in this period to draw a balance chart yet.</div></div>`;
   }
   const prevMin=periodDoneCatMinutes(previousPeriodDates(mode,dates));
   const prevByLabel=cats=>{
@@ -872,7 +876,7 @@ function radarCardHTML(mode,dates){
   }).join('');
   const aria=axes.map(a=>a.label+' '+fmtDuration(a.value)).join(', ');
   const srList=axes.map(a=>`<li>${escapeHtml(a.label)}: ${escapeHtml(fmtDuration(a.value))} (${total?Math.round(a.value/total*100):0}% of total)</li>`).join('');
-  return `<div class="insight-card"><h3>Category balance</h3>
+  return `<div class="insight-card" data-ins="balance"><h3>Category balance</h3>
     <div class="radar-wrap">
       <svg class="radar-svg" viewBox="0 0 160 160" role="img" aria-label="Completed minutes by category this period: ${escapeAttr(aria)}. Faint outline is the previous period.">
         <circle cx="${cx}" cy="${cy}" r="${r}" class="radar-ring"/>
@@ -949,7 +953,7 @@ function renderInsights(){
     `<button class="insight-tab" type="button" aria-pressed="${mode===id?'true':'false'}" onclick="setInsightsMode('${id}')">${txt}</button>`).join('');
 
   /* KPI */
-  const kpi=`<div class="insight-card">
+  const kpi=`<div class="insight-card" data-ins="kpi">
       <h3>${escapeHtml(mode==='daily'?'Completion':(mode==='weekly'?'This week':'This month'))}</h3>
       <div class="insight-kpi">${tot.total?pct+'%':'—'} <small>${tot.done} / ${tot.total} tasks</small></div>
       <div class="insight-sub">${escapeHtml(label)}${tot.total?'':' · nothing scheduled yet'}</div>
@@ -961,14 +965,14 @@ function renderInsights(){
   if(mode==='daily'){
     const sc=sc_;
     const items=getDayItems(viewK,baseGroupForDate(viewK));
-    chart=`<div class="insight-card"><h3>Tasks today</h3>${
+    chart=`<div class="insight-card" data-ins="chart"><h3>Tasks today</h3>${
       items.length
         ? `<div class="insight-kpi">${sc.done} <small>done of ${sc.total} counted</small></div>
            <div class="insight-sub">${items.length} task${items.length===1?'':'s'} on the schedule · ${Math.round(sc.ratio*100)}% of the day's tracked work.</div>`
         : `<div class="insight-empty">No tasks scheduled for ${escapeHtml(fmtDateLabel(viewK))}.</div>`}</div>`;
   }else{
     const aria=(mode==='weekly'?'Completion by day: ':'Completion by week: ')+series.map(s=>`${s.label} ${s.total?Math.round(s.ratio*100)+'%':'no data'}`).join(', ');
-    chart=`<div class="insight-card"><h3>${mode==='weekly'?'Completion by day':'Completion by week'}</h3>${barChartHTML(series,aria)}${series.some(s=>s.total)?'':'<div class="insight-empty">No scheduled tasks in this period yet.</div>'}</div>`;
+    chart=`<div class="insight-card" data-ins="chart"><h3>${mode==='weekly'?'Completion by day':'Completion by week'}</h3>${barChartHTML(series,aria)}${series.some(s=>s.total)?'':'<div class="insight-empty">No scheduled tasks in this period yet.</div>'}</div>`;
   }
 
   /* Hours by category */
@@ -981,23 +985,23 @@ function renderInsights(){
         return `<li style="--accent:${safeColor(c.color,'#3a7ecf')}"><span class="dot" style="background:${safeColor(c.color,'#3a7ecf')}"></span><span>${escapeHtml(c.label)}</span><span class="mini" aria-hidden="true"><i style="width:${w}%"></i></span><span class="val">${fmtDuration(cats[v])}</span></li>`;
       }).join('')}</ul>`
     : `<div class="insight-empty">No scheduled hours in this period.</div>`;
-  const catCard=`<div class="insight-card"><h3>Scheduled hours by category</h3>${catHTML}${catKeys.length?`<div class="insight-sub">${fmtDuration(totalMins)} planned in total</div>`:''}</div>`;
+  const catCard=`<div class="insight-card" data-ins="cats"><h3>Scheduled hours by category</h3>${catHTML}${catKeys.length?`<div class="insight-sub">${fmtDuration(totalMins)} planned in total</div>`:''}</div>`;
 
   /* Best / weakest weekday */
   const perf=weekdayPerformance();
   let perfCard;
   if(!perf.enough){
-    perfCard=`<div class="insight-card"><h3>Weekday pattern</h3><div class="insight-empty">Not enough history yet — ${perf.scoredDays} day${perf.scoredDays===1?'':'s'} on record. Patterns appear after about a week of use.</div></div>`;
+    perfCard=`<div class="insight-card" data-ins="weekday"><h3>Weekday pattern</h3><div class="insight-empty">Not enough history yet — ${perf.scoredDays} day${perf.scoredDays===1?'':'s'} on record. Patterns appear after about a week of use.</div></div>`;
   }else{
     const sorted=[...perf.rows].sort((a,b)=>b.ratio-a.ratio);
     const best=sorted[0],worst=sorted[sorted.length-1];
     const line=(r,cls)=>`<li><span class="dot" style="background:${cls}"></span><span>${WEEKDAY_NAMES[r.wd]}</span><span class="mini" aria-hidden="true"><i style="width:${Math.round(r.ratio*100)}%;background:${cls}"></i></span><span class="val">${Math.round(r.ratio*100)}%</span></li>`;
-    perfCard=`<div class="insight-card"><h3>Best &amp; weakest weekday</h3><ul class="insight-list">${line(best,'#2adc9e')}${line(worst,'#d94f6e')}</ul><div class="insight-sub">Average completion over the last 8 weeks (${perf.scoredDays} days on record).</div></div>`;
+    perfCard=`<div class="insight-card" data-ins="weekday"><h3>Best &amp; weakest weekday</h3><ul class="insight-list">${line(best,'#2adc9e')}${line(worst,'#d94f6e')}</ul><div class="insight-sub">Average completion over the last 8 weeks (${perf.scoredDays} days on record).</div></div>`;
   }
 
   /* Planned vs completed time — labelled so the numbers are unambiguous. */
   const mins=periodMinutes(dates);
-  const timeCard=`<div class="insight-card"><h3>Planned vs completed time</h3>
+  const timeCard=`<div class="insight-card" data-ins="time"><h3>Planned vs completed time</h3>
     <div class="insight-kpi">${fmtDuration(mins.done)} <small>of ${fmtDuration(mins.planned)}</small></div>
     <div class="insight-sub">Planned = every scheduled block in this period. Completed = blocks you ticked. One-day tasks are included.</div>
     <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>`;
@@ -2250,6 +2254,7 @@ function renderSettingsSection(){
       <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available. The Appearance Studio holds the themes, textures, fonts and card styles; the accent and text size below are the quick controls.</div>
       <div class="ed-backup-row" style="margin-bottom:12px;">
         <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
+        <button class="ed-mini-btn" type="button" onclick="openWorkspaceStudio()">Dashboard layouts &amp; widgets</button>
       </div>
       <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
       <div class="set-row"><label for="pref-font">Text size</label>

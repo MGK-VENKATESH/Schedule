@@ -12,7 +12,9 @@ optional and stay off until you configure them.
 | `css/themes.css` | the themed surface layer — `--app-*` variables, active only under `body[data-appearance="themed"]` |
 | `css/textures.css` | 24 CSS/SVG textures for the page, cards and navigation |
 | `css/appearance-studio.css` | the Appearance Studio dialog |
+| `css/workspace.css` | the dashboard grid, the navigation rail and the command palette |
 | `js/appearance.js` | themes, textures, typography, card presets, the studio, and appearance import/export |
+| `js/workspace.js` | dashboard layouts, widgets, the navigation rail and the command palette |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
@@ -494,7 +496,43 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   ratchets the number of duplicate top-level selectors so the file cannot keep
   growing by append.
 
-## 5. Appearance Studio (Milestone 1)
+## 5. Dashboard, widgets and the command palette (Milestone 2)
+
+**Balanced is the default and it changes nothing.** The eight layouts are
+arrangements of regions the app already renders — no widget has its own copy of
+any data.
+
+* **Eight layouts** — Balanced, Focus, Compact, Analytics first, Study, Planner,
+  Minimal and Custom. Choosing one creates a CSS grid (`#ws-board`) and moves the
+  real regions into it; choosing Balanced removes the wrapper, restores the
+  original order and strips the inline styles, so you are back to the shipped
+  page exactly.
+* **Sixteen widgets** — summary cards, today's schedule, streak & heatmap, tips
+  and notes, the insights panel, search & filters, the date navigator, and each
+  of the nine insight cards. Reorder with drag or with ↑ ↓ (keyboard), set a
+  1–4 column span with − +, and hide any of them without deleting anything.
+  Hiding an insight card goes through the **existing** `prefs.hiddenCards`
+  system, so there is one list, not two.
+* **A phone always stacks.** The grid collapses to one column and every span is
+  ignored below 700 px or on a coarse pointer — in CSS, so the layout cannot
+  disagree with the device.
+* **The sidebar** is a navigation rail built from destinations that already
+  exist (dashboard, week, calendar, search, quick add, focus, records,
+  statistics, appearance, settings, fit to screen). Off by default; can be
+  icon-only, docked top/bottom/left/right, reordered and pinned. A docked rail
+  insets the page instead of covering it, and becomes a static strip on a phone.
+* **Ctrl/⌘+K command palette** — fuzzy search over 21 real commands with their
+  group, arrow keys and Enter. Destructive commands (reset, sign out) never run
+  on the first Enter: the row is replaced by an explicit "Yes — …" and the
+  consequence is spelled out above it.
+
+All of it is stored in `prefs.workspace`, normalised on load: an unknown layout
+falls back to Balanced, unknown widget ids are dropped, a partial order is
+completed, and spans are clamped. Changing any of it touches no schedule data —
+the test suite compares the stored schedule before and after a layout switch.
+
+## 6. Appearance Studio (Milestone 1)
+
 
 The whole appearance layer is **off until you choose a preset**. The shipped look
 is kept as the "Legacy" preset, and it is applied by *not* setting
@@ -559,7 +597,7 @@ and the mobile sheet behave exactly as elsewhere.
 * Reset returns to the Legacy look and touches **no schedule data** — the test
   suite compares the stored schedule before and after.
 
-## 6. Tests
+## 7. Tests
 
 The repository ships a jsdom test suite:
 
@@ -604,7 +642,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 7. Data safety
+## 8. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,

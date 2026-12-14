@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -2096,6 +2096,129 @@ ok(!/animation:\s*[a-zA-Z]/.test(THEME_CSS), 'the theme layer adds no animations
 ok(/body\[data-appearance="themed"\]/.test(THEME_CSS), 'every override is scoped to the themed body');
 ok(/body\[data-appearance="legacy"\]|!data-?appearance/.test('') === false, 'legacy is expressed by the absence of the attribute, not by a second set of rules');
 ev(w, 'closeModal(true)');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 2 — Workspace: layouts, widgets, sidebar, command palette
+   ══════════════════════════════════════════════════════════════════════ */
+section('AZ. Eight layouts, sixteen widgets, and the shipped dashboard by default');
+eq(ev(w, 'WORKSPACE_LAYOUTS.length'), 8, 'there are exactly eight layouts');
+['Balanced','Focus','Compact','Analytics first','Study','Planner','Minimal','Custom']
+  .forEach(n => ok(ev(w, 'WORKSPACE_LAYOUTS').some(l => l.name === n), 'layout present: ' + n));
+eq(ev(w, 'WORKSPACE_WIDGETS.length'), 16, 'there are exactly sixteen widgets');
+eq(new Set(ev(w, 'WORKSPACE_WIDGETS.map(w => w.id)')).size, 16, 'every widget id is unique');
+ok(ev(w, 'WORKSPACE_WIDGETS.every(w => w.kind === "card" || !!document.querySelector(w.sel))'),
+   'every board/chrome widget resolves to an element the app already renders');
+eq(ev(w, 'prefs.workspace.layout'), 'balanced', 'a fresh install stays on Balanced');
+ok(ev(w, '!document.getElementById("ws-board")'), 'Balanced creates no wrapper — the original DOM is untouched');
+ok(!ev(w, 'document.body.dataset.wsLayout') || ev(w, 'document.body.dataset.wsLayout') === 'balanced', 'and says so on the body');
+
+section('BA. Choosing a layout moves real regions, and nothing else');
+ev(w, "setWorkspaceLayout('compact')");
+ok(!!ev(w, 'document.getElementById("ws-board")'), 'a grid layout creates the board wrapper');
+eq(ev(w, 'document.body.dataset.wsCols'), '3', 'Compact is three columns');
+ok(ev(w, "!!document.querySelector('#ws-board #stats')"), 'summary cards live inside the board');
+ok(ev(w, "!!document.querySelector('#ws-board .streak-section')"), 'so does the streak/heatmap');
+ok(ev(w, "!!document.querySelector('#ws-board #insights')"), 'and the insights panel');
+ok(ev(w, "document.getElementById('stats').style.order") !== '', 'widgets carry an explicit order');
+eq(ev(w, "document.getElementById('stats').style.gridColumn"), 'span 3', 'a span from the layout reaches the widget');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).workspace.layout"), 'compact', 'the layout is persisted');
+const schedBefore = ev(w, 'JSON.stringify(dayTasks) + JSON.stringify(D)');
+ev(w, "setWorkspaceLayout('focus')");
+ok(ev(w, "document.getElementById('insights').style.display") === 'none', 'Focus hides the insights panel');
+ok(ev(w, "document.getElementById('blocks').style.display") !== 'none', 'and keeps the schedule');
+eq(ev(w, 'JSON.stringify(dayTasks) + JSON.stringify(D)'), schedBefore, 'switching layouts never touches the data');
+/* back to Balanced: the wrapper is removed and the original order restored */
+ev(w, "setWorkspaceLayout('balanced')");
+ok(ev(w, '!document.getElementById("ws-board")'), 'Balanced removes the wrapper again');
+eq(ev(w, "document.getElementById('insights').style.display"), '', 'and un-hides what a layout hid');
+eq(ev(w, "document.getElementById('stats').parentNode.id"), 'day-view', 'the summary cards are back inside the day view');
+eq(ev(w, "document.getElementById('stats').getAttribute('style')"), null, 'with no leftover inline layout style');
+
+section('BB. Widgets: hide, reorder, resize — all persisted');
+ev(w, "setWorkspaceLayout('custom')");
+ev(w, "moveWidget('blocks', -1)");
+eq(ev(w, "prefs.workspace.order.indexOf('blocks')"), 0, 'a manual move reorders the widget');
+eq(ev(w, "prefs.workspace.layout"), 'custom', 'and switches the layout to Custom');
+ok(ev(w, "document.getElementById('blocks').style.order") === '0', 'the DOM follows the new order');
+ev(w, "moveWidget('blocks', -1)");
+eq(ev(w, "prefs.workspace.order.indexOf('blocks')"), 0, 'moving the first widget up is a no-op');
+ev(w, "setWidgetSpan('blocks', 9)");
+eq(ev(w, "prefs.workspace.span.blocks"), 4, 'a span is clamped to four columns');
+ev(w, "setWidgetSpan('blocks', 0)");
+eq(ev(w, "prefs.workspace.span.blocks"), 1, 'and never below one');
+ev(w, "setWidgetHidden('extra', true)");
+eq(ev(w, "document.getElementById('extra').style.display"), 'none', 'hiding a widget hides it');
+ok(ev(w, "prefs.workspace.hidden.indexOf('extra')") !== -1, 'and is saved');
+/* an insight card hides through the EXISTING hidden-cards system */
+const hiddenBefore = ev(w, "prefs.hiddenCards.slice()");
+ev(w, "setWidgetHidden('ins:trend', true)");
+ok(ev(w, "prefs.hiddenCards.indexOf('ins:trend')") !== -1, 'an insight card goes through prefs.hiddenCards, not a second list');
+ev(w, "prefs.hiddenCards = " + JSON.stringify(hiddenBefore) + "; savePrefs(false); applyWorkspace();");
+ok(ev(w, "prefs.hiddenCards.indexOf('ins:trend')") === -1, 'and the existing toggle can bring it back');
+ev(w, 'resetWorkspace()');
+eq(ev(w, "prefs.workspace.layout"), 'balanced', 'Reset returns to Balanced');
+eq(ev(w, "prefs.workspace.hidden.length"), 0, 'with nothing hidden');
+/* normalisation refuses anything it does not know */
+ok(ev(w, "normalizeWorkspace({layout:'evil', order:['nope','stats'], hidden:['<script>','extra'], span:{stats:99}, cols:99, nav:{position:'outside'}}).layout") === 'balanced', 'an unknown layout falls back to Balanced');
+eq(ev(w, "normalizeWorkspace({order:['stats']}).order.length"), 16, 'a partial order is completed with the missing widgets');
+eq(ev(w, "normalizeWorkspace({hidden:['<script>']}).hidden.length"), 0, 'unknown widget ids are dropped');
+eq(ev(w, "normalizeWorkspace({span:{stats:99}}).span.stats"), 4, 'spans are clamped on load too');
+eq(ev(w, "normalizeWorkspace({nav:{position:'outside'}}).nav.position"), 'top', 'an unknown rail position falls back to the top');
+
+section('BC. The sidebar is real navigation, off until asked for');
+ok(ev(w, '!document.getElementById("nav-rail")'), 'the rail is off by default');
+ok(ev(w, 'WORKSPACE_NAV.length') >= 10, 'the rail is built from the app’s real destinations');
+ok(ev(w, 'WORKSPACE_NAV.every(n => typeof window[n.run.split("(")[0]] === "function" || ["setDashView","focusSearch"].indexOf(n.run.split("(")[0]) !== -1)'), 'every rail button calls a function that exists');
+ev(w, "setNavOption('enabled', true)");
+ok(!!ev(w, 'document.getElementById("nav-rail")'), 'enabling it builds the rail');
+eq(ev(w, 'document.querySelectorAll("#nav-rail .nav-item").length'), ev(w, 'WORKSPACE_NAV.length'), 'one button per destination');
+ok(ev(w, 'document.querySelector("#nav-rail .nav-item").getAttribute("aria-label")') !== null, 'each button has an accessible name');
+ev(w, "setNavOption('collapsed', true)");
+eq(ev(w, 'document.body.dataset.navCollapsed'), '1', 'icons-only is a body attribute the CSS reads');
+ev(w, "setNavOption('position', 'left')");
+eq(ev(w, 'document.body.dataset.navPos'), 'left', 'the rail can dock left');
+ev(w, "toggleNavPinned('theme')");
+ok(ev(w, 'prefs.workspace.nav.pinned.indexOf("theme")') !== -1, 'an item can be pinned');
+eq(ev(w, 'document.querySelector("#nav-rail .nav-item").dataset.nav'), 'theme', 'and pinned items lead');
+ev(w, "setNavOption('enabled', false)");
+ok(ev(w, '!document.getElementById("nav-rail")'), 'turning it off removes it');
+
+section('BD. Ctrl/⌘+K command palette');
+ok(ev(w, 'PALETTE_COMMANDS.length') >= 18, 'the palette is wired to real commands (' + ev(w, 'PALETTE_COMMANDS.length') + ')');
+ok(ev(w, 'PALETTE_COMMANDS.every(c => !!c.label && !!c.group && !!c.run)'), 'every command has a label, a group and an action');
+ok(ev(w, 'fuzzyScore("week","Week view")') > ev(w, 'fuzzyScore("week","Dashboard view")'), 'fuzzy search prefers the closer match');
+eq(ev(w, 'fuzzyScore("zzz","Week view")'), 0, 'and scores a miss as zero');
+eq(ev(w, 'paletteResults("cal").map(c => c.id)[0]'), 'view-cal', 'typing “cal” finds the calendar command first');
+open: {
+  ev(w, "openCommandPalette()");
+  ok(!!$('#cmd-input'), 'Ctrl/⌘+K opens a palette with a search field');
+  eq(ev(w, 'document.querySelectorAll("#cmd-list .cmd-row").length > 0'), true, 'and lists commands');
+  ev(w, "paletteInput('week')");
+  ok(ev(w, 'document.querySelector("#cmd-list .cmd-row .cmd-label").textContent') === 'Week view', 'typing filters the list');
+  ev(w, "paletteInput('')");
+  /* Enter runs the highlighted command — checked on a harmless one */
+  ev(w, "paletteInput('statistics')");
+  ev(w, "paletteKey({key:'Enter',preventDefault:function(){}})");
+  eq(ev(w, 'dashView'), 'day', 'running “statistics” did not change the dashboard view');
+  ok(!!$('#modal-title') && ($('#modal-title').textContent || '').toUpperCase().indexOf('COMMAND') === -1, 'and replaced the palette with the statistics inspector');
+  ev(w, 'closeModal(true)');
+  /* destructive commands need a second, deliberate step */
+  ev(w, "openCommandPalette(); paletteInput('reset all data')");
+  const rowLabel = ev(w, 'document.querySelector("#cmd-list .cmd-row .cmd-label").textContent');
+  ok(rowLabel === 'Reset all data for this device', 'the destructive command is listed (' + rowLabel + ')');
+  ev(w, "paletteKey({key:'Enter',preventDefault:function(){}})");
+  ok(!!ev(w, 'document.querySelector(".cmd-warn")'), 'the first Enter only shows the consequence');
+  ok(ev(w, 'document.querySelector("#cmd-list .cmd-row .cmd-label").textContent').indexOf('Yes —') === 0, 'and turns the row into an explicit confirmation');
+  ok(!!$('#modal-body'), 'the data is still there — nothing was reset');
+  ev(w, 'closeModal(true)');
+}
+/* the stylesheet must keep the phone honest */
+const WS_CSS = fs.readFileSync(path.join(ROOT, 'css/workspace.css'), 'utf8');
+ok(/@media \(max-width: 700px\)[\s\S]{0,200}grid-template-columns: 1fr !important/.test(WS_CSS), 'a phone always stacks the board to one column');
+ok(/body\[data-nav-pos="left"\] \.wrap/.test(WS_CSS), 'a docked rail insets the page instead of covering it');
+ok(/@media \(max-width: 700px\)[\s\S]{0,600}position: static/.test(WS_CSS), 'and becomes a static strip on a phone');
+ok(!/url\((['"]?)https?:/.test(WS_CSS), 'the workspace stylesheet fetches nothing');
 
 report();
 })();

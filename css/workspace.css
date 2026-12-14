@@ -1,0 +1,178 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   workspace.css — Milestone 2: the dashboard grid, the nav rail, the palette
+
+   The grid only exists while a layout other than "Balanced" is active
+   (#ws-board is created by js/workspace.js). Balanced removes it entirely, so
+   the original page is never restyled.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── the board ─────────────────────────────────────────────────────────── */
+#ws-board {
+  display: grid;
+  grid-template-columns: repeat(var(--ws-cols, 1), minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 18px;
+}
+body[data-ws-cols="1"] #ws-board { --ws-cols: 1; }
+body[data-ws-cols="2"] #ws-board { --ws-cols: 2; }
+body[data-ws-cols="3"] #ws-board { --ws-cols: 3; }
+body[data-ws-cols="4"] #ws-board { --ws-cols: 4; }
+#ws-board > * { min-width: 0; }
+#ws-board .streak-section,
+#ws-board #insights { margin: 0; }
+#ws-board #insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+
+/* A phone always stacks: one column, no spans, in the configured order. This is
+   the mobile fallback the brief asks for, expressed in CSS so no script has to
+   guess at the device. */
+@media (max-width: 700px), (hover: none) and (pointer: coarse) {
+  #ws-board { grid-template-columns: 1fr !important; gap: 10px; }
+  #ws-board > * { grid-column: 1 / -1 !important; }
+  #ws-board #insights { grid-template-columns: 1fr; }
+}
+
+/* ── the navigation rail ───────────────────────────────────────────────── */
+.nav-rail {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px;
+  margin: 0 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.10));
+  background: var(--app-surface-2, rgba(10,26,58,0.55));
+}
+.nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--app-text, #dbeaf7);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nav-item:hover { background: rgba(255,255,255,0.06); }
+.nav-item:focus-visible { outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 2px; }
+.nav-item svg { width: 19px; height: 19px; flex: none; }
+.nav-label { white-space: nowrap; }
+
+/* icons only */
+body[data-nav-collapsed="1"] .nav-label { display: none; }
+body[data-nav-collapsed="1"] .nav-item { padding: 6px; justify-content: center; }
+
+/* left / right dock: a fixed rail, with the page inset so nothing is covered */
+body[data-nav-pos="left"] .nav-rail,
+body[data-nav-pos="right"] .nav-rail {
+  position: fixed;
+  top: 84px;
+  bottom: 12px;
+  width: 62px;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 40;
+  margin: 0;
+  padding: 8px 6px;
+  backdrop-filter: blur(10px);
+}
+body[data-nav-pos="left"] .nav-rail { left: 8px; }
+body[data-nav-pos="right"] .nav-rail { right: 8px; }
+body[data-nav-pos="left"] .nav-label,
+body[data-nav-pos="right"] .nav-label { display: none; }
+body[data-nav-pos="left"] .nav-item,
+body[data-nav-pos="right"] .nav-item { width: 100%; justify-content: center; }
+body[data-nav-pos="left"] .wrap { padding-left: 82px; }
+body[data-nav-pos="right"] .wrap { padding-right: 82px; }
+
+/* On a phone the side rail would eat the column, so it becomes a bottom strip. */
+@media (max-width: 700px), (hover: none) and (pointer: coarse) {
+  body[data-nav-pos="left"] .nav-rail,
+  body[data-nav-pos="right"] .nav-rail {
+    position: static;
+    width: auto;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    overflow: visible;
+    margin: 0 0 10px;
+  }
+  body[data-nav-pos="left"] .wrap,
+  body[data-nav-pos="right"] .wrap { padding-left: 0; padding-right: 0; }
+}
+
+/* ── the studio ────────────────────────────────────────────────────────── */
+.ws-body { display: flex; flex-direction: column; gap: 12px; }
+.ws-hint, .ws-hint2 { font-size: 11.5px; line-height: 1.55; color: var(--app-dim, #8aa6c2); margin: 0; }
+.ws-hint2 { font-size: 11px; }
+.ws-sub { display: flex; gap: 10px; align-items: baseline; margin-top: 4px;
+  font-family: 'Orbitron', sans-serif; font-size: 9.5px; letter-spacing: 1.6px; text-transform: uppercase;
+  color: var(--app-accent, #5ce8ff); }
+.ws-count { font-family: 'Rajdhani', sans-serif; letter-spacing: 0.4px; color: var(--app-dim, #8aa6c2); text-transform: none; font-size: 11px; }
+
+.ws-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ws-layout { display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer;
+  padding: 9px; border-radius: 11px; font: inherit; color: var(--app-text, #dbeafe);
+  border: 1px solid var(--app-border, rgba(255,255,255,0.12)); background: rgba(255,255,255,0.03);
+  min-height: 44px; }
+.ws-layout.on { border-color: var(--app-accent, #5ce8ff); box-shadow: 0 0 0 1px var(--app-accent, #5ce8ff) inset; }
+.ws-layout:focus-visible { outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 2px; }
+.ws-layout-thumbs { display: grid; gap: 3px; height: 34px; }
+.ws-layout-thumbs[data-cols="1"] { grid-template-columns: 1fr; }
+.ws-layout-thumbs[data-cols="2"] { grid-template-columns: 1fr 1fr; }
+.ws-layout-thumbs[data-cols="3"] { grid-template-columns: 1fr 1fr 1fr; }
+.ws-layout-thumbs[data-cols="4"] { grid-template-columns: 1fr 1fr 1fr 1fr; }
+.ws-layout-thumbs i { display: block; border-radius: 3px; background: var(--app-accent, #5ce8ff); opacity: 0.22; }
+.ws-layout-thumbs i:nth-child(1) { opacity: 0.5; }
+.ws-layout-thumbs i:nth-child(3) { opacity: 0.32; }
+.ws-layout-name { font-family: 'Orbitron', sans-serif; font-size: 9.5px; letter-spacing: 0.8px; }
+.ws-layout-desc { font-size: 10px; line-height: 1.45; color: var(--app-dim, #8aa6c2); }
+
+.ws-list { display: flex; flex-direction: column; gap: 6px; }
+.ws-row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 9px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.09)); background: rgba(255,255,255,0.03);
+  font-size: 12px; }
+.ws-row.dragging { opacity: 0.5; }
+.ws-row.drop { border-color: var(--app-accent, #5ce8ff); }
+.ws-grip { cursor: grab; color: var(--app-dim, #8aa6c2); letter-spacing: -2px; font-size: 12px; }
+.ws-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ws-name small { font-size: 9px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.ws-span { display: inline-flex; align-items: center; gap: 2px; }
+.ws-btn { min-width: 30px; min-height: 30px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); background: rgba(255,255,255,0.04);
+  color: var(--app-text, #dbeafe); }
+.ws-btn[disabled] { opacity: 0.35; cursor: default; }
+.ws-btn.on { border-color: #ffd05f; color: #ffd05f; }
+.ws-span-val { min-width: 14px; text-align: center; font-variant-numeric: tabular-nums; font-size: 11px; color: var(--app-dim, #8aa6c2); }
+.ws-span-note { font-size: 9.5px; color: var(--app-dim, #8aa6c2); min-width: 34px; text-align: right; }
+.ws-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--app-dim, #8aa6c2); }
+.ws-toggle input { width: 18px; height: 18px; }
+.ws-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ws-nav-opts { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.ws-pos { font-size: 11px; color: var(--app-dim, #8aa6c2); display: inline-flex; gap: 6px; align-items: center; }
+.ws-pos select { min-height: 34px; }
+body[data-appearance="themed"] .ws-row,
+body[data-appearance="themed"] .ws-layout { background: var(--app-surface, rgba(255,255,255,0.04)); }
+
+/* ── the command palette ───────────────────────────────────────────────── */
+.cmd-wrap { display: flex; flex-direction: column; gap: 10px; }
+.cmd-search input { width: 100%; min-height: 44px; font-size: 15px; }
+.cmd-list { display: flex; flex-direction: column; gap: 4px; max-height: 52vh; overflow-y: auto; overscroll-behavior: contain; }
+.cmd-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; width: 100%;
+  padding: 10px 12px; border-radius: 9px; cursor: pointer; font: inherit; font-size: 13px; text-align: left; min-height: 44px;
+  border: 1px solid transparent; background: rgba(255,255,255,0.03); color: var(--app-text, #dbeafe); }
+.cmd-row.on { border-color: var(--app-accent, #5ce8ff); background: rgba(92,232,255,0.10); }
+.cmd-row.danger .cmd-label { color: #e0798f; }
+.cmd-group { font-size: 9.5px; letter-spacing: 1px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.cmd-empty { font-size: 12px; color: var(--app-dim, #8aa6c2); padding: 12px 2px; }
+.cmd-foot { font-size: 10.5px; color: var(--app-dim, #8aa6c2); margin: 0; }
+.cmd-warn { font-size: 11.5px; line-height: 1.5; color: #ffd05f; margin: 0;
+  border: 1px solid rgba(255,208,95,0.35); background: rgba(255,208,95,0.08); border-radius: 9px; padding: 8px 10px; }

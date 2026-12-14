@@ -306,7 +306,7 @@ function renderDeepWorkCard(){
     delta=`<span class="dw-delta ${cls}">${arrow} ${h(Math.abs(diff)/3600000)} h vs last week</span>`;
   }
   const range=dates.length?escapeHtml(fmtDateShort(dates[0]))+' \u2013 '+escapeHtml(fmtDateShort(dates[dates.length-1])):'this week';
-  return `<div class="insight-card"><h3>Deep work</h3>
+  return `<div class="insight-card" data-ins="deep"><h3>Deep work</h3>
     <div class="insight-kpi">${h(cur.hours)} h <small>${cur.sessions} session${cur.sessions===1?'':'s'}</small></div>
     <div class="insight-sub">Focus sessions ${range} · paused time excluded · ${prev.sessions?prev.sessions+' last week':'none last week'} ${delta}</div>
     <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openFocusHistory()">History</button></div>`;
@@ -355,7 +355,7 @@ function renderGoalsCard(){
   const hp=gh>0?Math.min(100,Math.round(hours/gh*100)):0;
   const tp=gt>0?Math.min(100,Math.round(wk.done/gt*100)):0;
   const enc=hp>=100&&tp>=100?'Weekly goals met — excellent.':(hp>=60?'Solid pace. Keep the blocks you can repeat.':'Every block you finish still counts. Pick one small task next.');
-  return `<div class="insight-card" style="grid-column:1/-1;">
+  return `<div class="insight-card" data-ins="goals" style="grid-column:1/-1;">
     <div class="insight-head"><span class="insight-title">Weekly goals</span><span class="insight-sub">this week so far</span></div>
     <div class="goal-row"><div class="goal-top"><span>Study time</span><span>${hours} / ${gh} h</span></div>
       <div class="goal-bar"><i class="${hp<100?'mid':''}" style="width:${hp}%"></i></div></div>
@@ -427,7 +427,7 @@ function renderTrendCard(){
     </div>`;
   }).join('');
   const avg=Math.round(cols.reduce((a,c)=>a+c.m.doneMin,0)/Math.max(1,cols.length)/60*10)/10;
-  return `<div class="insight-card" style="grid-column:1/-1;">
+  return `<div class="insight-card" data-ins="trend" style="grid-column:1/-1;">
     <div class="insight-head"><span class="insight-title">Completed time trend</span>
       <div class="trend-tabs" role="group" aria-label="Trend period">
         ${[4,8,12].map(n=>`<button class="trend-tab" type="button" aria-pressed="${n===weeks?'true':'false'}" onclick="setTrendWeeks(${n})">${n}w</button>`).join('')}
@@ -1062,7 +1062,10 @@ const DEFAULT_PREFS={
   historyThin:true, historyWindow:'3y',
   /* Milestone 1 — the whole appearance layer lives here. Defaults to the Legacy
      preset, which applies nothing, so an existing install looks identical. */
-  appearance:(typeof appearanceDefaults==='function'?appearanceDefaults():null)
+  appearance:(typeof appearanceDefaults==='function'?appearanceDefaults():null),
+  /* Milestone 2 — dashboard layout, widgets and the navigation rail. Defaults to
+     "Balanced": the dashboard the app has always shown. */
+  workspace:(typeof workspaceDefaults==='function'?workspaceDefaults():null)
 };
 /* Cards that can be hidden individually from Settings → Home cards.
    The streak heatmap is deliberately not in this list. */
@@ -1117,6 +1120,7 @@ function normalizePrefs(raw){
   /* additive + fully validated: unknown keys cannot reach the DOM, and an old
      preference blob simply normalises to the Legacy preset */
   if(typeof normalizeAppearance==='function') out.appearance=normalizeAppearance(raw.appearance);
+  if(typeof normalizeWorkspace==='function') out.workspace=normalizeWorkspace(raw.workspace);
   return out;
 }
 function loadPrefs(){
@@ -1312,6 +1316,7 @@ function applyPrefs(){
   /* Milestone 1: the appearance layer is applied from the same place as every
      other preference, so a theme change and a text-size change cannot disagree. */
   try{ if(typeof applyAppearance==='function') applyAppearance(); }catch(e){}
+  try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
 }
 
 /* ── dashboard sections: reorder / hide, heatmap always visible ── */

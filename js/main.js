@@ -110,6 +110,11 @@ function init(){
   /* Milestone 1: system and scheduled appearance modes re-resolve on a timer,
      so a theme can change with the light without the user touching anything. */
   try{ if(typeof appearanceAutoTick==='function') setInterval(appearanceAutoTick,60000); }catch(e){}
+  /* Milestone 2: Ctrl/⌘+K opens the command palette from anywhere, including
+     inside a dialog (the palette then replaces it). */
+  document.addEventListener('keydown',function(e){
+    if(typeof paletteKeyHandler==='function') paletteKeyHandler(e);
+  });
   setInterval(tick,1000);
   /* Round 30: no work at all while the tab is hidden — a phone in a pocket used
      to re-render the whole dashboard every 30 s, and render() itself now skips
