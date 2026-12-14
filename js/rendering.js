@@ -234,7 +234,11 @@ function toggleTask(key){
   pushUndo(wasDone?'un-complete task':'complete task',undoBefore);
   render();renderStreakCounter();renderDateBar();renderInsights();
   // A tick can create (or restore) a record — update it incrementally.
-  if(typeof updateStreakRecords==='function') updateStreakRecords();}
+  if(typeof updateStreakRecords==='function') updateStreakRecords();
+  /* Milestone 1b: a celebration belongs to a completion the user just made.
+     toggleTask is only reachable from a click/keyboard action — restore, import
+     and cloud sync write the store directly, so data arriving can never fire one. */
+  if(!wasDone&&typeof celebrate==='function'){ try{ celebrate('task'); }catch(e){} }}
 function markTaskDoneLate(key){toggleTask(key,true);}
 function toggle(idx){toggleTask(idx);}
 

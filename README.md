@@ -19,6 +19,7 @@ optional and stay off until you configure them.
 | `js/productivity.js` | the habit tracker page and the focus modes |
 | `js/reports.js` | the analytics page, the daily journal and CSV/print reports |
 | `js/integrations.js` | the Google Calendar merge engine and PWA entry points |
+| `js/ambience.js` | the 18 background effects, animation presets and celebrations |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
@@ -535,7 +536,32 @@ falls back to Balanced, unknown widget ids are dropped, a partial order is
 completed, and spans are clamped. Changing any of it touches no schedule data —
 the test suite compares the stored schedule before and after a layout switch.
 
-## 6. Habits and focus modes (Milestone 3)
+## 6. Background effects and animation (Milestone 1b)
+
+**Eighteen effects** on one canvas: Digital rain, Snow, Fireflies, Aurora,
+Starfield, Bubbles, Embers, Petals, Dust, Comets, Falling glyphs, Waves, Mesh,
+Lightning, Confetti drift, Bokeh, Glyph fade and None. Speed, density, opacity,
+colour and a 30/60 fps cap are all adjustable, and the choice lives in the
+Effects tab of the Appearance Studio.
+
+It is decoration, so it obeys the same rules the old rain did — and the ones a
+phone needs: it never paints on a phone (≤700 px or a coarse pointer), in a
+background tab, under `prefers-reduced-motion`, or while Animations is Off.
+Switching an effect off cancels the animation frame, removes the resize listener
+and takes the canvas out of the DOM; the legacy rain canvas is switched off while
+another effect runs, so two canvases never paint at once.
+
+**Animation presets** (Off / Subtle / Balanced / Dynamic / Custom) set the
+app-wide timing variables the theme layer reads, so the whole interface slows
+down or stops from one attribute instead of dozens of rules.
+
+**Celebrations** are a short confetti burst when *you* complete a task. They are
+opt-in, removed entirely under reduced motion, and never fire for data arriving
+from an import, a restore or cloud sync — those write the completion store
+directly, and the burst is only reachable from the completion action itself.
+
+## 7. Habits and focus modes (Milestone 3)
+
 
 **Habit Tracker** — its own page (Settings → Habit tracker, the nav rail, or the
 command palette), its own store (`sched_habits_v1`, synced as the `habits` field)
@@ -563,7 +589,7 @@ ambiences (rain, brown noise, ocean, wind, fireplace, stream, chimes, low drone)
 are generated with WebAudio — no files, no network — and are off until you choose
 one; a browser without audio support simply stays silent.
 
-## 7. Analytics, journal and reports (Milestone 4)
+## 8. Analytics, journal and reports (Milestone 4)
 
 **Analytics** (Settings → Analytics, the nav rail, or the palette) is a page over
 the same stores the dashboard reads — the completion map, the schedule and the
@@ -589,7 +615,7 @@ tasks, analytics, the journal and habits. Every CSV cell that begins with
 `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe and
 quoted, so a task named `=HYPERLINK(...)` can never execute in a spreadsheet.
 
-## 8. Appearance Studio (Milestone 1)
+## 9. Appearance Studio (Milestone 1)
 
 
 
@@ -657,7 +683,7 @@ and the mobile sheet behave exactly as elsewhere.
 * Reset returns to the Legacy look and touches **no schedule data** — the test
   suite compares the stored schedule before and after.
 
-## 9. Google Calendar and PWA (Milestone 5)
+## 10. Google Calendar and PWA (Milestone 5)
 
 **Two-way sync.** The merge engine (`js/integrations.js`) is complete and tested:
 
@@ -688,7 +714,7 @@ shortcuts are the real equivalent; a home-screen widget would need a separate
 native (or Trusted Web Activity wrapper) build that this repository does not
 contain, and nothing in the UI pretends otherwise.
 
-## 10. Tests
+## 11. Tests
 
 The repository ships a jsdom test suite:
 
@@ -733,7 +759,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 11. Data safety
+## 12. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,

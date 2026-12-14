@@ -89,6 +89,8 @@ function init(){
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
   applyDashboardLayout();
   try{ if(typeof initBlockDrag==='function') initBlockDrag(); }catch(e){}
+  /* Milestone 1b: start the chosen background effect (a no-op unless one is set) */
+  try{ if(typeof restartAmbientEffect==='function') restartAmbientEffect(); }catch(e){}
   try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
   /* Milestone 5: a manifest shortcut arrives as ?action=… and opens exactly one
      sheet, then the parameter is removed so a refresh does not repeat it. */

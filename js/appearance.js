@@ -448,7 +448,7 @@ function openAppearanceStudio(tab){
 function setAppearanceTab(t){ appearanceTab=t; renderAppearanceStudio(); }
 
 function appearanceTabsHTML(){
-  const tabs=[['themes','Themes'],['colours','Colours'],['textures','Textures'],['type','Typography'],['cards','Cards'],['io','Import / export']];
+  const tabs=[['themes','Themes'],['colours','Colours'],['textures','Textures'],['type','Typography'],['cards','Cards'],['effects','Effects'],['io','Import / export']];
   return '<div class="ap-tabs" role="tablist">'+tabs.map(([id,label])=>
     `<button class="ap-tab${appearanceTab===id?' on':''}" role="tab" aria-selected="${appearanceTab===id?'true':'false'}" onclick="setAppearanceTab('${id}')">${label}</button>`).join('')+'</div>';
 }
@@ -686,10 +686,17 @@ function renderAppearanceStudio(keepFocus){
     : appearanceTab==='textures'?renderTexturesTab()
     : appearanceTab==='type'?renderTypeTab()
     : appearanceTab==='cards'?renderCardsTab()
+    : appearanceTab==='effects'?renderEffectsTab()
     : renderIOTab();
   const focusId=keepFocus?(document.activeElement&&document.activeElement.id)||'': '';
   setHTML(host, appearanceTabsHTML()+`<div class="ap-body">${body}</div>`);
   if(focusId){ const el=document.getElementById(focusId); if(el&&el.focus) el.focus(); }
+}
+
+/* ── effects (Milestone 1b) ─────────────────────────────────────────────── */
+function renderEffectsTab(){
+  if(typeof fxPanelHTML!=='function') return '<p class="ap-hint">The effects engine is not loaded.</p>';
+  return fxPanelHTML();
 }
 
 /* ── import / export ────────────────────────────────────────────────────── */

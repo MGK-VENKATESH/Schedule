@@ -165,6 +165,10 @@ function ensureWorkspaceBoard(on){
 
 function applyWorkspace(){
   if(typeof document === 'undefined' || !document.body) return;
+  /* Milestone 1b: the animation preset is a body attribute the CSS reads */
+  if(typeof fxPrefs === 'function'){
+    try{ document.body.dataset.animPreset = fxPrefs().animPreset; }catch(e){}
+  }
   const ws = workspaceState();
   const layout = workspaceLayoutById(ws.layout);
   const gridOn = layout.id !== 'balanced';

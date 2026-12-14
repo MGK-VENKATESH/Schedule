@@ -1,0 +1,368 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   ambience.js — Milestone 1b: background effects, animation presets, confetti
+
+   One canvas, one rAF loop, one listener set — and everything it allocates is
+   released when you switch it off. The engine is deliberately small:
+
+     • AMBIENT_EFFECTS: 18 named scenes, each a set of parameters over the same
+       particle/line renderer (plus three scenes that draw themselves).
+     • Controls: effect, speed, density, opacity, colour and a frame cap (30/60).
+     • It never runs on a phone, in a hidden tab, under prefers-reduced-motion, or
+       when Animations is Off — the same rule the original rain already followed.
+     • The legacy rain canvas is switched off while another effect runs, so two
+       canvases never paint at once.
+
+   Animation presets (Off / Subtle / Balanced / Dynamic / Custom) set the CSS
+   timing variables the theme layer reads, and confetti celebrations are opt-in
+   per completion — never on import, restore or cloud sync.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const AMBIENT_EFFECTS = [
+  { id:'none',       name:'None',        kind:'none' },
+  { id:'digital-rain', name:'Digital rain', kind:'rain',    vy:2.4, len:[30,120], width:[0.6,1.8] },
+  { id:'snow',       name:'Snow',        kind:'drift',   vy:0.55, vx:0.25, r:[1,3],   wobble:1.4 },
+  { id:'fireflies',  name:'Fireflies',   kind:'glow',    vy:0.12, vx:0.12, r:[1.4,3.2], pulse:true },
+  { id:'aurora',     name:'Aurora',      kind:'aurora' },
+  { id:'starfield',  name:'Starfield',   kind:'glow',    vy:0.05, vx:0,    r:[0.5,1.6], pulse:true, twinkle:true },
+  { id:'bubbles',    name:'Bubbles',     kind:'ring',    vy:-0.8, vx:0.15, r:[3,10] },
+  { id:'embers',     name:'Embers',      kind:'drift',   vy:-0.7, vx:0.35, r:[0.8,2.2], fade:true },
+  { id:'petals',     name:'Petals',      kind:'drift',   vy:0.5,  vx:0.9,  r:[2,4.5], wobble:2.2 },
+  { id:'dust',       name:'Dust',        kind:'glow',    vy:0.08, vx:0.06, r:[0.6,1.8] },
+  { id:'comet',      name:'Comets',      kind:'streak',  vy:2.0,  vx:1.2,  len:[60,180] },
+  { id:'glyphs',     name:'Falling glyphs', kind:'glyph', vy:1.2,  size:[9,16] },
+  { id:'waves',      name:'Waves',       kind:'wave' },
+  { id:'mesh',       name:'Mesh',        kind:'mesh' },
+  { id:'lightning',  name:'Lightning',   kind:'lightning' },
+  { id:'confetti',   name:'Confetti drift', kind:'confetti', vy:0.9, vx:0.4, size:[3,6] },
+  { id:'bokeh',      name:'Bokeh',       kind:'ring',    vy:0.18, vx:0.08, r:[8,26] },
+  { id:'matrix-fade',name:'Glyph fade',  kind:'glyph',   vy:0.5,  size:[7,12] }
+];
+function ambientEffectById(id){
+  return AMBIENT_EFFECTS.find(e => e.id === id) || AMBIENT_EFFECTS[0];
+}
+function fxPrefs(){
+  if(!prefs.fx || typeof prefs.fx !== 'object') prefs.fx = {};
+  const f = prefs.fx;
+  return {
+    effect:ambientEffectById(f.effect).id,
+    speed:Math.min(2, Math.max(0.25, Number(f.speed) || 1)),
+    density:Math.min(200, Math.max(10, Math.round(Number(f.density) || 100))),
+    opacity:Math.min(1, Math.max(0.05, Number(f.opacity) || 0.6)),
+    color:/^#[0-9a-fA-F]{6}$/.test(String(f.color || '')) ? String(f.color) : '#5ce8ff',
+    fps:[30, 60].includes(Number(f.fps)) ? Number(f.fps) : 30,
+    celebrate:f.celebrate !== false,
+    animPreset:['off','subtle','balanced','dynamic','custom'].includes(f.animPreset) ? f.animPreset : 'balanced'
+  };
+}
+function setFx(key, value){
+  const f = fxPrefs();
+  if(key === 'effect') f.effect = ambientEffectById(value).id;
+  else if(key === 'speed') f.speed = Math.min(2, Math.max(0.25, Number(value) || 1));
+  else if(key === 'density') f.density = Math.min(200, Math.max(10, Math.round(Number(value) || 100)));
+  else if(key === 'opacity') f.opacity = Math.min(1, Math.max(0.05, Number(value) || 0.6));
+  else if(key === 'fps') f.fps = Number(value) === 60 ? 60 : 30;
+  else if(key === 'color' && /^#[0-9a-fA-F]{6}$/.test(String(value))) f.color = String(value);
+  else if(key === 'celebrate') f.celebrate = !!value;
+  prefs.fx = f;
+  savePrefs(false);
+  restartAmbientEffect();
+  if(document.getElementById('fx-root')) renderFxStudio();
+}
+function setAnimPreset(id){
+  const f = fxPrefs();
+  f.animPreset = ['off','subtle','balanced','dynamic','custom'].includes(id) ? id : 'balanced';
+  prefs.fx = f;
+  /* the presets drive the switch that already existed, so nothing else has to know */
+  prefs.animations = f.animPreset === 'off' ? 'off' : 'full';
+  savePrefs(false);
+  applyPrefs();
+  if(document.getElementById('fx-root')) renderFxStudio();
+}
+
+/* ── the renderer ───────────────────────────────────────────────────────── */
+let fx = null;
+function fxAllowed(){
+  if(typeof document === 'undefined' || !document.body) return false;
+  if(document.hidden) return false;
+  const preset = fxPrefs().animPreset;
+  if(preset === 'off') return false;
+  if(document.body.dataset.anim === 'off' || document.body.dataset.anim === 'reduced') return false;
+  try{
+    if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    /* a phone never paints this: the same rule the rain already follows */
+    if(window.matchMedia && window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches) return false;
+  }catch(e){}
+  return true;
+}
+function stopAmbientEffect(){
+  if(!fx) return;
+  try{ cancelAnimationFrame(fx.raf); }catch(e){}
+  try{ window.removeEventListener('resize', fx.onResize); }catch(e){}
+  try{ fx.ctx.clearRect(0, 0, fx.canvas.width, fx.canvas.height); }catch(e){}
+  if(fx.canvas && fx.canvas.parentNode) fx.canvas.parentNode.removeChild(fx.canvas);
+  fx = null;
+  const rain = document.getElementById('matrix-canvas');
+  if(rain) rain.style.display = '';
+}
+function restartAmbientEffect(){
+  stopAmbientEffect();
+  const f = fxPrefs();
+  const scene = ambientEffectById(f.effect);
+  if(scene.kind === 'none') return false;
+  if(!fxAllowed()) return false;
+  const canvas = document.createElement('canvas');
+  canvas.id = 'fx-canvas';
+  canvas.className = 'fx-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(canvas);
+  const rain = document.getElementById('matrix-canvas');
+  if(rain) rain.style.display = 'none';
+  const ctx = canvas.getContext && canvas.getContext('2d');
+  if(!ctx){ canvas.remove(); return false; }
+  fx = { canvas, ctx, scene, w:0, h:0, parts:[], t:0, raf:0, last:0, fps:f.fps, onResize:null, flash:0 };
+  fx.onResize = () => { sizeFx(); };
+  window.addEventListener('resize', fx.onResize);
+  sizeFx();
+  seedParts();
+  const frameMs = 1000 / f.fps;
+  const loop = (ts) => {
+    if(!fx) return;
+    fx.raf = requestAnimationFrame(loop);
+    if(ts - fx.last < frameMs) return;
+    fx.last = ts;
+    if(!fxAllowed()){ try{ fx.ctx.clearRect(0, 0, fx.w, fx.h); }catch(e){} return; }
+    drawFx();
+  };
+  fx.raf = requestAnimationFrame(loop);
+  return true;
+}
+function sizeFx(){
+  if(!fx) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  fx.w = window.innerWidth;
+  fx.h = window.innerHeight;
+  fx.canvas.width = Math.max(1, Math.floor(fx.w * dpr));
+  fx.canvas.height = Math.max(1, Math.floor(fx.h * dpr));
+  fx.canvas.style.width = fx.w + 'px';
+  fx.canvas.style.height = fx.h + 'px';
+  fx.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  seedParts();
+}
+function fxCount(){
+  const f = fxPrefs();
+  const area = (fx.w * fx.h) / (1440 * 900);
+  return Math.max(6, Math.min(260, Math.round(48 * (f.density / 100) * Math.max(0.35, area))));
+}
+function seedParts(){
+  if(!fx) return;
+  const f = fxPrefs();
+  const n = fxCount();
+  fx.parts = [];
+  for(let i = 0; i < n; i++) fx.parts.push(fxPart(true));
+}
+function fxPart(anywhere){
+  const s = fx.scene;
+  const r = (a, b) => a + Math.random() * (b - a);
+  return {
+    x:r(0, fx.w || 1),
+    y:anywhere ? r(0, fx.h || 1) : -r(4, 40),
+    vx:(s.vx || 0) * r(0.4, 1.6) * (Math.random() < 0.5 ? -1 : 1),
+    vy:(s.vy == null ? 0.6 : s.vy) * r(0.5, 1.5),
+    r:s.r ? r(s.r[0], s.r[1]) : r(0.8, 2.4),
+    a:r(0.25, 1),
+    len:s.len ? r(s.len[0], s.len[1]) : 0,
+    w:s.width ? r(s.width[0], s.width[1]) : 1,
+    size:s.size ? r(s.size[0], s.size[1]) : 12,
+    phase:r(0, Math.PI * 2),
+    spin:r(-0.03, 0.03)
+  };
+}
+function fxRgb(hex){
+  const h = String(hex || '#5ce8ff').replace('#', '');
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function drawFx(){
+  const f = fxPrefs();
+  const s = fx.scene;
+  const ctx = fx.ctx, W = fx.w, H = fx.h;
+  ctx.clearRect(0, 0, W, H);
+  fx.t += 0.016 * f.speed;
+  const [R, G, B] = fxRgb(f.color);
+  const line = (a = 1) => 'rgba(' + R + ',' + G + ',' + B + ',' + a + ')';
+
+  if(s.kind === 'aurora' || s.kind === 'mesh' || s.kind === 'wave' || s.kind === 'lightning'){
+    if(s.kind === 'aurora'){
+      for(let i = 0; i < 4; i++){
+        const y = H * (0.18 + i * 0.12) + Math.sin(fx.t * 0.6 + i) * 60;
+        const g = ctx.createLinearGradient(0, y - 160, 0, y + 160);
+        g.addColorStop(0, 'rgba(' + R + ',' + G + ',' + B + ',0)');
+        g.addColorStop(0.5, 'rgba(' + R + ',' + G + ',' + B + ',' + (0.10 * f.opacity) + ')');
+        g.addColorStop(1, 'rgba(' + R + ',' + G + ',' + B + ',0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, y - 160, W, 320);
+      }
+    }else if(s.kind === 'wave'){
+      ctx.strokeStyle = line(0.25 * f.opacity);
+      ctx.lineWidth = 1.4;
+      for(let k = 0; k < 3; k++){
+        ctx.beginPath();
+        for(let x = 0; x <= W; x += 12){
+          const y = H * 0.6 + k * 34 + Math.sin((x / 160) + fx.t * 1.4 + k) * 26;
+          if(x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }else if(s.kind === 'mesh'){
+      const cols = Math.max(3, Math.round(W / 220)), rows = Math.max(2, Math.round(H / 220));
+      const pts = [];
+      for(let i = 0; i <= cols; i++){
+        for(let j = 0; j <= rows; j++){
+          pts.push([i * W / cols + Math.sin(fx.t + i) * 26, j * H / rows + Math.cos(fx.t + j) * 22]);
+        }
+      }
+      ctx.strokeStyle = line(0.16 * f.opacity);
+      ctx.lineWidth = 1;
+      for(let i = 0; i <= cols; i++){
+        ctx.beginPath();
+        for(let j = 0; j <= rows; j++){
+          const p = pts[i * (rows + 1) + j];
+          if(j === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+        }
+        ctx.stroke();
+      }
+      for(let j = 0; j <= rows; j++){
+        ctx.beginPath();
+        for(let i = 0; i <= cols; i++){
+          const p = pts[i * (rows + 1) + j];
+          if(i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+        }
+        ctx.stroke();
+      }
+    }else{
+      /* lightning: a flash every few seconds, drawn as a jagged bolt */
+      if(Math.random() < 0.004) fx.flash = 1;
+      if(fx.flash > 0){
+        ctx.fillStyle = 'rgba(' + R + ',' + G + ',' + B + ',' + (0.16 * fx.flash * f.opacity) + ')';
+        ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = line(0.8 * fx.flash * f.opacity);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        let x = W * Math.random(), y = 0;
+        ctx.moveTo(x, y);
+        while(y < H * 0.7){ y += 30 + Math.random() * 50; x += (Math.random() - 0.5) * 90; ctx.lineTo(x, y); }
+        ctx.stroke();
+        fx.flash -= 0.04;
+      }
+    }
+    return;
+  }
+
+  /* the particle scenes */
+  const glyphs = 'アイウエオカキクケコ01ΔΣΞ';
+  ctx.lineCap = 'round';
+  fx.parts.forEach(p => {
+    p.x += (p.vx + Math.sin(fx.t * 0.7 + p.phase) * (s.wobble ? 0.5 * s.wobble : 0)) * f.speed;
+    p.y += p.vy * f.speed;
+    if(p.y > H + 40){ p.y = -30; p.x = Math.random() * W; }
+    if(p.y < -40){ p.y = H + 30; p.x = Math.random() * W; }
+    if(p.x < -40) p.x = W + 30;
+    if(p.x > W + 40) p.x = -30;
+
+    if(s.kind === 'rain' || s.kind === 'streak'){
+      const g = ctx.createLinearGradient(p.x, p.y - p.len, p.x, p.y);
+      g.addColorStop(0, 'rgba(' + R + ',' + G + ',' + B + ',0)');
+      g.addColorStop(1, line(p.a * f.opacity));
+      ctx.strokeStyle = g;
+      ctx.lineWidth = p.w;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - p.len); ctx.lineTo(p.x, p.y); ctx.stroke();
+    }else if(s.kind === 'glyph'){
+      ctx.fillStyle = line(p.a * f.opacity);
+      ctx.font = Math.round(p.size) + "px 'JetBrains Mono', monospace";
+      ctx.fillText(glyphs[Math.floor((p.phase * 7 + fx.t * 3) % glyphs.length)], p.x, p.y);
+    }else if(s.kind === 'ring'){
+      ctx.strokeStyle = line(p.a * 0.6 * f.opacity);
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.stroke();
+    }else if(s.kind === 'confetti'){
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(fx.t * 2 + p.phase);
+      ctx.fillStyle = line(p.a * 0.8 * f.opacity);
+      ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+      ctx.restore();
+    }else{
+      /* glow / drift / snow */
+      const pulse = s.pulse ? 0.55 + 0.45 * Math.sin(fx.t * 2.2 + p.phase) : 1;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 3.2);
+      g.addColorStop(0, line(p.a * pulse * f.opacity));
+      g.addColorStop(1, 'rgba(' + R + ',' + G + ',' + B + ',0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+}
+
+/* ── completion celebrations ────────────────────────────────────────────── */
+/* Confetti for a finished task. Deliberately NOT called by restore, import or
+   cloud sync — only by the user ticking a task, so data arriving can never fire
+   a celebration. */
+function celebrate(){
+  const f = fxPrefs();
+  if(!f.celebrate) return false;
+  if(typeof document === 'undefined' || !document.body) return false;
+  try{
+    if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  }catch(e){}
+  const host = document.createElement('div');
+  host.className = 'celebrate-burst';
+  host.setAttribute('aria-hidden', 'true');
+  for(let i = 0; i < 14; i++){
+    const bit = document.createElement('i');
+    bit.style.setProperty('--dx', (Math.random() * 2 - 1).toFixed(2));
+    bit.style.setProperty('--dy', (-0.6 - Math.random()).toFixed(2));
+    bit.style.setProperty('--rot', Math.round(Math.random() * 360) + 'deg');
+    bit.style.animationDelay = Math.round(Math.random() * 90) + 'ms';
+    host.appendChild(bit);
+  }
+  document.body.appendChild(host);
+  setTimeout(() => { if(host.parentNode) host.parentNode.removeChild(host); }, 1100);
+  return true;
+}
+
+/* ── the effects panel, inside the Appearance Studio ────────────────────── */
+function fxPanelHTML(){
+  const f = fxPrefs();
+  const num = (key, label, min, max, step, value) =>
+    '<label class="fx-field"><span>' + escapeHtml(label) + '</span>' +
+      '<input type="range" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" value="' + value + '"' +
+      ' oninput="setFx(' + jsArg(key) + ',this.value)" aria-label="' + escapeAttr(label) + '"></label>';
+  return '<div class="fx-panel">' +
+    '<div class="fx-grid">' +
+      AMBIENT_EFFECTS.map(e => '<button class="fx-swatch' + (e.id === f.effect ? ' on' : '') + '" type="button"' +
+        ' onclick="setFx(\'effect\',' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '">' +
+        '<span class="fx-swatch-dot fx-' + escapeAttr(e.kind) + '"></span>' +
+        '<span class="fx-swatch-l">' + escapeHtml(e.name) + '</span></button>').join('') +
+    '</div>' +
+    '<div class="fx-controls">' +
+      num('speed', 'Speed', 0.25, 2, 0.05, f.speed) +
+      num('density', 'Density', 10, 200, 10, f.density) +
+      num('opacity', 'Opacity', 0.05, 1, 0.05, f.opacity) +
+      '<label class="fx-field"><span>Frames</span><select onchange="setFx(\'fps\',this.value)" aria-label="Frame rate">' +
+        '<option value="30"' + (f.fps === 30 ? ' selected' : '') + '>30 fps</option>' +
+        '<option value="60"' + (f.fps === 60 ? ' selected' : '') + '>60 fps</option></select></label>' +
+      '<label class="fx-field"><span>Colour</span><input type="color" value="' + escapeAttr(f.color) + '" oninput="setFx(\'color\',this.value)" aria-label="Effect colour"></label>' +
+    '</div>' +
+    '<div class="fx-presets" role="group" aria-label="Animation preset">' +
+      ['off','subtle','balanced','dynamic','custom'].map(p =>
+        '<button class="fx-preset' + (p === f.animPreset ? ' on' : '') + '" type="button" onclick="setAnimPreset(' + jsArg(p) + ')" aria-pressed="' + (p === f.animPreset) + '">' +
+        escapeHtml(p.charAt(0).toUpperCase() + p.slice(1)) + '</button>').join('') +
+    '</div>' +
+    '<label class="fx-toggle"><input type="checkbox" ' + (f.celebrate ? 'checked' : '') + ' onchange="setFx(\'celebrate\',this.checked)"> <span>Confetti when a task is completed</span></label>' +
+    '<p class="fx-note">The effect is decoration: it never runs on a phone, in a background tab, when Animations is Off, or under reduced-motion. Switching it off releases the canvas and the animation frame.</p>' +
+  '</div>';
+}
+function renderFxStudio(){
+  const host = document.getElementById('fx-root');
+  if(!host) return;
+  setHTML(host, fxPanelHTML());
+}

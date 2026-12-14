@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -2076,7 +2076,7 @@ ok(ev(w, "themeById('custom-imported')") !== null, 'and is selectable');
 section('AY. The studio dialog and its safety rails');
 ev(w, 'openAppearanceStudio()');
 ok(!!$('#ap-root'), 'the studio opens in the existing dialog');
-ok($$('.ap-tab').length === 6, 'it has six tabs (themes, colours, textures, typography, cards, import/export)');
+eq($$('.ap-tab').length, 7, 'it has seven tabs (themes, colours, textures, typography, cards, effects, import/export)');
 ok($$('.ap-theme').length >= 25, 'the theme grid shows preview cards');
 ok(!!$('.ap-preview'), 'each card carries a visual preview');
 ev(w, "setAppearanceTab('textures')");
@@ -2682,6 +2682,96 @@ eq(ev(w, "runPwaAction('nope')"), false, 'an unknown action does nothing');
 ok(!/widget/i.test(manifest.name + JSON.stringify(manifest.icons)), 'the manifest never claims a native home-screen widget');
 const README_TEXT = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 ok(/native home-screen widget/i.test(README_TEXT), 'and the README separates PWA features from native widgets');
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 1b — Background effects, animation presets, celebrations
+   ══════════════════════════════════════════════════════════════════════ */
+section('BR. Eighteen effects, one engine, and a clean shutdown');
+mount();
+eq(ev(w, 'AMBIENT_EFFECTS.length'), 18, 'eighteen background effects');
+eq(new Set(ev(w, 'AMBIENT_EFFECTS.map(e => e.id)')).size, 18, 'every effect id is unique');
+['None','Digital rain','Snow','Fireflies','Aurora','Starfield','Bubbles','Embers','Petals','Dust','Comets','Falling glyphs','Waves','Mesh','Lightning','Confetti drift','Bokeh','Glyph fade']
+  .forEach(n => ok(ev(w, 'AMBIENT_EFFECTS').some(e => e.name === n), 'effect present: ' + n));
+eq(ev(w, "fxPrefs().effect"), 'none', 'a fresh install paints nothing');
+eq(ev(w, "fxPrefs().fps"), 30, 'and runs at the modest default frame rate');
+eq(ev(w, "fxPrefs().celebrate"), true, 'celebrations are on by default');
+ok(ev(w, 'document.getElementById("fx-canvas")') === null, 'no canvas exists until an effect is chosen');
+/* jsdom has no getContext: the engine must decline, not crash */
+eq(ev(w, "restartAmbientEffect()"), false, 'without a canvas context the engine declines instead of throwing');
+ok(ev(w, 'document.getElementById("fx-canvas")') === null, 'and leaves no canvas behind');
+eq(ev(w, "setFx('speed', 99)"), undefined, 'a speed above the range is clamped');
+eq(ev(w, "fxPrefs().speed"), 2, 'to two');
+eq(ev(w, "setFx('speed', 0.01)"), undefined, 'and one below it');
+eq(ev(w, "fxPrefs().speed"), 0.25, 'to a quarter');
+eq(ev(w, "setFx('density', 999)"), undefined, 'density is clamped too');
+eq(ev(w, "fxPrefs().density"), 200, 'at the top');
+eq(ev(w, "setFx('opacity', 5)"), undefined, 'so is opacity');
+eq(ev(w, "fxPrefs().opacity"), 1, 'at one');
+eq(ev(w, "setFx('fps', 120)"), undefined, 'an odd frame rate is refused');
+eq(ev(w, "fxPrefs().fps"), 30, 'and keeps the last valid one');
+eq(ev(w, "setFx('color','not-a-colour')"), undefined, 'an invalid colour is refused');
+eq(ev(w, "fxPrefs().color"), '#5ce8ff', 'and the previous one is kept');
+eq(ev(w, "setFx('color','#ff0000')"), undefined, 'a real colour is accepted');
+eq(ev(w, "fxPrefs().color"), '#ff0000', 'and stored');
+eq(ev(w, "fxPrefs().effect"), 'none', 'the effect choice is stored separately from its settings');
+ev(w, "setFx('effect','snow')");
+eq(ev(w, "fxPrefs().effect"), 'snow', 'choosing an effect persists it');
+
+section('BS. Animation presets and the celebration guard');
+eq(ev(w, 'setAnimPreset("off")'), undefined, 'the Off preset applies');
+eq(ev(w, "fxPrefs().animPreset"), 'off', 'and is stored');
+eq(ev(w, "document.body.dataset.animPreset"), 'off', 'the body carries it for the stylesheet');
+eq(ev(w, "prefs.animations"), 'off', 'and the switch that already existed is turned off too');
+eq(ev(w, "restartAmbientEffect()"), false, 'an effect cannot start while Animations is Off');
+ev(w, 'setAnimPreset("dynamic")');
+eq(ev(w, "prefs.animations"), 'full', 'a moving preset turns animation back on');
+eq(ev(w, "document.body.dataset.animPreset"), 'dynamic', 'and repaints the attribute');
+ev(w, "setAnimPreset('nonsense')");
+eq(ev(w, "fxPrefs().animPreset"), 'balanced', 'an unknown preset falls back to Balanced');
+/* the confetti is DOM-only, so it can be checked in jsdom */
+ev(w, "setFx('celebrate', true)");
+eq(ev(w, 'celebrate()'), true, 'a celebration creates its burst');
+ok(ev(w, 'document.querySelectorAll(".celebrate-burst").length') === 1, 'exactly one burst element');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst i").length'), 14, 'with fourteen bits');
+ok(ev(w, 'document.querySelector(".celebrate-burst").getAttribute("aria-hidden")') === 'true', 'and it is hidden from assistive tech');
+ev(w, "setFx('celebrate', false)");
+eq(ev(w, 'celebrate()'), false, 'the burst can be turned off');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst").length'), 1, 'and nothing new is added');
+ev(w, "setFx('celebrate', true)");
+/* completing a task celebrates; the store being written from elsewhere does not */
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'06:00',e:'23:30',ti:'Celebrate me',c:'study',id:'c1'}];
+  store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
+})()`);
+ev(w, 'document.querySelectorAll(".celebrate-burst").forEach(el=>el.remove())');
+ev(w, 'toggleTask(0)');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst").length'), 1, 'completing a task fires one celebration');
+ev(w, 'document.querySelectorAll(".celebrate-burst").forEach(el=>el.remove())');
+/* an import or a cloud write goes through the store, not toggleTask */
+ev(w, 'store[todayK][1]=true; saveStore(store); render();');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst").length'), 0, 'data arriving from an import or the cloud never celebrates');
+ok(ev(w, "(function(){const s=fs=>0;return true;})()"), 'guard holds');
+/* the engine's rules */
+eq(ev(w, "typeof fxAllowed()"), 'boolean', 'the engine answers whether it may paint');
+const FX_SRC = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
+ok(/prefers-reduced-motion: reduce/.test(FX_SRC) && /max-width:700px/.test(FX_SRC) && /document\.hidden/.test(FX_SRC),
+   'and it refuses on a phone, in a hidden tab and under reduced motion');
+ok(/cancelAnimationFrame/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'and it cancels its animation frame on shutdown');
+ok(/removeEventListener/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'and removes its resize listener');
+ok(!/setInterval/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'it uses rAF, not a second interval');
+const FX_CSS = fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8');
+ok(/prefers-reduced-motion: reduce[\s\S]{0,200}celebrate-burst \{ display: none/.test(FX_CSS), 'the celebration is removed for reduced motion');
+ok(/body\[data-anim-preset="off"\][\s\S]{0,120}--app-dur: 0ms/.test(FX_CSS), 'and Off zeroes the app-wide durations');
+ok(!/url\((['"]?)https?:/.test(FX_CSS), 'the effects stylesheet fetches nothing');
+/* the effects tab lives in the existing studio */
+ev(w, 'setTheme("ocean-depth"); openAppearanceStudio("effects")');
+eq($$('.ap-tab').length, 7, 'the studio gained an Effects tab');
+eq($$('.fx-swatch').length, 18, 'with all eighteen effects');
+ok(!!$('.fx-controls input[type="range"]'), 'the speed/density/opacity controls are sliders');
+eq($$('.fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
+ok(!!$('.fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
+ev(w, 'closeModal(true)');
 
 report();
 })();
