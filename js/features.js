@@ -90,6 +90,33 @@ function reminderSupport(){
    can raise a notification there. The service worker is preferred everywhere and
    the constructor is now only a fallback for desktop browsers that still allow it,
    so the try/catch no longer hides a silently dead feature. */
+/* A reminder you cannot test is a reminder you cannot trust. This asks for
+   permission if it has not been asked yet, then raises one real notification
+   through the same path a task reminder uses. */
+function sendTestNotification(){
+  const support=reminderSupport();
+  if(support.state==='unsupported'){
+    toast('This browser has no notification support.', null, null, {type:'warn'});
+    return false;
+  }
+  const fire=()=>{
+    const ok=notifyViaServiceWorker('Scheduler reminder test', {body:'If you can read this, reminders will reach you.', tag:'sched-test'});
+    toast(ok?'Test notification sent.':'The browser accepted the request but raised nothing — check that notifications are allowed for this site.',
+      null, null, {type: ok?'success':'warn'});
+    if(typeof renderSettingsPage==='function') renderSettingsPage();
+    return ok;
+  };
+  if(support.state==='ask' && 'Notification' in window){
+    Notification.requestPermission().then(function(p){
+      if(p==='granted') fire();
+      else toast('Permission not granted — reminders cannot fire.', null, null, {type:'warn'});
+      if(typeof renderSettingsPage==='function') renderSettingsPage();
+    });
+    return true;
+  }
+  return fire();
+}
+
 function notifyViaServiceWorker(title,opts){
   return new Promise(function(resolve,reject){
     try{
@@ -1324,7 +1351,7 @@ function syncPrefsNow(){
   flushCloudWrites();
   toast('Uploading this layout to your account…');
 }
-function openCardSettings(){ openSettingsPanel(); }
+function openCardSettings(){ openSettingsPanel('dashboard'); }
 function resetPrefs(){
   const backup=prefs;
   prefs=JSON.parse(JSON.stringify(DEFAULT_PREFS));
@@ -1844,10 +1871,7 @@ function deviceReport(){
   return out.join('\n');
 }
 
-function openSettingsPanel(){
-  openEditor();
-  switchEditorSection('settings');
-}
+/* Settings is its own page since r40; js/settings.js owns openSettingsPanel(). */
 
 /* ── undo ────────────────────────────────────────────────────── */
 const undoStack=[];
@@ -1892,23 +1916,102 @@ function undoStoreSnapshot(dateKey){
 }
 
 /* ── toast ───────────────────────────────────────────────────── */
-function toast(msg,actionLabel,action){
-  const wrap=document.getElementById('toast-wrap');
-  if(!wrap) return;
-  const el=document.createElement('div');
-  el.className='toast';
-  el.setAttribute('role','status');
-  const span=document.createElement('span');
-  span.textContent=plainText(msg,180);
-  el.appendChild(span);
-  if(actionLabel&&typeof action==='function'){
-    const b=document.createElement('button');
-    b.type='button';b.textContent=actionLabel;
-    b.addEventListener('click',()=>{action();el.remove();});
+/* ── toasts ──────────────────────────────────────────────────────
+   One notification system for the whole app. The old signature
+   toast(message, undoLabel, undoFn) still works; a fourth argument adds
+     { type:'success'|'info'|'warn'|'error', desc, duration, id, icon }
+   Every toast is deduplicated by id (or by its text), capped at three on
+   screen, dismissible, announced to screen readers, and styled from the
+   active theme's tokens. Errors are announced assertively. */
+const TOAST_MAX = 3;
+const liveToasts = new Map();
+const TOAST_ICONS = {
+  success: 'M20 6L9 17l-5-5',
+  info: 'M12 8h.01M11 12h1v5h1',
+  warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  error: 'M12 5v8M12 17h.01M12 3a9 9 0 100 18 9 9 0 000-18z'
+};
+/* Boot applies stored preferences — theme, textures, motion, quiet hours — and
+   none of that is a user decision, so nothing is announced until the page has
+   settled. The window is short and one-way. */
+let __bootQuiet = true;
+function bootingQuietly(){ return __bootQuiet; }
+function endBootQuiet(){ setTimeout(function(){ __bootQuiet = false; }, 1200); }
+
+function toast(msg, actionLabel, action, opts){
+  const wrap = document.getElementById('toast-wrap');
+  if(!wrap) return null;
+  const o = (opts && typeof opts === 'object') ? opts : {};
+  const type = ['success','info','warn','error'].includes(o.type) ? o.type : 'info';
+  const text = plainText(msg, 180);
+  const desc = o.desc ? plainText(o.desc, 220) : '';
+  const key = String(o.id || (type + '|' + text + '|' + desc));
+  const hasAction = actionLabel && typeof action === 'function';
+
+  /* the same message twice in a row is a refresh, not a second toast */
+  const live = liveToasts.has(key) && liveToasts.get(key).isConnected ? liveToasts.get(key) : null;
+  if(live){
+    clearTimeout(live.__timer);
+    live.__timer = setTimeout(() => { try{ live.remove(); }catch(e){} }, o.duration || (hasAction ? 9000 : 4200));
+    return live;
+  }
+
+  const el = document.createElement('div');
+  el.className = 'toast toast-' + type;
+  el.dataset.toastId = key;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  el.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+
+  const ico = document.createElement('span');
+  ico.className = 'toast-ico';
+  ico.setAttribute('aria-hidden', 'true');
+  ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + (o.icon || TOAST_ICONS[type]) + '"/></svg>';
+  el.appendChild(ico);
+
+  const txt = document.createElement('div');
+  txt.className = 'toast-txt';
+  const span = document.createElement('span');
+  span.className = 'toast-msg';
+  span.textContent = text;
+  txt.appendChild(span);
+  if(desc){
+    const d = document.createElement('span');
+    d.className = 'toast-desc';
+    d.textContent = desc;
+    txt.appendChild(d);
+  }
+  el.appendChild(txt);
+
+  if(hasAction){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = plainText(actionLabel, 24);
+    b.addEventListener('click', () => { try{ action(); }catch(e){ console.error(e); } closeToast(el); });
     el.appendChild(b);
   }
+  const x = document.createElement('button');
+  x.type = 'button'; x.className = 'toast-x';
+  x.setAttribute('aria-label', 'Dismiss notification');
+  x.textContent = '\u00d7';
+  x.addEventListener('click', () => closeToast(el));
+  el.appendChild(x);
+
+  /* newest at the end, oldest evicted first */
+  liveToasts.set(key, el);
   wrap.appendChild(el);
-  setTimeout(()=>{try{el.remove();}catch(e){}},actionLabel?9000:4200);
+  while(wrap.children.length > TOAST_MAX) closeToast(wrap.firstElementChild, true);
+  el.__timer = setTimeout(() => closeToast(el), o.duration || (hasAction ? 9000 : 4200));
+  return el;
+}
+function closeToast(el, instant){
+  if(!el || !el.parentNode) return;
+  if(el.dataset.toastId) liveToasts.delete(el.dataset.toastId);
+  clearTimeout(el.__timer);
+  el.classList.add('is-out');
+  if(instant || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+    try{ el.remove(); }catch(e){}
+    return;
+  }
+  setTimeout(() => { try{ el.remove(); }catch(e){} }, 180);
 }
 
 /* ── per-row tools (focus, reminder, carry-forward) ─────────── */

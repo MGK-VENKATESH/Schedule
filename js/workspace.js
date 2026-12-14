@@ -237,8 +237,8 @@ function setWorkspaceLayout(id){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyWorkspace();
-  if(typeof toast === 'function') toast('Layout: ' + layout.name + '.');
-  if(typeof renderWorkspaceStudio === 'function' && document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(typeof toast === 'function') toast('Dashboard layout applied: ' + layout.name + '.', null, null, {type:'success'});
+  if(typeof renderWorkspaceStudio === 'function' && document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 
 function setWidgetHidden(id, hidden){
@@ -251,7 +251,7 @@ function setWidgetHidden(id, hidden){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyWorkspace();
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 
 function moveWidget(id, delta){
@@ -266,7 +266,7 @@ function moveWidget(id, delta){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyWorkspace();
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
   /* keep keyboard focus on the button that moved */
   const btn = document.getElementById('ws-move-' + (delta < 0 ? 'up' : 'down') + '-' + id);
   if(btn && btn.focus) btn.focus();
@@ -280,15 +280,15 @@ function setWidgetSpan(id, span){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyWorkspace();
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 
 function resetWorkspace(){
   prefs.workspace = workspaceDefaults();
   savePrefs();
   applyWorkspace();
-  if(typeof toast === 'function') toast('Dashboard layout reset to Balanced.');
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(typeof toast === 'function') toast('Dashboard restored: Balanced layout.', null, null, {type:'success'});
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 
 /* ── the sidebar (a nav rail built from real destinations) ──────────────── */
@@ -360,7 +360,7 @@ function setNavOption(key, value){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyNavRail();
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 function toggleNavPinned(id){
   const ws = workspaceState();
@@ -369,7 +369,7 @@ function toggleNavPinned(id){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyNavRail();
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 function moveNavItem(id, delta){
   const ws = workspaceState();
@@ -382,19 +382,22 @@ function moveNavItem(id, delta){
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyNavRail();
-  if(document.getElementById('ws-root')) renderWorkspaceStudio();
+  if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 
 /* ── the workspace studio ──────────────────────────────────────────────── */
 
 function openWorkspaceStudio(){
   workspaceState();
-  openModal('WORKSPACE', '<div id="ws-root" class="ws-body"></div>');
+  openModal('WORKSPACE', '<div id="ws-root" data-ws-root="1" class="ws-body"></div>');
   renderWorkspaceStudio();
 }
 function renderWorkspaceStudio(){
-  const host = document.getElementById('ws-root');
-  if(!host) return;
+  /* one renderer, every host: the WORKSPACE dialog and the dashboard category
+     of Settings render the same controls, so they cannot disagree */
+  const hosts = [].slice.call(document.querySelectorAll('[data-ws-root]'));
+  if(!hosts.length) return;
+  const host = hosts[0];
   const ws = workspaceState();
   const layout = workspaceLayoutById(ws.layout);
   const cards = WORKSPACE_LAYOUTS.map(l =>
@@ -451,7 +454,7 @@ function renderWorkspaceStudio(){
       '</div>'
     : '';
 
-  setHTML(host,
+  const emit = (h) => setHTML(h,
     '<p class="ws-hint">Layouts move real dashboard regions — nothing is duplicated and no data changes. On a phone every layout stacks to one column.</p>' +
     '<div class="ws-layouts">' + cards + '</div>' +
     '<div class="ws-sub">Widgets <span class="ws-count">16 available</span></div>' +
@@ -471,6 +474,7 @@ function renderWorkspaceStudio(){
     '</div>' +
     '<p class="ws-hint2">The rail only holds destinations the app already has. Pinned items (★) lead; the rest follow the order below.</p>' +
     '<div class="ws-list ws-nav-list">' + navRows + '</div>');
+  hosts.forEach(emit);
 
   enableWidgetDrag();
 }

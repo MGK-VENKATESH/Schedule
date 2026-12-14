@@ -828,3 +828,109 @@ width.
   behavioural: writes go through `lsSet()`, which reports a full device instead
   of swallowing the error, and the existing `sched_check_states_v1` gains an
   additive top-level cloud field (`checkStates`) next to `pins`/`reminders`.
+
+## 13. Settings, toasts and theme consistency (round 40)
+
+Settings used to be a fourth tab inside the Schedule Editor: one long scroll with
+the theme controls, the card lists, the calendar, storage, snapshots and the
+danger zone side by side — next to a **Save Changes** button that saved nothing
+there, because every control already saved on change. Round 40 makes it a
+surface of its own.
+
+### 13.1 Where preferences live now
+
+| Where | What it is |
+| --- | --- |
+| `js/settings.js` | the page: rail, categories, search index, routing, saved indicator, category reset. Every control calls the function that already owned that preference (`setPref`, `setAppearance`, `setFx`, `setAnimPreset`, `setWorkspaceLayout`, `setCardHiddenFromSelect`, `setQuiet`, `setFocusPref`, `setRemindersMaster`, …), so there is no second source of truth. |
+| `css/settings.css` | the page only — a 300 px rail plus one category on a desktop, a category list that becomes a category screen on a phone. |
+| `js/appearance.js` | now renders into every `[data-ap-root]`, so Settings *embeds* the studio instead of copying it. |
+| `js/ambience.js` | now renders into every `[data-fx-root]`, same idea for the effects panel. |
+| `js/workspace.js` | now renders into every `[data-ws-root]`, so the layout/widget editor is embedded in settings too. |
+
+The editor keeps **Tasks → Categories → Groups**. Anything that still asks for
+the old `settings` tab — a stale bookmark, a console call — is redirected to the
+page instead of rendering a second copy.
+
+### 13.2 The fifteen categories
+
+`Personalization`: General, Appearance, Animations & Effects, Dashboard &
+Widgets, Navigation · `Productivity`: Schedule & Tasks, Goals & Habits, Focus &
+Sound, Notifications · `Account & data`: Integrations, Account & Sync, Data &
+Backup · `System`: Accessibility, Advanced, Danger Zone.
+
+* **Desktop** is two columns: a sticky rail (title, search, four groups, account
+  footer, saved indicator) and one category beside it.
+* **Phone** is the native pattern: the categories *are* the screen, and choosing
+  one slides in that category with a Back button. The desktop layout is never
+  squeezed into one column. Safe-area insets are respected at both ends.
+* **Search** matches a row's name, description and keywords, the category's own
+  keywords, and a small synonym map (`rain` → effects, `backup` → data, `notif`
+  → notifications, …). Results open the category, scroll to the exact row and
+  highlight it. The index is built by rendering each category into a detached
+  node, so it can never drift from what is on the page.
+* **State**: the last category is remembered (`scheduler.settings.section`),
+  scroll position is kept per category, `#settings/<category>` deep-links,
+  `Escape` steps back one level (category → list → closed), `/` focuses search
+  and ↑/↓ move through the rail.
+* **No re-render per toggle**: a change updates only the row's own label, the
+  “Saved” indicator and, where relevant, a mirror — focus and scroll survive.
+* **Category reset** exists only where a default is meaningful, and says what it
+  touched. Danger has none: its actions are already explicit.
+
+### 13.3 Appearance, motion and effects
+
+The studio has six tabs (Themes, Colours, Textures, Typography, Cards, Import /
+export) and a **Motion ↗** link. Animations and background effects moved to their
+own Settings category, so the same value never has two homes. The theme gallery
+previews each theme as a miniature app (sidebar, header, two rows, three chart
+bars and a heatmap strip drawn from that theme's own colours), and can be filtered
+and favourited. Aiming at an effect swatch previews it for a couple of seconds and
+puts your saved effect back — one preview at a time, nothing written to prefs.
+
+### 13.4 Toasts — one system
+
+`toast(message, actionLabel?, action?, {type, desc, duration, id, icon})`:
+
+* `success` / `info` / `warn` / `error`, each with its own icon and accent colour
+  taken from the theme tokens; errors are `role="alert"` with an assertive live
+  region, everything else `role="status"`.
+* An optional action (“Undo”) and a labelled dismiss button; at most **three** on
+  screen, oldest evicted first.
+* The same `id` **refreshes** the live toast instead of stacking — which is why a
+  slider speaks once when it settles, not on every pixel.
+* Bottom-centre on a phone, bottom-right from 700 px up; `pointer-events:none` on
+  the stack so it never blocks the page.
+* Booting applies stored preferences, and none of that is a decision the user
+  just made, so announcements stay quiet for the first 1.2 s (`endBootQuiet()`).
+* Nothing claims a cloud upload that did not happen: “saved” means saved here.
+
+### 13.5 Background, layers and tokens
+
+The page background is `var(--app-bg)` on **`html, body`** with `body` at
+`min-height:100vh/100dvh` — no shorter inner box that cuts the background off
+mid-page. Layers, bottom to top: theme background → gradient → texture → effects
+canvas → content → dialogs → toasts. Every decorative layer is
+`pointer-events:none`; only the content takes input.
+
+Colours come from tokens (`--app-bg`, `--app-surface`, `--app-text`, `--app-dim`,
+`--app-border`, `--app-accent`, `--app-ok/warn/bad`, `--app-chart-*`,
+`--app-heat-0…4`) with the legacy value as the fallback in every `var()`. Theme
+derivations are scoped to `body[data-appearance="themed"]`, so the classic look is
+untouched. Applying a theme also updates `<meta name="theme-color">`, sets
+`color-scheme`, and fires `appearancechange`, which restarts the effects canvas
+only when the effect colour follows the accent.
+
+### 13.6 Tests for this round
+
+`npm test` — **1520 assertions, 0 failures**. The new suites cover: the page's
+fifteen categories and four groups, one category at a time, remembered category,
+search by name/synonym with deep link and highlight, the mobile list→detail flow
+and its stylesheet rules, category resets not touching other categories, the
+embedded studio/effects/layout editors (one host, no duplicate ids), the toast
+system (dedupe, cap, variants, actions, dismiss), the layer/token rules, the
+theme-colour → browser-chrome wiring, effect previews, and a guard that every
+script and stylesheet the page loads is precached by the service worker.
+
+> No browser was available in this environment, so there are no before/after
+> screenshots and no claim of pixel-level visual verification. Everything above
+> was verified through the jsdom suite and by reading the shipped CSS/JS.

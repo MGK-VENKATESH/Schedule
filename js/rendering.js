@@ -848,25 +848,78 @@ function radarPointString(values,max,cx,cy,r){
     return (cx+Math.cos(a)*rr).toFixed(1)+','+(cy+Math.sin(a)*rr).toFixed(1);
   }).join(' ');
 }
-/* Category balance: inline SVG polygon (current period) + faint ghost of the
-   previous one. No libraries, no build step. */
+/* Category balance — adaptive by how much data there is.
+   A radar with one or two axes is a line, not a shape, so:
+     0 categories → an empty state that says what to do
+     1 category   → one progress bar with its share of the period
+     2 categories → a horizontal comparison (this period vs the previous one)
+     3+           → the radar (current polygon + faint previous outline)
+   The comparison data is the same in every variant; only the drawing changes. */
 function radarCardHTML(mode,dates){
   const curMin=periodDoneCatMinutes(dates);
   const axes=radarAxesFor(curMin);
-  if(axes.length<2){
-    return `<div class="insight-card" data-ins="balance"><h3>Category balance</h3><div class="insight-empty">Not enough completed categories in this period to draw a balance chart yet.</div></div>`;
-  }
   const prevMin=periodDoneCatMinutes(previousPeriodDates(mode,dates));
-  const prevByLabel=cats=>{
-    const m={};
-    radarAxesFor(cats).forEach(a=>{m[a.label]=a.value;});
-    return m;
-  };
-  const prevMap=prevByLabel(prevMin);
+  const prevMap={};
+  radarAxesFor(prevMin).forEach(a=>{prevMap[a.label]=a.value;});
+  const total=axes.reduce((a,b)=>a+b.value,0);
+  const footer=`<div class="insight-sub">Filled shape = completed minutes this period · faint outline = previous period.
+      <button class="mini-tool" type="button" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>`;
+  const head='<h3>Category balance</h3>';
+
+  if(!axes.length){
+    return `<div class="insight-card" data-ins="balance" data-balance="empty">${head}
+      <div class="insight-empty">No completed minutes in this period yet. Tick a task and this card fills itself in — nothing here is simulated.</div>
+      <div class="insight-sub"><button class="mini-tool" type="button" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>
+    </div>`;
+  }
+
+  const share=v=>total?Math.round(v/total*100):0;
+  if(axes.length===1){
+    const a=axes[0];
+    const prev=prevMap[a.label]||0;
+    const rel=prev>0?Math.round((a.value-prev)/prev*100):null;
+    return `<div class="insight-card" data-ins="balance" data-balance="single">${head}
+      <div class="balance-single">
+        <div class="balance-row">
+          <span class="balance-name"><span class="dot" style="background:${safeColor(a.color,'#3a7ecf')}"></span>${escapeHtml(a.label)}</span>
+          <span class="balance-val">${escapeHtml(fmtDuration(a.value))}</span>
+        </div>
+        <div class="balance-track" role="img" aria-label="${escapeAttr(a.label)}: ${escapeAttr(fmtDuration(a.value))}, 100% of this period's completed time">
+          <i style="width:100%;background:${safeColor(a.color,'#3a7ecf')}"></i>
+        </div>
+        <div class="insight-sub">All ${escapeHtml(fmtDuration(total))} of completed time this period went to <b>${escapeHtml(a.label)}</b>${rel===null?'':` — ${rel>=0?'up':'down'} ${Math.abs(rel)}% on the previous period (${escapeHtml(fmtDuration(prev))})`}.</div>
+      </div>
+      <div class="insight-sub"><button class="mini-tool" type="button" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>
+    </div>`;
+  }
+
+  if(axes.length===2){
+    const max=Math.max(1,...axes.map(a=>a.value),...axes.map(a=>prevMap[a.label]||0));
+    const rows=axes.map(a=>{
+      const prev=prevMap[a.label]||0;
+      const w=Math.round(a.value/max*100), pw=Math.round(prev/max*100);
+      return `<div class="balance-cmp">
+        <div class="balance-row">
+          <span class="balance-name"><span class="dot" style="background:${safeColor(a.color,'#3a7ecf')}"></span>${escapeHtml(a.label)}</span>
+          <span class="balance-val">${escapeHtml(fmtDuration(a.value))} <small>· ${share(a.value)}%</small></span>
+        </div>
+        <div class="balance-track" role="img" aria-label="${escapeAttr(a.label)}: ${escapeAttr(fmtDuration(a.value))} this period, ${escapeAttr(fmtDuration(prev))} the previous one">
+          <i style="width:${w}%;background:${safeColor(a.color,'#3a7ecf')}"></i>
+          <b class="balance-prev" style="left:${pw}%"></b>
+        </div>
+      </div>`;
+    }).join('');
+    const aria=axes.map(a=>a.label+' '+fmtDuration(a.value)).join(', ');
+    return `<div class="insight-card" data-ins="balance" data-balance="bars">${head}
+      <div class="balance-bars" role="group" aria-label="Completed minutes by category this period: ${escapeAttr(aria)}">${rows}</div>
+      <div class="insight-sub">Bar = this period · tick = the period before. A radar needs three or more categories to mean anything, so two get a comparison instead.</div>
+      <div class="insight-sub"><button class="mini-tool" type="button" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>
+    </div>`;
+  }
+
   const curVals=axes.map(a=>a.value);
   const prevVals=axes.map(a=>prevMap[a.label]||0);
   const max=Math.max(1,...curVals,...prevVals);
-  const total=curVals.reduce((a,b)=>a+b,0);
   const cx=80,cy=80,r=56;
   const curPts=radarPointString(curVals,max,cx,cy,r);
   const prevPts=radarPointString(prevVals,max,cx,cy,r);
@@ -881,8 +934,8 @@ function radarCardHTML(mode,dates){
     return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="radar-lab" text-anchor="middle" dominant-baseline="middle">${escapeHtml(plainText(a.label,14))}</text>`;
   }).join('');
   const aria=axes.map(a=>a.label+' '+fmtDuration(a.value)).join(', ');
-  const srList=axes.map(a=>`<li>${escapeHtml(a.label)}: ${escapeHtml(fmtDuration(a.value))} (${total?Math.round(a.value/total*100):0}% of total)</li>`).join('');
-  return `<div class="insight-card" data-ins="balance"><h3>Category balance</h3>
+  const srList=axes.map(a=>`<li>${escapeHtml(a.label)}: ${escapeHtml(fmtDuration(a.value))} (${share(a.value)}% of total)</li>`).join('');
+  return `<div class="insight-card" data-ins="balance" data-balance="radar">${head}
     <div class="radar-wrap">
       <svg class="radar-svg" viewBox="0 0 160 160" role="img" aria-label="Completed minutes by category this period: ${escapeAttr(aria)}. Faint outline is the previous period.">
         <circle cx="${cx}" cy="${cy}" r="${r}" class="radar-ring"/>
@@ -895,8 +948,7 @@ function radarCardHTML(mode,dates){
       </svg>
     </div>
     <ul class="sr-only">${srList}</ul>
-    <div class="insight-sub">Filled shape = completed minutes this period · faint outline = previous period.
-      <button class="mini-tool" type="button" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>
+    ${footer}
   </div>`;
 }
 
@@ -1092,13 +1144,28 @@ function buildHeatmap(){
         const frozen=!isFuture&&isFrozenDay(key);
         if(frozen) cls+=' frozen-cell';
         cell.className=cls;
-        if(isToday){cell.style.outline='1px solid rgba(56,182,212,0.55)';cell.style.outlineOffset='1px';}
+        if(isToday){cell.style.outline='1px solid var(--app-accent, rgba(56,182,212,0.55))';cell.style.outlineOffset='1px';}
         const pct=Math.round(ratio*100);const dateLabel=isToday?'Today':fmtDateLabel(key);
-        cell.addEventListener('mouseenter',e=>{tooltip.textContent=dateLabel+' — '+done+'/'+total+' ('+pct+'%)'+(frozen?' · \u2744 frozen (counts in the streak)':'');tooltip.style.display='block';tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
-        cell.addEventListener('mousemove',e=>{tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY-28)+'px';});
+        cell.addEventListener('mouseenter',e=>{tooltip.textContent=dateLabel+' — '+done+'/'+total+' ('+pct+'%)'+(frozen?' · \u2744 frozen (counts in the streak)':'');tooltip.style.display='block';placeHeatTooltip(tooltip,e);});
+        cell.addEventListener('mousemove',e=>placeHeatTooltip(tooltip,e));
         cell.addEventListener('mouseleave',()=>{tooltip.style.display='none';});}
       col.appendChild(cell);}
     sec.colsEl.appendChild(col);sec.weekCount++;}}
+
+/* Clamp the tooltip into the viewport: near the right edge of a phone it used to
+   be cut off by the screen, and inside the horizontal heatmap scroller it was
+   clipped by the container. position:fixed + clamping fixes both. */
+function placeHeatTooltip(tooltip,e){
+  if(!tooltip) return;
+  const pad=8, w=tooltip.offsetWidth||0, h=tooltip.offsetHeight||0;
+  const vw=(window.innerWidth||document.documentElement.clientWidth||0);
+  const vh=(window.innerHeight||document.documentElement.clientHeight||0);
+  let x=e.clientX+12, y=e.clientY-28;
+  if(w && x+w+pad>vw) x=Math.max(pad, e.clientX-w-12);
+  if(h && y+h+pad>vh) y=Math.max(pad, vh-h-pad);
+  tooltip.style.left=Math.round(x)+'px';
+  tooltip.style.top=Math.round(y)+'px';
+}
 
 function scrollToToday(){
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -1166,9 +1233,15 @@ function renderStreak(){
   renderStreakCounter();
   if(typeof renderFreezeBanner==='function') renderFreezeBanner();
   buildDayLabels();
+  /* Rebuilding the cells is cheap; throwing the reader back to today is not.
+     Only the first build scrolls to today — after that the position is kept, so
+     ticking a task or switching a theme never moves the heatmap. */
+  const scroller=document.getElementById('hm-scroll');
+  const keepScroll=_heatmapBuilt&&scroller?scroller.scrollLeft:null;
   buildHeatmap();
   _heatmapBuilt=true;
-  scrollToToday();}
+  if(keepScroll===null) scrollToToday();
+  else if(scroller) scroller.scrollLeft=keepScroll;}
 
 function scheduleQuoteCheck(){
   const mins=getMinutesUntilNextQuote();
@@ -1266,7 +1339,7 @@ function confirmReset(yes){
    scrolling page)
    ══════════════════════════════════════════ */
 let editorActiveTab=null;         // which schedule bucket (real dayGroups key) Tasks section is editing
-let editorSection='groups';       // 'groups' | 'categories' | 'tasks' | 'settings'
+let editorSection='groups';       // 'groups' | 'categories' | 'tasks'
 let editorGroupEditing=null;      // draft group key currently open in the day-selector panel, or null
 let editorCategoryEditingIdx=null;// index into editorCategories currently open, or null
 // (task-editing state lives with the Tasks section: editorTaskEditing / editorOnceDate)
@@ -1438,12 +1511,16 @@ function openEditor(){
 function renderEditorSectionTabs(){
   const c=document.getElementById('ed-section-tabs');
   if(!c) return;
-  /* Order the owner asked for: the things you edit day to day first, the
-     structure last — Tasks → Categories → Groups → Settings. */
-  const sections=[['tasks','Tasks'],['categories','Categories'],['groups','Groups'],['settings','Settings']];
+  /* Tasks → Categories → Groups. Settings used to be a fourth tab here; since
+     r40 it is its own page (js/settings.js), so the editor no longer carries a
+     second copy of those controls. */
+  const sections=[['tasks','Tasks'],['categories','Categories'],['groups','Groups']];
   c.innerHTML=sections.map(([id,label])=>`<button class="tab${editorSection===id?' on':''}" onclick="switchEditorSection('${id}')">${label}</button>`).join('');
 }
 function switchEditorSection(id){
+  /* 'settings' is a page now, not a tab: route any old caller there instead of
+     rendering a second, conflicting set of preference controls inside the editor */
+  if(id==='settings'){ try{ closeModal(true); }catch(e){} openSettingsPage(); return; }
   editorSection=id;
   editorGroupEditing=null;editorCategoryEditingIdx=null;editorTaskEditing=null;
   editorPopupCatIdx=null;editorPopupSectionIdx=null;
@@ -1453,10 +1530,9 @@ function switchEditorSection(id){
 function renderEditorSection(){
   const c=document.getElementById('ed-section-body');
   if(!c) return;
-  if(editorSection==='groups'){ c.innerHTML=renderGroupsSection(); dgmValidate(); }
-  else if(editorSection==='categories'){ c.innerHTML=renderCategoriesSection(); }
+  if(editorSection==='categories'){ c.innerHTML=renderCategoriesSection(); }
   else if(editorSection==='tasks'){ c.innerHTML=renderTasksSection(); }
-  else{ c.innerHTML=renderSettingsSection(); }
+  else{ c.innerHTML=renderGroupsSection(); dgmValidate(); }
 }
 
 /* ── GROUPS SECTION ── */
@@ -2214,222 +2290,9 @@ function performReset(){
   confirmReset(true);
 }
 
-function renderSettingsSection(){
-  const swatches=Object.keys(ACCENT_THEMES).map(k=>`<button class="swatch" type="button" aria-pressed="${prefs.accent===k?'true':'false'}" aria-label="${escapeAttr(ACCENT_THEMES[k].n)} theme" title="${escapeAttr(ACCENT_THEMES[k].n)}"
-      style="background:linear-gradient(135deg,${ACCENT_THEMES[k].a},${ACCENT_THEMES[k].b})" onclick="setPref({accent:'${k}'})"></button>`).join('');
-  const opt=(val,cur,txt)=>`<option value="${val}"${val===cur?' selected':''}>${txt}</option>`;
-  const sectionRows=prefs.sections.map((id,i)=>{
-    const names={stats:'Summary cards',insights:'Insights',extra:'Tips &amp; notes'};
-    const hidden=prefs.hiddenSections.includes(id);
-    return `<div class="sec-row"><span class="lbl">${names[id]||id}</span>
-      <button class="mini-tool" type="button" onclick="moveDashboardSection(${i},-1)" aria-label="Move ${escapeAttr(id)} up" ${i===0?'disabled':''}>&#8593;</button>
-      <button class="mini-tool" type="button" onclick="moveDashboardSection(${i},1)" aria-label="Move ${escapeAttr(id)} down" ${i===prefs.sections.length-1?'disabled':''}>&#8595;</button>
-      <span class="sec-msg" role="status" aria-live="polite"></span>
-      <select class="card-select sec-select" aria-label="Show the ${escapeAttr(id)} section" onchange="setSectionShownFromSelect('${id}',this)">
-        <option value="shown"${hidden?'':' selected'}>Shown</option>
-        <option value="hidden"${hidden?' selected':''}>Hidden</option>
-      </select></div>`;
-  }).join('');
-  const tplRows=templates.length?templates.map(t=>`<div class="tpl-item"><div style="flex:1;">
-      <div class="tpl-name">${escapeHtml(t.name)}</div>
-      <div class="tpl-meta">${countBackupTasks(t.schedule)} tasks · saved ${escapeHtml(String(t.createdAt||'').slice(0,10))}</div></div>
-      <button class="mini-tool" type="button" onclick="openApplyTemplate(${jsArg(t.id)})">Preview</button>
-      <button class="mini-tool warn" type="button" onclick="deleteTemplate(${jsArg(t.id)})">Delete</button></div>`).join('')
-    :'<div class="ed-list-sub">No templates yet. Save your current weekly routine to reuse it for exam weeks or holidays.</div>';
-  const cardRow=(id,label)=>{
-    const hidden=isCardHidden(id);
-    return `<div class="sec-row"><span class="lbl">${escapeHtml(label)}</span>
-      <span class="sec-msg" role="status" aria-live="polite"></span>
-      <select class="card-select" aria-label="Show ${escapeAttr(label)} on the home page" onchange="setCardHiddenFromSelect(${jsArg(id)},this)">
-        <option value="shown"${hidden?'':' selected'}>Shown</option>
-        <option value="hidden"${hidden?' selected':''}>Hidden</option>
-      </select></div>`;
-  };
-  const hiddenCount=(prefs.hiddenCards||[]).length;
-  const categoryCardRows=categories.length
-    ? categories.map(c=>cardRow('cat:'+c.v,c.label)).join('')
-    : '<div class="ed-list-sub">No categories yet.</div>';
-  const insightCardRows=INSIGHT_CARD_LABELS.map(([id,label])=>cardRow('ins:'+id,label)).join('');
-  const rsup=reminderSupport();
-  const todayItems=getDayItems(todayK,baseGroupForDate(todayK));
-  const remCount=Object.keys(reminders).filter(k=>reminders[k]&&!reminders[k].sent).length;
-  const gcalAuthed=(typeof gcalAuthorized==='function')&&gcalAuthorized();
-  return `<div class="ed-edit-panel">
-
-      <div class="ed-list-title" style="margin-bottom:6px;">Appearance</div>
-      <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available. The Appearance Studio holds the themes, textures, fonts and card styles; the accent and text size below are the quick controls.</div>
-      <div class="ed-backup-row" style="margin-bottom:12px;">
-        <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
-        ${(typeof upgradeableChecklistCount==='function'&&upgradeableChecklistCount())?`<button class="ed-mini-btn" type="button" onclick="upgradeChecklistsNow()">Upgrade ${upgradeableChecklistCount()} checklist${upgradeableChecklistCount()===1?'':'s'} to structured subtasks</button>`:''}
-        <button class="ed-mini-btn" type="button" onclick="openWorkspaceStudio()">Dashboard layouts &amp; widgets</button>
-        <button class="ed-mini-btn" type="button" onclick="openHabitTracker()">Habit tracker</button>
-        <button class="ed-mini-btn" type="button" onclick="openAnalyticsPage()">Analytics</button>
-        <button class="ed-mini-btn" type="button" onclick="openJournalPage()">Daily journal</button>
-        <button class="ed-mini-btn" type="button" onclick="openReportPage()">Reports &amp; CSV</button>
-        <button class="ed-mini-btn" type="button" onclick="openCalendarSync()">Calendar two-way sync</button>
-      </div>
-      <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
-      <div class="set-row"><label for="pref-font">Text size</label>
-        <select id="pref-font" onchange="setPref({fontScale:Number(this.value)})">
-          ${opt('0.9',prefs.fontScale,'Smaller (90%)')}${opt('1',prefs.fontScale,'Normal')}${opt('1.08',prefs.fontScale,'Large (108%)')}${opt('1.18',prefs.fontScale,'Extra large (118%)')}
-        </select></div>
-      <div class="set-row"><label for="pref-density">Density</label>
-        <select id="pref-density" onchange="setPref({density:this.value})">
-          ${opt('comfortable',prefs.density,'Comfortable')}${opt('compact',prefs.density,'Compact')}
-        </select></div>
-      <div class="set-row"><label for="pref-anim">Animation</label>
-        <select id="pref-anim" onchange="setPref({animations:this.value})">
-          ${opt('full',prefs.animations,'Full')}${opt('reduced',prefs.animations,'Reduced')}${opt('off',prefs.animations,'Off')}
-        </select>
-        <span class="ed-scope-note" style="flex:1 1 100%;">“Full” still turns itself down when your system asks for reduced motion.</span></div>
-      <div class="set-row"><label>Contrast</label>
-        <select onchange="setPref({contrast:this.value})">
-          ${opt('normal',prefs.contrast,'Standard')}${opt('high',prefs.contrast,'High contrast')}
-        </select></div>
-      <div class="set-row"><label for="pref-autofreeze">Streak freeze</label>
-        <select id="pref-autofreeze" onchange="setPref({autoFreeze:this.value==='on'})">
-          ${opt('off',prefs.autoFreeze?'on':'off','Ask me first')}${opt('on',prefs.autoFreeze?'on':'off','Use it automatically')}
-        </select>
-        <span class="ed-scope-note" style="flex:1 1 100%;">One grace day per calendar month. A frozen day counts in your streak (and gets a frost ring on the heatmap) but its own score is never changed. “Use it automatically” spends it at midnight when the day that ended missed — otherwise you are asked first.</span></div>
-      <div class="ed-backup-row"><button class="ed-mini-btn" onclick="resetPrefs()">Reset appearance &amp; dashboard to defaults</button></div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Home cards — show or hide</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Pick <b>Shown</b> or <b>Hidden</b> on any row — it saves the moment you choose it, and the row answers
-        “✓ saved” so you can see the change was applied. Hiding a card never deletes data — the numbers keep running behind it.
-        These settings are saved locally <b>and uploaded to your account</b>, so signing in on another device brings this exact layout with it
-        (${hiddenCount} hidden now). The streak heatmap is core and always stays visible.</div>
-      <div class="ed-backup-row" style="margin:0 0 12px;">
-        <button class="ed-mini-btn" type="button" onclick="openCardPicker()">Choose cards in a list…</button>
-      </div>
-      <div style="font-size:9.5px;letter-spacing:1.6px;text-transform:uppercase;color:#6a8aaa;margin:2px 0 6px;">Summary cards</div>
-      ${cardRow('fuel',"Today's Fuel")}
-      ${categoryCardRows}
-      <div style="font-size:9.5px;letter-spacing:1.6px;text-transform:uppercase;color:#6a8aaa;margin:14px 0 6px;">Insight cards</div>
-      ${insightCardRows}
-      <div class="ed-backup-row" style="margin-top:10px;">
-        <button class="ed-mini-btn" type="button" onclick="showAllCards()">Show all cards</button>
-        <button class="ed-mini-btn" type="button" onclick="syncPrefsNow()">Upload layout to my account</button>
-      </div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Dashboard sections</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Reorder or hide optional sections. The streak heatmap is part of the core dashboard and always stays visible.</div>
-      ${sectionRows}
-      <div class="sec-row"><span class="lbl">Streak heatmap</span><span class="locked">Always visible</span></div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Weekly goals</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Optional targets shown on the dashboard. They are encouragement, not a pass/fail score.</div>
-      <div class="set-row"><label for="goal-hours">Study hours / week</label><input id="goal-hours" type="number" min="0" max="168" step="0.5" value="${prefs.goals.weeklyHours}"></div>
-      <div class="set-row"><label for="goal-tasks">Tasks / week</label><input id="goal-tasks" type="number" min="0" max="500" step="1" value="${prefs.goals.weeklyTasks}"></div>
-      <div class="ed-backup-row"><button class="ed-mini-btn" onclick="setGoals()">Save goals</button></div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Schedule templates</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Reusable weekly routines. Applying one replaces the weekly groups and their tasks only — categories, one-day tasks, completion history and the streak are untouched, and a snapshot is saved first.</div>
-      <div class="tpl-list">${tplRows}</div>
-      <div class="ed-backup-row" style="margin-top:10px;">
-        <button class="ed-mini-btn" onclick="openSaveTemplate()">Save current routine as template</button>
-      </div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Reminders</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">A reminder fires about 5 minutes before a task starts, only for tasks you turn it on for, using the browser's notification system.
-        Browsers cannot guarantee delivery (closed tab, sleeping device), so a task is never marked reminded unless the notification was actually created.</div>
-      <div class="set-row"><label>Browser support</label><span class="ed-scope-note" style="flex:1;">${escapeHtml(rsup.text)}</span></div>
-      <div class="set-row"><label for="pref-rem">Enable reminders</label>
-        <select id="pref-rem" onchange="setRemindersMaster(this.value==='on')">
-          ${opt('off',prefs.reminders?'on':'off','Off')}${opt('on',prefs.reminders?'on':'off','On')}
-        </select></div>
-      <div class="set-row"><label>Quiet hours</label>
-        <select onchange="setQuiet({on:this.value==='on'})">
-          ${opt('off',prefs.quiet.on?'on':'off','Off')}${opt('on',prefs.quiet.on?'on':'off','On')}
-        </select>
-        <input type="time" value="${escapeAttr(prefs.quiet.from)}" aria-label="Quiet hours start" onchange="setQuiet({from:this.value})">
-        <input type="time" value="${escapeAttr(prefs.quiet.to)}" aria-label="Quiet hours end" onchange="setQuiet({to:this.value})"></div>
-      <div class="ed-list-sub">${remCount} reminder${remCount===1?'':'s'} still waiting on tasks.</div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Calendar</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Standard ICS works with Google Calendar, Apple Calendar, Outlook and others — no account needed.
-        Google Calendar export is optional and uses the same Google account you signed in with; it stays off until you authorise it.</div>
-      <div class="ed-backup-row">
-        <button class="ed-mini-btn" onclick="exportICS()">&#8681; Export .ics</button>
-        <button class="ed-mini-btn" onclick="document.getElementById('ics-file').click()">&#8679; Import .ics</button>
-        <input type="file" id="ics-file" class="sr-only" accept=".ics,text/calendar" aria-label="Choose an ICS calendar file" onchange="importICSFile(this)">
-      </div>
-      <div class="ed-list-sub" style="margin-top:8px;">Import adds the events as one-day tasks and shows a preview first. Repeat imports can create duplicates — review the preview.</div>
-
-      <div class="ed-list-title" style="margin-top:22px;margin-bottom:6px;">Google Calendar</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Needs a Google Cloud OAuth “Web application” client ID (see README). No client secret is used or stored in this page.</div>
-      <div class="set-row"><label for="gcal-id">OAuth client ID</label>
-        <input id="gcal-id" type="text" spellcheck="false" autocomplete="off" placeholder="000000000000-xxxx.apps.googleusercontent.com" value="${escapeAttr(prefs.gcalClientId)}" onchange="saveGcalClientId(this.value)"></div>
-      <div class="gcal-status ${gcalAuthed?'ok':(gcalConfigured()?'':'warn')}" id="gcal-status">${gcalAuthed?('Authorised for this tab until '+escapeHtml(new Date(gcalTokenExp).toLocaleTimeString())+'. Export only when you ask.'):(gcalConfigured()?'Not authorised — press Connect to allow export.':'Not configured yet.')}</div>
-      <div class="ed-backup-row" style="margin-top:8px;">
-        <button class="ed-mini-btn" onclick="connectGoogleCalendar()">Connect</button>
-        <button class="ed-mini-btn" onclick="exportGoogleCalendar(1)">Export today</button>
-        <button class="ed-mini-btn" onclick="exportGoogleCalendar(7)">Export 7 days</button>
-        <button class="ed-mini-btn" onclick="disconnectGoogleCalendar()">Disconnect</button>
-      </div>
-      <div class="ed-list-sub" style="margin-top:8px;">Export only runs when you press a button; events already exported are skipped on repeat runs. If authorisation expires or is denied you will see it here and nothing is uploaded.</div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Account &amp; devices</div>
-      ${currentUser?`<div class="device-row"><span>Signed in as</span><span>${escapeHtml(currentUser.email||currentUser.displayName||'Google account')}</span></div>`:'<div class="device-row"><span>Account</span><span>Not signed in — local-only mode</span></div>'}
-      <div class="device-row"><span>This device</span><span>${escapeHtml(deviceLabel())}</span></div>
-      <div class="device-row"><span>Last successful sync</span><span>${syncMeta.lastAt?escapeHtml(new Date(syncMeta.lastAt).toLocaleString()):'never'}</span></div>
-      <div class="device-row"><span>Queued changes</span><span>${Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length}</span></div>
-      <div class="device-row"><span>Local copy on this device</span><span>${escapeHtml((()=>{const o=localOwner();return (o.uid&&(o.name||o.email))?o.name||o.email:(o.uid?'another account':'not claimed by an account yet');})())}</span></div>
-      <div class="device-row"><span>Other devices</span><span>Manage and revoke in your Google Account security page</span></div>
-      <div class="ed-backup-row" style="margin-top:10px;">
-        <button class="ed-mini-btn" onclick="retrySyncNow()">Retry sync now</button>
-        <button class="ed-mini-btn" onclick="installApp()">Install app</button>
-        ${currentUser?'<button class="ed-mini-btn" onclick="signOutThisDevice()">Sign out this device</button>':''}
-        ${currentUser?'<button class="ed-mini-btn danger" onclick="startAccountFromScratch()">Start this account from scratch</button>':''}
-      </div>
-      <div class="ed-list-sub" style="margin-top:8px;">A new account starts <b>empty</b> — one GENERAL category and no tasks — so nothing from the built-in demo or another account is ever inherited. “Start this account from scratch” deletes this account’s cloud copy and the local one, keeps a restorable device backup, and reloads empty.</div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Device report</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">What this browser actually reports about the screen and the layout. Nothing here leaves your device — it is here so a display problem on one phone can be read out instead of guessed at.</div>
-      <div class="ed-backup-row" style="margin:0 0 10px;">
-        <button class="ed-mini-btn" type="button" onclick="fitToScreen()">Fit to screen</button>
-      </div>
-      <details class="device-report">
-        <summary>Show the report</summary>
-        <pre id="device-report-text">${escapeHtml(typeof deviceReport==='function'?deviceReport():'')}</pre>
-      </details>
-      ${(()=>{const b=readDeviceBackup();return b?`<div class="device-row"><span>Backup of ${escapeHtml(b.name||b.email||'another account')}’s device copy · ${escapeHtml(new Date(b.at).toLocaleDateString())}</span><button class="mini-tool" type="button" onclick="restoreDeviceBackup()">Restore</button></div>`:'';})()}
-      <div class="ed-list-sub" style="margin-top:8px;">A second Google account signing in on this browser never inherits the previous account’s schedule: its copy is taken off the shared local storage, kept here as a backup, and the app reloads onto the new account’s own cloud document.</div>
-      <div class="ed-list-sub" style="margin-top:8px;">Signing out here ends the session on this device only. Browser code cannot revoke sessions on other devices — that must be done from your Google Account page.</div>
-
-      ${historySettingsHTML()}
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Snapshots</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">Automatic checkpoints are saved before reset, restore and template changes (up to ${SNAPSHOT_MAX}).</div>
-      ${(()=>{const snaps=loadSnapshots();return snaps.length?snaps.map(x=>`<div class="device-row"><span>${escapeHtml(x.reason)} · ${escapeHtml(new Date(x.at).toLocaleString())}</span><button class="mini-tool" type="button" onclick="restoreSnapshot(${jsArg(x.id)})">Restore</button></div>`).join(''):'<div class="ed-list-sub">No snapshots yet.</div>';})()}
-      <div class="ed-backup-row" style="margin-top:10px;"><button class="ed-mini-btn" onclick="captureSnapshot('Manual checkpoint');toast('Checkpoint saved.');renderEditorSection();">Save a checkpoint now</button></div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;">Backup &amp; restore</div>
-      <div class="ed-list-sub" style="margin-bottom:12px;">Export saves a JSON file with everything: schedule, day groups, categories, one-day tasks, completion history, streak archive, late marks and your settings. Restoring checks the file first, shows what will be replaced, and only then changes anything.</div>
-      <div class="ed-backup-row">
-        <button class="ed-mini-btn" onclick="exportBackup()">&#8681; Export JSON</button>
-        <button class="ed-mini-btn" onclick="pickRestoreFile()">&#8679; Restore JSON</button>
-        <input type="file" id="restore-file" class="sr-only" accept="application/json,.json" aria-label="Choose a Scheduler backup file" onchange="handleRestoreFile(this.files&amp;&amp;this.files[0])">
-      </div>
-      <div class="ed-list-sub" id="backup-msg" role="status" aria-live="polite" style="margin-top:10px;"></div>
-      <div id="restore-preview"></div>
-
-      <div class="ed-list-title" style="margin-top:26px;margin-bottom:6px;color:#e0798f;">Danger zone</div>
-      <div class="ed-list-sub" style="margin-bottom:10px;">
-        <b style="color:#ddeeff;">Reset deletes:</b> every task on every day, every one-day task, every category and its info pages, and all tick marks / completion history.<br>
-        <b style="color:#2adc9e;">Reset keeps:</b> your streak and streak map (the frozen daily scores) and your weekday groups.<br>
-        <span style="color:rgba(217,79,110,0.9);">A snapshot is taken first, but export a backup too if you are unsure.</span>
-      </div>
-      <label class="ed-field" style="display:block;margin-bottom:8px;">
-        <span style="display:block;font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px;">Type RESET to enable the button</span>
-        <input type="text" id="reset-confirm-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RESET" oninput="updateResetGate()" aria-describedby="reset-msg" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.04);color:var(--text);font-family:'JetBrains Mono',monospace;letter-spacing:3px;">
-      </label>
-      <div class="ed-backup-row">
-        <button class="ed-mini-btn" onclick="cancelResetGate()">Cancel</button>
-        <button class="ed-reset-sched-btn" id="reset-final-btn" style="flex:1;min-width:150px;" disabled aria-disabled="true" onclick="performReset()">Reset all data</button>
-      </div>
-      <div class="ed-list-sub" id="reset-msg" role="status" aria-live="polite" style="margin-top:8px;"></div>
-    </div>`;
-}
+/* The Settings tab that used to be rendered here is a page of its own now
+   (js/settings.js). A second copy of the same controls inside the editor is the
+   duplication r40 removed, so nothing renders this any more. */
 
 /* ── settings handlers ───────────────────────────────────────── */
 function moveDashboardSection(i,delta){

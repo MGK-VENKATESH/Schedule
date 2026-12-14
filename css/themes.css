@@ -53,16 +53,96 @@
   --app-tex-nav: none;
   --app-tex-nav-size: auto;
   --app-tex-nav-opacity: 1;
+
+  /* ── visualisation tokens ────────────────────────────────────────────────
+     The defaults are the literal colours the charts and the heatmap used before
+     themes existed, so Legacy is byte-for-byte unchanged; every themed preset
+     derives its own palette from its accent below, and a custom theme can
+     override any of them explicitly. */
+  --app-chart-1: #5ce8ff;
+  --app-chart-2: #2aaa8e;
+  --app-chart-3: #2adc9e;
+  --app-chart-fill: rgba(92,232,255,0.22);
+  --app-chart-prev: rgba(255,255,255,0.35);
+  --app-chart-prev-fill: rgba(255,255,255,0.04);
+  --app-chart-grid: rgba(255,255,255,0.10);
+  --app-chart-grid-faint: rgba(255,255,255,0.06);
+  --app-chart-label: #6a8aaa;
+  --app-chart-value: #9fc0dc;
+  --app-chart-empty: rgba(255,255,255,0.08);
+  --app-chart-glow: rgba(92,232,255,0.18);
+  --app-heat-0: rgba(15,35,70,0.55);
+  --app-heat-1: rgba(42,130,100,0.28);
+  --app-heat-2: rgba(42,160,118,0.48);
+  --app-heat-3: rgba(42,170,130,0.72);
+  --app-heat-4: #2aaa8e;
+  --app-heat-1-border: rgba(42,130,100,0.38);
+  --app-heat-2-border: rgba(42,160,118,0.60);
+  --app-heat-3-border: rgba(42,170,130,0.85);
+  --app-heat-4-border: rgba(42,170,142,0.9);
+  --app-heat-border: rgba(255,255,255,0.05);
+  --app-heat-glow: rgba(42,170,142,0.35);
+  --app-heat-freeze: rgba(140,220,255,0.8);
+  --app-heat-future: rgba(15,35,70,0.28);
 }
 
-/* Strength is an alpha ramp, not a second texture: each surface is a solid
+/* A themed page draws its own background from html to the last pixel, so the
+   legacy ambient glow (three fixed blue radials) must not tint it blue. */
+body[data-appearance="themed"] .ambient { display: none; }
+
+/* Visualisations are derived from the active palette: the accent is series 1,
+   the second accent series 2, and the heatmap ramps from the surface to the
+   accent. Forest gets greens, Ocean blues, Sunset oranges — without a per-theme
+   table, and instantly, because it is CSS.
+
+   Strength is an alpha ramp, not a second texture: each surface is a solid
    colour, so a veil of that same colour at (1 − strength) fades the pattern out
    and leaves the surface untouched at zero. color-mix() does the arithmetic; the
-   plain declaration above each layered one keeps older engines at full strength. */
+   plain declaration above each layered one keeps older engines at full strength.
+
+   This is the ONE block that declares themed root values — page paint, motion
+   durations, texture veils and chart palettes all live here. */
 body[data-appearance="themed"] {
+  background: var(--app-bg);
+  background-image: linear-gradient(160deg, var(--app-bg), var(--app-bg-2));
+  background-attachment: scroll;
+  color: var(--app-text);
+  font-family: var(--app-font);
+  font-size: var(--app-font-size);
+  font-weight: var(--app-weight);
+  line-height: var(--app-leading);
+  letter-spacing: var(--app-tracking);
+  --app-btn-dur: var(--app-dur, 220ms);
+  --app-btn-dur-fast: var(--app-dur-fast, 120ms);
+  --app-widget-dur: var(--app-dur, 220ms);
   --app-veil-card: color-mix(in srgb, var(--app-surface) calc((1 - var(--app-tex-card-opacity, 1)) * 100%), transparent);
   --app-veil-widget: color-mix(in srgb, var(--app-surface) calc((1 - var(--app-tex-widget-opacity, 0.4)) * 100%), transparent);
   --app-veil-nav: color-mix(in srgb, var(--app-surface) calc((1 - var(--app-tex-nav-opacity, 1)) * 100%), transparent);
+  --app-chart-1: var(--app-accent);
+  --app-chart-2: var(--app-accent-2);
+  --app-chart-3: var(--app-ok);
+  --app-chart-fill: color-mix(in srgb, var(--app-accent) 26%, transparent);
+  --app-chart-prev: color-mix(in srgb, var(--app-text) 42%, transparent);
+  --app-chart-prev-fill: color-mix(in srgb, var(--app-text) 7%, transparent);
+  --app-chart-grid: color-mix(in srgb, var(--app-text) 14%, transparent);
+  --app-chart-grid-faint: color-mix(in srgb, var(--app-text) 8%, transparent);
+  --app-chart-label: color-mix(in srgb, var(--app-text) 68%, var(--app-accent));
+  --app-chart-value: color-mix(in srgb, var(--app-text) 85%, var(--app-accent));
+  --app-chart-empty: color-mix(in srgb, var(--app-text) 12%, transparent);
+  --app-chart-glow: color-mix(in srgb, var(--app-accent) 22%, transparent);
+  --app-heat-0: color-mix(in srgb, var(--app-text) 9%, var(--app-surface));
+  --app-heat-1: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface));
+  --app-heat-2: color-mix(in srgb, var(--app-accent) 40%, var(--app-surface));
+  --app-heat-3: color-mix(in srgb, var(--app-accent) 64%, var(--app-surface));
+  --app-heat-4: var(--app-accent);
+  --app-heat-1-border: color-mix(in srgb, var(--app-accent) 26%, var(--app-surface));
+  --app-heat-2-border: color-mix(in srgb, var(--app-accent) 48%, var(--app-surface));
+  --app-heat-3-border: color-mix(in srgb, var(--app-accent) 72%, var(--app-surface));
+  --app-heat-4-border: var(--app-accent);
+  --app-heat-border: color-mix(in srgb, var(--app-text) 10%, transparent);
+  --app-heat-glow: color-mix(in srgb, var(--app-accent) 38%, transparent);
+  --app-heat-freeze: color-mix(in srgb, var(--app-text) 70%, var(--app-accent));
+  --app-heat-future: color-mix(in srgb, var(--app-text) 5%, var(--app-surface));
 }
 
 /* ── grain overlay ────────────────────────────────────────────────────
@@ -80,17 +160,6 @@ body[data-appearance="themed"]::after {
 }
 
 /* ── page ─────────────────────────────────────────────────────────────── */
-body[data-appearance="themed"] {
-  background: var(--app-bg);
-  background-image: linear-gradient(160deg, var(--app-bg), var(--app-bg-2));
-  background-attachment: scroll;
-  color: var(--app-text);
-  font-family: var(--app-font);
-  font-size: var(--app-font-size);
-  font-weight: var(--app-weight);
-  line-height: var(--app-leading);
-  letter-spacing: var(--app-tracking);
-}
 
 /* the texture layer: one fixed, non-interactive sheet behind everything */
 body[data-appearance="themed"]::before {
@@ -105,13 +174,8 @@ body[data-appearance="themed"]::before {
 }
 
 /* ── header / navigation ──────────────────────────────────────────────── */
-/* Each surface's transitions run on its own duration, so switching buttons — or
-   widgets — off really means no transition, not a slower one. */
-body[data-appearance="themed"] {
-  --app-btn-dur: var(--app-dur, 220ms);
-  --app-btn-dur-fast: var(--app-dur-fast, 120ms);
-  --app-widget-dur: var(--app-dur, 220ms);
-}
+/* Each surface's transitions run on its own duration, so switching buttons —
+   or widgets — off really means no transition, not a slower one. */
 body[data-anim-button="off"] { --app-btn-dur: 0ms; --app-btn-dur-fast: 0ms; }
 body[data-anim-widget="off"] { --app-widget-dur: 0ms; }
 
@@ -486,4 +550,119 @@ body[data-anim-nav="on"] .nav-item[aria-current="true"]::after {
   body[data-anim-button="on"] .ha-btn:active,
   body[data-anim-widget="on"] .stat:hover,
   body[data-anim-nav="on"] .nav-item:hover { transform: none !important; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Component tokens (r40) — every button, border and state a theme must own.
+
+   The audit found these classes still wearing the legacy blue/cyan border after
+   a theme was applied: the saved-button, the add buttons, the workspace and
+   appearance studios, the insight/trend tabs, the card selects, the calendar
+   cells, the focus overlay and the nav rail. They now read the same semantic
+   variables as the surfaces they sit on.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+body[data-appearance="themed"] .ed-save-btn {
+  background: linear-gradient(135deg, var(--app-accent), var(--app-accent-2));
+  border: 0;
+  color: var(--app-bg);
+  box-shadow: 0 6px 18px var(--app-shadow);
+}
+
+body[data-appearance="themed"] .ed-add-btn,
+body[data-appearance="themed"] .ws-btn,
+body[data-appearance="themed"] .ed-back-btn,
+body[data-appearance="themed"] .qa-opt,
+body[data-appearance="themed"] .insight-tab,
+body[data-appearance="themed"] .trend-tab,
+body[data-appearance="themed"] .card-select,
+body[data-appearance="themed"] .nav-item,
+body[data-appearance="themed"] .gh-tooltip {
+  background: var(--app-surface-2);
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text);
+  box-shadow: none;
+}
+
+body[data-appearance="themed"] .insight-tab[aria-pressed="true"],
+body[data-appearance="themed"] .trend-tab[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface-2));
+  border-color: var(--app-accent);
+  color: var(--app-accent);
+}
+
+body[data-appearance="themed"] .nav-item[aria-current="page"],
+body[data-appearance="themed"] .nav-item:hover {
+  background: color-mix(in srgb, var(--app-accent) 14%, var(--app-surface-2));
+  border-color: var(--app-accent);
+  color: var(--app-accent);
+}
+
+body[data-appearance="themed"] .swatch {
+  border: 2px solid var(--app-border);
+  box-shadow: none;
+}
+body[data-appearance="themed"] .swatch[aria-pressed="true"] {
+  border-color: var(--app-text);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 45%, transparent);
+}
+
+/* the destructive colour keeps its meaning, but the button's frame is themed */
+body[data-appearance="themed"] .mini-tool.danger,
+body[data-appearance="themed"] .ed-mini-btn.danger,
+body[data-appearance="themed"] .ed-reset-sched-btn {
+  border-color: var(--app-bad);
+  color: var(--app-bad);
+  background: color-mix(in srgb, var(--app-bad) 12%, transparent);
+}
+
+/* the focus overlay is a full-screen surface, not a legacy blue sheet */
+body[data-appearance="themed"] .focus-overlay { background: var(--app-scrim); }
+body[data-appearance="themed"] .focus-card {
+  background: var(--app-panel);
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius);
+  color: var(--app-text);
+  box-shadow: 0 20px 60px var(--app-shadow);
+}
+
+/* calendar cells and their percentage colours */
+body[data-appearance="themed"] .cal-cell {
+  background: var(--app-surface-2);
+  border-color: var(--app-border);
+  color: var(--app-text);
+}
+body[data-appearance="themed"] .cal-cell .pct.high { color: var(--app-ok); }
+body[data-appearance="themed"] .cal-cell .pct.mid  { color: var(--app-warn); }
+body[data-appearance="themed"] .cal-cell .pct.low  { color: var(--app-bad); }
+body[data-appearance="themed"] .cal-cell .pct.none { color: var(--app-dim); }
+
+/* empty states and hints must not keep the legacy greys */
+body[data-appearance="themed"] .insight-empty,
+body[data-appearance="themed"] .ed-list-empty,
+body[data-appearance="themed"] .ed-list-sub,
+body[data-appearance="themed"] .rec-sub,
+body[data-appearance="themed"] .rec-empty,
+body[data-appearance="themed"] .bar-col .bar-lab,
+body[data-appearance="themed"] .trend-lab {
+  color: var(--app-dim);
+}
+
+/* focus is never invisible in any theme */
+body[data-appearance="themed"] :focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
+}
+
+/* scrollbars, where the browser draws them */
+body[data-appearance="themed"] { scrollbar-color: color-mix(in srgb, var(--app-text) 28%, transparent) transparent; }
+body[data-appearance="themed"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+body[data-appearance="themed"] ::-webkit-scrollbar-track { background: transparent; }
+body[data-appearance="themed"] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--app-text) 24%, transparent);
+  border-radius: 8px;
+}
+body[data-appearance="themed"] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--app-text) 36%, transparent);
 }
