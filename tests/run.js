@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -2219,6 +2219,157 @@ ok(/@media \(max-width: 700px\)[\s\S]{0,200}grid-template-columns: 1fr !importan
 ok(/body\[data-nav-pos="left"\] \.wrap/.test(WS_CSS), 'a docked rail insets the page instead of covering it');
 ok(/@media \(max-width: 700px\)[\s\S]{0,600}position: static/.test(WS_CSS), 'and becomes a static strip on a phone');
 ok(!/url\((['"]?)https?:/.test(WS_CSS), 'the workspace stylesheet fetches nothing');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 3a — Moving tasks, subtasks, dependencies, milestones
+   ══════════════════════════════════════════════════════════════════════ */
+section('BE. One idempotent migration, and no checklist is lost');
+mount();
+eq(ev(w, "Array.isArray(D[baseGroupForDate(todayK)].blocks[0].checklist)"), true,
+   'booting never rewrites the stored task — the old checklist is still exactly where it was');
+eq(ev(w, "localStorage.getItem('sched_data_v1').indexOf('\"sub\"')"), -1,
+   'and no structured subtasks are written behind your back');
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'08:00',e:'09:00',ti:'With old checklist',d:'',c:'study',checklist:['Read chapter','Write notes',{t:'Revise',done:true}]}];
+  saveSchedule(); store[todayK]={}; saveStore(store); setViewDate(todayK); render();
+})()`);
+const legacyTask = ev(w, "D[baseGroupForDate(todayK)].blocks[0]");
+ok(Array.isArray(legacyTask.checklist), 'the fixture starts with the old checklist format');
+const migrated = ev(w, 'migrateTaskModel()');
+eq(migrated, true, 'the migration reports that it changed something');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'all three items survive as structured subtasks');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[0].t"), 'Read chapter', 'the text is preserved verbatim');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[2].done"), true, 'an already-done item keeps its state');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].checklist"), undefined, 'the old field is gone, not duplicated');
+eq(ev(w, 'migrateTaskModel()'), false, 'a second run changes nothing — the migration is idempotent');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'and does not duplicate the items');
+ok(ev(w, "typeof D[baseGroupForDate(todayK)].blocks[0].id === 'string'"), 'every block has a stable id (the round-11 mechanism, reused)');
+
+section('BF. Effective windows: a block can start or stop on a date');
+const groupNow = ev(w, 'baseGroupForDate(todayK)');
+ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Split block',c:'study',id:'bx1',from:dayKeyShift(todayK,5)}]; saveSchedule(); render();");
+ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 0, 'a block that starts in five days is not shown today');
+ok(ev(w, "getDayItems(dayKeyShift(todayK,5)," + JSON.stringify(groupNow) + ").length") === 1, 'and is shown on its effective date');
+ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Old block',c:'study',id:'bx2',until:dayKeyShift(todayK,-1)}]; saveSchedule(); render();");
+ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 0, 'a block that ended yesterday is gone from today');
+ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Forever',c:'study',id:'bx3'}]; saveSchedule(); render();");
+ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 1, 'a block with no window behaves exactly as before');
+ok(ev(w, "isDayKey('2024-02-30')") === true && ev(w, "isDayKey('nope')") === false, 'only date keys are accepted as windows');
+
+section('BG. Moving a task: this date / this and future / every occurrence');
+function seedMoveFixture(w){
+  ev(w, `(function(){
+    const g=baseGroupForDate(todayK);
+    D[g].blocks=[{s:'09:00',e:'10:00',ti:'Movable',c:'study',id:'m1'}];
+    dayTasks={}; skipped={}; store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
+  })()`);
+}
+seedMoveFixture(w);
+const refMove = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Movable'))");
+ok(!!refMove && refMove.indexOf('r:') === 0, 'a repeating task has a stable ref (' + refMove + ')');
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'14:00','15:00')");
+ok(!!$('#modal-body'), 'the scope dialog opens');
+eq(ev(w, 'document.querySelectorAll(".mv-scope").length'), 3, 'with three choices: this date, this and future, every occurrence');
+ev(w, "applyMoveScope('all')");
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].s"), '14:00', '“every occurrence” rewrites the block itself');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].e"), '15:00', 'including the end time');
+ok(ev(w, "undoStack.length") > 0, 'the move is undoable');
+ev(w, 'undoLast()');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].s"), '09:00', 'undo restores the original time');
+seedMoveFixture(w);
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'16:00','17:00'); applyMoveScope('future')");
+const blocksAfterFuture = ev(w, "D[baseGroupForDate(todayK)].blocks.map(b=>({s:b.s,from:b.from,until:b.until}))");
+eq(blocksAfterFuture.length, 2, '“this and future” splits the block into two');
+eq(blocksAfterFuture[0].until, ev(w, 'dayKeyShift(todayK,-1)'), 'the original stops the day before');
+eq(blocksAfterFuture[1].from, ev(w, 'todayK'), 'and the dated copy starts today');
+eq(blocksAfterFuture[1].s, '16:00', 'with the new time');
+ok(ev(w, "getDayItems(dayKeyShift(todayK,-3),baseGroupForDate(dayKeyShift(todayK,-3))).filter(it=>it.b.ti==='Movable').every(it=>it.b.s==='09:00')"), 'earlier dates keep the old time');
+seedMoveFixture(w);
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'18:00','19:00'); applyMoveScope('this')");
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks.length"), 1, '“only this date” leaves the series alone');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].s"), '09:00', 'the recurring block keeps its time');
+eq(ev(w, "(dayTasks[todayK]||[]).length"), 1, 'a one-day copy carries the new time');
+eq(ev(w, "(dayTasks[todayK]||[])[0].s"), '18:00', 'and it really is the new time');
+ok(ev(w, "isSkipped(todayK,0)") === true, 'the original is marked skipped for that date only');
+/* a one-day task can only change on its own date */
+seedMoveFixture(w);
+ev(w, "dayTasks[todayK]=[{id:'o1',s:'12:00',e:'12:30',ti:'Once',c:'study'}]; saveDayTasks(); render();");
+const refOnce = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Once'))");
+ev(w, "askMoveScope(" + JSON.stringify(refOnce) + ",'12:30','13:00')");
+ok(ev(w, 'document.querySelectorAll(".mv-scope[disabled]").length') === 2, 'a one-day task only offers “this date”');
+ev(w, "applyMoveScope('this')");
+eq(ev(w, "(dayTasks[todayK]||[])[0].s"), '12:30', 'and the move applies to it');
+/* invalid input does nothing at all */
+const beforeBad = ev(w, "JSON.stringify(D)");
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'99:99','x'); applyMoveScope('all')");
+eq(ev(w, 'JSON.stringify(D)'), beforeBad, 'an invalid time is refused and nothing is written');
+
+section('BH. Overlap warnings, subtasks and dependencies');
+seedMoveFixture(w);
+ev(w, "D[baseGroupForDate(todayK)].blocks=[{s:'09:00',e:'11:00',ti:'Long',c:'study',id:'o1'},{s:'10:00',e:'12:00',ti:'Clash',c:'study',id:'o2'},{s:'13:00',e:'14:00',ti:'Clear',c:'study',id:'o3'}]; saveSchedule(); render();");
+eq(ev(w, "findOverlaps(todayK,baseGroupForDate(todayK)).length"), 1, 'one overlapping pair is found');
+ok(ev(w, "overlapWarningText(todayK)").indexOf('overlap') !== -1, 'and the warning says so in words');
+ev(w, "D[baseGroupForDate(todayK)].blocks=[{s:'09:00',e:'10:00',ti:'A',c:'study',id:'p1'},{s:'11:00',e:'12:00',ti:'B',c:'study',id:'p2'}]; saveSchedule(); render();");
+eq(ev(w, "overlapWarningText(todayK)"), '', 'a clean day produces no warning');
+/* subtasks */
+const refSub = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK))[0])");
+eq(ev(w, "addSubtask(" + JSON.stringify(refSub) + ",'Draft the plan')"), true, 'a subtask can be added');
+eq(ev(w, "addSubtask(" + JSON.stringify(refSub) + ",'   ')"), false, 'an empty subtask is refused');
+eq(ev(w, "addSubtask(" + JSON.stringify(refSub) + ", '<img src=x onerror=alert(1)>')"), true, 'even a hostile string is stored');
+eq(ev(w, "subtaskProgress(findTaskByRef(" + JSON.stringify(refSub) + ").b).total"), 2, 'both subtasks are counted');
+ev(w, "toggleSubtask(" + JSON.stringify(refSub) + ",0)");
+eq(ev(w, "subtaskProgress(findTaskByRef(" + JSON.stringify(refSub) + ").b).done"), 1, 'and one can be ticked');
+ev(w, "deleteSubtask(" + JSON.stringify(refSub) + ",1)");
+eq(ev(w, "subtaskProgress(findTaskByRef(" + JSON.stringify(refSub) + ").b).total"), 1, 'and removed');
+ev(w, 'openTaskLinks(' + JSON.stringify(refSub) + ')');
+ok(!!$('#modal-body'), 'the task links panel opens');
+ok(!!$('#lk-new-sub'), 'with a field to add a subtask');
+ok($$('.lk-dep').length >= 1, 'and the other tasks of the date as dependency candidates');
+ev(w, 'closeModal(true)');
+/* dependencies + cycle detection */
+seedMoveFixture(w);
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Dep A',c:'study',id:'da'},{s:'10:00',e:'11:00',ti:'Dep B',c:'study',id:'db'},{s:'11:00',e:'12:00',ti:'Dep C',c:'study',id:'dc'}];
+  saveSchedule(); render();
+})()`);
+const refA = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Dep A'))");
+const refB = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Dep B'))");
+const refC = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Dep C'))");
+eq(ev(w, "setTaskDependency(" + JSON.stringify(refA) + "," + JSON.stringify(refB) + ",true).ok"), true, 'A can wait for B');
+eq(ev(w, "setTaskDependency(" + JSON.stringify(refB) + "," + JSON.stringify(refC) + ",true).ok"), true, 'B can wait for C');
+const cyclic = ev(w, "setTaskDependency(" + JSON.stringify(refC) + "," + JSON.stringify(refA) + ",true)");
+eq(cyclic.ok, false, 'C waiting for A is refused — that would be a loop');
+ok(String(cyclic.error).indexOf('loop') !== -1, 'and the refusal names the loop (' + cyclic.error + ')');
+eq(ev(w, "setTaskDependency(" + JSON.stringify(refA) + "," + JSON.stringify(refA) + ",true).ok"), false, 'a task cannot wait for itself');
+eq(ev(w, "dependencyCycle(" + JSON.stringify(refC) + "," + JSON.stringify(refA) + ") !== null"), true, 'the cycle finder walks the chain A → B → C');
+eq(ev(w, "dependencyCycle(" + JSON.stringify(refA) + "," + JSON.stringify(refC) + ") === null"), true, 'and does not invent a loop that is not there');
+ev(w, "setTaskDependency(" + JSON.stringify(refA) + "," + JSON.stringify(refB) + ",false)");
+eq(ev(w, "normalizeDepRefs(findTaskByRef(" + JSON.stringify(refA) + ").b.dep).length"), 0, 'a dependency can be removed');
+ok(ev(w, "normalizeDepRefs(['javascript:alert(1)','r::x','o:k']).length") === 2, 'malformed refs are dropped on normalisation');
+
+section('BI. Milestones are measured from real completions');
+mount();
+ok(ev(w, 'addMilestone("Finish syllabus","","25")'), 'a milestone can be added');
+eq(ev(w, 'addMilestone("","","5")'), false, 'an unnamed milestone is refused');
+eq(ev(w, "prefs.goals.milestones.length"), 1, 'one milestone is stored');
+const msId = ev(w, "prefs.goals.milestones[0].id");
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).goals.milestones.length") === 1, 'and it is persisted');
+eq(ev(w, "normalizeMilestones([{label:'x',target:99999}])[0].target"), 10000, 'targets are clamped');
+eq(ev(w, "normalizeMilestones([{label:''}]).length"), 0, 'a blank label is dropped on load');
+/* progress comes from the completion store */
+ev(w, "(function(){store[todayK]=Object.assign({},store[todayK],{0:true,1:true});saveStore(store);})()");
+const mp = ev(w, "milestoneProgress({target:2})");
+ok(mp.done >= 1 && mp.pct > 0, 'progress counts real completions (' + JSON.stringify(mp) + ')');
+eq(ev(w, "milestoneProgress({target:0}).pct"), 0, 'a milestone with no target has no percentage');
+ev(w, "deleteMilestone(" + JSON.stringify(msId) + ")");
+eq(ev(w, "prefs.goals.milestones.length"), 0, 'a milestone can be deleted');
+/* the goals card renders the block, with a real form */
+ev(w, 'render()');
+ok((w.document.getElementById('insights').textContent || '').indexOf('Milestones') !== -1, 'the goals card shows the milestones block');
+ok(!!$('#ms-label') && !!$('#ms-target'), 'with a form to add one');
 
 report();
 })();

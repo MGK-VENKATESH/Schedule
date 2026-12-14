@@ -82,8 +82,14 @@ function init(){
   if(window.visualViewport) window.visualViewport.addEventListener('resize',resetPageZoomIfOut);
   healDialogState();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) healDialogState();});
+  /* Milestone 3: stable ids are minted IN MEMORY at boot — never written on
+     boot, so an untouched install keeps its stored bytes exactly as they were.
+     The structured-subtask upgrade happens the first time a task is edited. */
+  try{ if(typeof ensureBlockIds==='function') ensureBlockIds(); }catch(e){}
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
   applyDashboardLayout();
+  try{ if(typeof initBlockDrag==='function') initBlockDrag(); }catch(e){}
+  try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
   refreshSyncChip();
   registerServiceWorker();
   scheduleQuoteCheck();

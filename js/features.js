@@ -362,7 +362,38 @@ function renderGoalsCard(){
     <div class="goal-row"><div class="goal-top"><span>Tasks completed</span><span>${wk.done} / ${gt === 0 ? '—' : gt}</span></div>
       <div class="goal-bar"><i class="${tp<100?'mid':''}" style="width:${tp}%"></i></div></div>
     <div class="goal-note">${escapeHtml(enc)}</div>
+    ${milestonesHTML()}
   </div>`;
+}
+/* Milestone 3: milestones sit inside the existing goals card — one place for
+   weekly targets, not a second goals page. */
+function milestonesHTML(){
+  if(typeof normalizeMilestones!=='function') return '';
+  const list=normalizeMilestones(prefs.goals&&prefs.goals.milestones);
+  const rows=list.length?list.map(m=>{
+    const p=milestoneProgress(m);
+    return `<div class="ms-row"><div class="ms-top"><span class="ms-label">${escapeHtml(m.label)}</span>`
+      +(m.date?`<span class="ms-date">${escapeHtml(m.date)}</span>`:'')
+      +`<button class="ws-btn" type="button" onclick="deleteMilestone(${jsArg(m.id)})" aria-label="Delete milestone ${escapeAttr(m.label)}">✕</button></div>
+      <div class="goal-bar"><i class="${p.pct<100?'mid':''}" style="width:${p.pct}%"></i></div>
+      <div class="goal-note">${p.target?`${p.done} / ${p.target} tasks completed in the last 6 weeks`:'No target set'}</div></div>`;
+  }).join(''):'<div class="goal-note">No milestones yet. A milestone is a number of completed tasks to reach — it is measured from real completions, not typed in.</div>';
+  return `<div class="ms-block"><div class="ms-head">Milestones</div>${rows}
+    <div class="ms-add">
+      <input type="text" id="ms-label" placeholder="Milestone name" maxlength="80" aria-label="Milestone name">
+      <input type="number" id="ms-target" placeholder="Tasks" min="0" max="10000" aria-label="Tasks to complete">
+      <input type="date" id="ms-date" aria-label="Milestone date (optional)">
+      <button class="ed-mini-btn" type="button" onclick="addMilestoneFromForm()">Add</button>
+    </div></div>`;
+}
+function addMilestoneFromForm(){
+  const label=document.getElementById('ms-label');
+  const target=document.getElementById('ms-target');
+  const date=document.getElementById('ms-date');
+  if(!label||!label.value.trim()){ if(typeof toast==='function') toast('Give the milestone a name.'); return; }
+  if(addMilestone(label.value,target?target.value:'',date?date.value:'')){
+    if(typeof toast==='function') toast('Milestone added.');
+  }
 }
 function setGoals(){
   const h=Number((document.getElementById('goal-hours')||{}).value);
@@ -1934,6 +1965,16 @@ function rowToolsHTML(it,dateKey,groupName,status,readOnly){
      itself, and back again if that copy is deleted (rescheduleAllowed looks at
      the live day tasks, so nothing has to be cleaned up). */
   if(countedForStreak&&!done&&rescheduleAllowed(it,dateKey)) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
+  /* Milestone 3: subtasks and dependencies live on the task itself */
+  if(typeof taskRefOf==='function'){
+    const prog=typeof subtaskProgress==='function'?subtaskProgress(it.b):{done:0,total:0};
+    const dep=typeof taskDepState==='function'?taskDepState(it):{open:0,total:0};
+    const ref=taskRefOf(it);
+    if(ref&&(countedForStreak||prog.total||dep.total)) tools.push(`<button class="mini-tool link-tool" type="button" onclick="openTaskLinks(${jsArg(ref)})" aria-label="Subtasks and dependencies for ${escapeAttr(taskTitleOf(it))}" title="Subtasks and dependencies">`
+      +`${prog.total?`✓ ${prog.done}/${prog.total}`:'Subtasks'}${dep.total?` · ${dep.open?dep.open+' waiting':'ready'}`:''}</button>`);
+    if(prog.total) tools.push(`<button class="mini-tool nudge-tool" type="button" onclick="nudgeTask(${jsArg(ref)},-15)" aria-label="Move ${escapeAttr(taskTitleOf(it))} 15 minutes earlier">−15m</button>`);
+    if(prog.total) tools.push(`<button class="mini-tool nudge-tool" type="button" onclick="nudgeTask(${jsArg(ref)},15)" aria-label="Move ${escapeAttr(taskTitleOf(it))} 15 minutes later">+15m</button>`);
+  }
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
   if(!tools.length) return '';   // nothing useful to offer on this row
   return `<div class="row-tools">${tools.join('')}</div>`;
