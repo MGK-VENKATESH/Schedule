@@ -171,7 +171,10 @@ function openFocus(key){
   const endM=(typeof endMomentFor==='function')?endMomentFor(viewK,it.b):null;
   focusState={key:String(it.key),dateKey:viewK,title:it.b.ti,startSec:startSec,endSec:endSec,
     plannedStart:startM?startM.getTime():0,plannedEnd:endM?endM.getTime():0,
-    startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0};
+    startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0,
+    /* Milestone 3b: the work/break cycle, measured from timestamps */
+    phase:'work',phaseStartedAt:Date.now(),breakPausedMs:0,completedIntervals:0,
+    distractions:[]};
   const ov=document.getElementById('focus-overlay');
   if(ov){ov.style.display='flex';const b=document.getElementById('focus-pause');if(b) b.textContent='Pause';}
   document.getElementById('focus-task').textContent=it.b.ti;
@@ -250,6 +253,12 @@ function focusComplete(){
 }
 function updateFocusUI(){
   if(!focusState) return;
+  /* the interval tick drives the work/break cycle; it never closes the session */
+  if(typeof focusIntervalTick==='function'){ try{ focusIntervalTick(); }catch(e){} }
+  const bar=document.getElementById('focus-mode-bar');
+  if(bar&&typeof focusModeBarHTML==='function') setHTML(bar,focusModeBarHTML());
+  const state=document.getElementById('focus-interval');
+  if(state&&typeof focusDistractionHTML==='function') setHTML(state,focusDistractionHTML());
   const el=document.getElementById('focus-timer');
   const sub=document.getElementById('focus-sub');
   if(!el) return;
@@ -306,7 +315,7 @@ function renderDeepWorkCard(){
     delta=`<span class="dw-delta ${cls}">${arrow} ${h(Math.abs(diff)/3600000)} h vs last week</span>`;
   }
   const range=dates.length?escapeHtml(fmtDateShort(dates[0]))+' \u2013 '+escapeHtml(fmtDateShort(dates[dates.length-1])):'this week';
-  return `<div class="insight-card"><h3>Deep work</h3>
+  return `<div class="insight-card" data-ins="deep"><h3>Deep work</h3>
     <div class="insight-kpi">${h(cur.hours)} h <small>${cur.sessions} session${cur.sessions===1?'':'s'}</small></div>
     <div class="insight-sub">Focus sessions ${range} · paused time excluded · ${prev.sessions?prev.sessions+' last week':'none last week'} ${delta}</div>
     <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openFocusHistory()">History</button></div>`;
@@ -355,14 +364,45 @@ function renderGoalsCard(){
   const hp=gh>0?Math.min(100,Math.round(hours/gh*100)):0;
   const tp=gt>0?Math.min(100,Math.round(wk.done/gt*100)):0;
   const enc=hp>=100&&tp>=100?'Weekly goals met — excellent.':(hp>=60?'Solid pace. Keep the blocks you can repeat.':'Every block you finish still counts. Pick one small task next.');
-  return `<div class="insight-card" style="grid-column:1/-1;">
+  return `<div class="insight-card" data-ins="goals" style="grid-column:1/-1;">
     <div class="insight-head"><span class="insight-title">Weekly goals</span><span class="insight-sub">this week so far</span></div>
     <div class="goal-row"><div class="goal-top"><span>Study time</span><span>${hours} / ${gh} h</span></div>
       <div class="goal-bar"><i class="${hp<100?'mid':''}" style="width:${hp}%"></i></div></div>
     <div class="goal-row"><div class="goal-top"><span>Tasks completed</span><span>${wk.done} / ${gt === 0 ? '—' : gt}</span></div>
       <div class="goal-bar"><i class="${tp<100?'mid':''}" style="width:${tp}%"></i></div></div>
     <div class="goal-note">${escapeHtml(enc)}</div>
+    ${milestonesHTML()}
   </div>`;
+}
+/* Milestone 3: milestones sit inside the existing goals card — one place for
+   weekly targets, not a second goals page. */
+function milestonesHTML(){
+  if(typeof normalizeMilestones!=='function') return '';
+  const list=normalizeMilestones(prefs.goals&&prefs.goals.milestones);
+  const rows=list.length?list.map(m=>{
+    const p=milestoneProgress(m);
+    return `<div class="ms-row"><div class="ms-top"><span class="ms-label">${escapeHtml(m.label)}</span>`
+      +(m.date?`<span class="ms-date">${escapeHtml(m.date)}</span>`:'')
+      +`<button class="ws-btn" type="button" onclick="deleteMilestone(${jsArg(m.id)})" aria-label="Delete milestone ${escapeAttr(m.label)}">✕</button></div>
+      <div class="goal-bar"><i class="${p.pct<100?'mid':''}" style="width:${p.pct}%"></i></div>
+      <div class="goal-note">${p.target?`${p.done} / ${p.target} tasks completed in the last 6 weeks`:'No target set'}</div></div>`;
+  }).join(''):'<div class="goal-note">No milestones yet. A milestone is a number of completed tasks to reach — it is measured from real completions, not typed in.</div>';
+  return `<div class="ms-block"><div class="ms-head">Milestones</div>${rows}
+    <div class="ms-add">
+      <input type="text" id="ms-label" placeholder="Milestone name" maxlength="80" aria-label="Milestone name">
+      <input type="number" id="ms-target" placeholder="Tasks" min="0" max="10000" aria-label="Tasks to complete">
+      <input type="date" id="ms-date" aria-label="Milestone date (optional)">
+      <button class="ed-mini-btn" type="button" onclick="addMilestoneFromForm()">Add</button>
+    </div></div>`;
+}
+function addMilestoneFromForm(){
+  const label=document.getElementById('ms-label');
+  const target=document.getElementById('ms-target');
+  const date=document.getElementById('ms-date');
+  if(!label||!label.value.trim()){ if(typeof toast==='function') toast('Give the milestone a name.'); return; }
+  if(addMilestone(label.value,target?target.value:'',date?date.value:'')){
+    if(typeof toast==='function') toast('Milestone added.');
+  }
 }
 function setGoals(){
   const h=Number((document.getElementById('goal-hours')||{}).value);
@@ -427,7 +467,7 @@ function renderTrendCard(){
     </div>`;
   }).join('');
   const avg=Math.round(cols.reduce((a,c)=>a+c.m.doneMin,0)/Math.max(1,cols.length)/60*10)/10;
-  return `<div class="insight-card" style="grid-column:1/-1;">
+  return `<div class="insight-card" data-ins="trend" style="grid-column:1/-1;">
     <div class="insight-head"><span class="insight-title">Completed time trend</span>
       <div class="trend-tabs" role="group" aria-label="Trend period">
         ${[4,8,12].map(n=>`<button class="trend-tab" type="button" aria-pressed="${n===weeks?'true':'false'}" onclick="setTrendWeeks(${n})">${n}w</button>`).join('')}
@@ -1059,7 +1099,13 @@ const DEFAULT_PREFS={
   carryForward:'leave', gcalClientId:'', gcalOn:false,
   autoFreeze:false,
   /* round 17 — history thinning (A): on by default, three years of task detail. */
-  historyThin:true, historyWindow:'3y'
+  historyThin:true, historyWindow:'3y',
+  /* Milestone 1 — the whole appearance layer lives here. Defaults to the Legacy
+     preset, which applies nothing, so an existing install looks identical. */
+  appearance:(typeof appearanceDefaults==='function'?appearanceDefaults():null),
+  /* Milestone 2 — dashboard layout, widgets and the navigation rail. Defaults to
+     "Balanced": the dashboard the app has always shown. */
+  workspace:(typeof workspaceDefaults==='function'?workspaceDefaults():null)
 };
 /* Cards that can be hidden individually from Settings → Home cards.
    The streak heatmap is deliberately not in this list. */
@@ -1111,6 +1157,10 @@ function normalizePrefs(raw){
   /* additive: absent means "thin after 3 years", which is the shipped default */
   out.historyThin=(raw.historyThin===undefined)?true:!!raw.historyThin;
   out.historyWindow=['6m','1y','3y','forever'].includes(raw.historyWindow)?raw.historyWindow:'3y';
+  /* additive + fully validated: unknown keys cannot reach the DOM, and an old
+     preference blob simply normalises to the Legacy preset */
+  if(typeof normalizeAppearance==='function') out.appearance=normalizeAppearance(raw.appearance);
+  if(typeof normalizeWorkspace==='function') out.workspace=normalizeWorkspace(raw.workspace);
   return out;
 }
 function loadPrefs(){
@@ -1303,6 +1353,10 @@ function applyPrefs(){
     const scale=(prefs.fontScale!==1&&!(phone&&prefs.fontScale<1))?String(prefs.fontScale):'';
     if(wrap) wrap.style.zoom=scale;
   }catch(e){/* browsers without zoom support keep the default size */}
+  /* Milestone 1: the appearance layer is applied from the same place as every
+     other preference, so a theme change and a text-size change cannot disagree. */
+  try{ if(typeof applyAppearance==='function') applyAppearance(); }catch(e){}
+  try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
 }
 
 /* ── dashboard sections: reorder / hide, heatmap always visible ── */
@@ -1920,6 +1974,16 @@ function rowToolsHTML(it,dateKey,groupName,status,readOnly){
      itself, and back again if that copy is deleted (rescheduleAllowed looks at
      the live day tasks, so nothing has to be cleaned up). */
   if(countedForStreak&&!done&&rescheduleAllowed(it,dateKey)) tools.push(`<button class="mini-tool warn" type="button" onclick="openCarryForward(${jsArg(dateKey)},${jsArg(it.key)})" title="Move this task to a future day and time">Reschedule</button>`);
+  /* Milestone 3: subtasks and dependencies live on the task itself */
+  if(typeof taskRefOf==='function'){
+    const prog=typeof subtaskProgress==='function'?subtaskProgress(it.b):{done:0,total:0};
+    const dep=typeof taskDepState==='function'?taskDepState(it):{open:0,total:0};
+    const ref=taskRefOf(it);
+    if(ref&&(countedForStreak||prog.total||dep.total)) tools.push(`<button class="mini-tool link-tool" type="button" onclick="openTaskLinks(${jsArg(ref)})" aria-label="Subtasks and dependencies for ${escapeAttr(taskTitleOf(it))}" title="Subtasks and dependencies">`
+      +`${prog.total?`✓ ${prog.done}/${prog.total}`:'Subtasks'}${dep.total?` · ${dep.open?dep.open+' waiting':'ready'}`:''}</button>`);
+    if(prog.total) tools.push(`<button class="mini-tool nudge-tool" type="button" onclick="nudgeTask(${jsArg(ref)},-15)" aria-label="Move ${escapeAttr(taskTitleOf(it))} 15 minutes earlier">−15m</button>`);
+    if(prog.total) tools.push(`<button class="mini-tool nudge-tool" type="button" onclick="nudgeTask(${jsArg(ref)},15)" aria-label="Move ${escapeAttr(taskTitleOf(it))} 15 minutes later">+15m</button>`);
+  }
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
   if(!tools.length) return '';   // nothing useful to offer on this row
   return `<div class="row-tools">${tools.join('')}</div>`;

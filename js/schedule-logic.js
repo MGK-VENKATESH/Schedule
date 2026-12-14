@@ -905,8 +905,18 @@ function isFrozenDay(dateKey){return !!freezes[dateKey];}
 function getDayItems(dateKey, groupName){
   const g=groupName||baseGroupForDate(dateKey);
   const base=(g&&D[g]&&Array.isArray(D[g].blocks))?D[g].blocks:[];
-  const items=base.map((b,i)=>({b:b,key:i,recur:true}));
-  tempTasksFor(dateKey).forEach(t=>{items.push({b:t,key:t.id,recur:false});});
+  /* Milestone 3: a repeating block may be given an effective window (`from` /
+     `until`, both YYYY-MM-DD). Dragging a task "from this date onward" splits a
+     block into a dated pair instead of rewriting history on every other day.
+     Both keys are optional, so every existing block behaves exactly as before. */
+  const items=[];
+  base.forEach((b,i)=>{
+    if(!b||typeof b!=='object') return;
+    if(isDayKey(b.from)&&b.from>dateKey) return;
+    if(isDayKey(b.until)&&b.until<dateKey) return;
+    items.push({b:b,key:i,recur:true,group:g});
+  });
+  tempTasksFor(dateKey).forEach(t=>{items.push({b:t,key:t.id,recur:false,group:g});});
   items.sort((x,y)=>{
     // Pinned tasks float to the top of the day (time order among themselves);
     // everything else keeps the historical time / recurring-first order.
@@ -925,6 +935,12 @@ function baseGroupForDate(dateKey){
 
 function todayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function parseLocalDate(key){const[y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d);}
+/* A date key, or nothing. Used by the effective-window fields so a hand-edited
+   value can never hide a block. */
+function isDayKey(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);}
+function dayKeyShift(key,days){
+  const d=parseLocalDate(key); d.setDate(d.getDate()+days); return todayKey(d);
+}
 function toMinutes(hhmm){const[h,m]=hhmm.split(':').map(Number);return h*60+m;}
 /* Tolerant: a block whose time was cleared (or hand-edited) shows “--:--”
    instead of "12:undefined AM", and the rest of the UI keeps working. */

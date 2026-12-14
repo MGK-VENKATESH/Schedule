@@ -1,0 +1,83 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   ambience.css — Milestone 1b: the effect canvas, animation presets, confetti
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.fx-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* Animation presets: the theme layer reads these timing variables, so the whole
+   app slows down or stops with one attribute instead of per-component rules. */
+:root { --app-dur: 220ms; --app-dur-fast: 120ms; }
+body[data-anim-preset="off"]      { --app-dur: 0ms;   --app-dur-fast: 0ms; }
+body[data-anim-preset="subtle"]   { --app-dur: 380ms; --app-dur-fast: 220ms; }
+body[data-anim-preset="balanced"] { --app-dur: 220ms; --app-dur-fast: 120ms; }
+body[data-anim-preset="dynamic"]  { --app-dur: 140ms; --app-dur-fast: 70ms; }
+body[data-anim-preset="off"] *, body[data-anim="off"] * { animation-play-state: paused !important; }
+
+/* The completion burst: 14 short-lived bits, removed from the DOM afterwards. */
+.celebrate-burst {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  width: 0;
+  height: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+.celebrate-burst i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--cyan, #5ce8ff);
+  animation: celebrate-fly 900ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+.celebrate-burst i:nth-child(3n) { background: var(--amber, #ffd05f); }
+.celebrate-burst i:nth-child(3n+1) { background: var(--green, #2adc9e); }
+@keyframes celebrate-fly {
+  0%   { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(calc(var(--dx, 0) * 120px), calc(var(--dy, -1) * 120px)) rotate(var(--rot, 180deg)); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebrate-burst { display: none; }
+  body[data-anim-preset] { --app-dur: 0ms !important; --app-dur-fast: 0ms !important; }
+}
+
+/* ── the effects panel in the Appearance Studio ────────────────────────── */
+.fx-panel { display: flex; flex-direction: column; gap: 12px; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 7px; }
+.fx-swatch { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; cursor: pointer;
+  padding: 8px; border-radius: 9px; font: inherit; min-height: 44px;
+  border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); color: #dbeafe; }
+.fx-swatch.on { border-color: #5ce8ff; box-shadow: 0 0 0 1px rgba(92,232,255,0.4) inset; }
+.fx-swatch-dot { display: block; width: 100%; height: 16px; border-radius: 5px; background: #0c1c34; }
+.fx-swatch-dot.fx-rain, .fx-swatch-dot.fx-streak { background: repeating-linear-gradient(90deg, #5ce8ff 0 1px, transparent 1px 7px); }
+.fx-swatch-dot.fx-drift { background: radial-gradient(circle at 30% 40%, #9fd8ff 0 2px, transparent 3px), radial-gradient(circle at 70% 60%, #9fd8ff 0 1.5px, transparent 3px); }
+.fx-swatch-dot.fx-glow { background: radial-gradient(circle at 50% 50%, #5ce8ff, rgba(92,232,255,0.06) 60%, transparent 70%); }
+.fx-swatch-dot.fx-ring { background: radial-gradient(circle at 50% 50%, transparent 0 40%, #5ce8ff 42% 46%, transparent 48%); }
+.fx-swatch-dot.fx-glyph { background: repeating-linear-gradient(115deg, rgba(92,232,255,0.35) 0 2px, transparent 2px 9px); }
+.fx-swatch-dot.fx-aurora { background: linear-gradient(120deg, #0c1c34, rgba(92,232,255,0.55), rgba(42,170,142,0.45), #0c1c34); }
+.fx-swatch-dot.fx-wave { background: repeating-radial-gradient(circle at 50% 120%, rgba(92,232,255,0.5) 0 6px, transparent 7px 14px); }
+.fx-swatch-dot.fx-mesh { background-image: linear-gradient(rgba(92,232,255,0.35) 1px, transparent 1px), linear-gradient(90deg, rgba(92,232,255,0.35) 1px, transparent 1px); background-size: 8px 8px; }
+.fx-swatch-dot.fx-lightning { background: linear-gradient(105deg, transparent 40%, rgba(92,232,255,0.8) 47%, transparent 54%); }
+.fx-swatch-dot.fx-confetti { background: linear-gradient(45deg, #5ce8ff 0 3px, transparent 3px 8px), linear-gradient(-30deg, #ffd05f 0 3px, transparent 3px 9px); }
+.fx-swatch-dot.fx-none { background: #0c1c34; opacity: 0.5; }
+.fx-swatch-l { font-size: 9.5px; letter-spacing: 0.3px; text-align: left; }
+.fx-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.fx-field { display: flex; flex-direction: column; gap: 4px; font-size: 9px; letter-spacing: 1.1px;
+  text-transform: uppercase; color: #6a8aaa; }
+.fx-field input[type="range"] { width: 128px; max-width: 40vw; }
+.fx-field select { min-height: 30px; }
+.fx-field input[type="color"] { width: 44px; height: 30px; padding: 0; border-radius: 7px; border: 1px solid rgba(255,255,255,0.14); background: none; }
+.fx-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.fx-preset { font: inherit; font-size: 10px; padding: 7px 11px; border-radius: 8px; cursor: pointer; min-height: 34px;
+  border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: #8aa6c2; }
+.fx-preset.on { border-color: #5ce8ff; color: #5ce8ff; }
+.fx-toggle { display: inline-flex; gap: 7px; align-items: center; font-size: 11.5px; color: #8aa6c2; }
+.fx-toggle input { width: 20px; height: 20px; }
+.fx-note { font-size: 10.5px; line-height: 1.55; color: #6a8aaa; margin: 0; max-width: 68ch; }

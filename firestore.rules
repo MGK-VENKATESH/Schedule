@@ -32,7 +32,11 @@ service cloud.firestore {
         'schedule', 'dayGroups', 'categories', 'dayTasks', 'completion',
         'quote', 'scoreArchive', 'streakRecords', 'freezes', 'historyMeta',
         'ticksPacked', 'pins', 'reminders', 'checkStates', 'skipped',
-        'lateMarks', 'templates', 'prefs', 'focusLog', 'syncMeta', 'updatedAt'
+        'lateMarks', 'templates', 'prefs', 'focusLog', 'syncMeta', 'updatedAt',
+        // Milestone 3b — the habit tracker is its own store.
+        'habits',
+        // Milestone 4 — the daily journal.
+        'journal'
       ];
     }
 

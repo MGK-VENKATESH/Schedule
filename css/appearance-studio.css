@@ -1,0 +1,92 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   appearance-studio.css — the studio dialog (Milestone 1)
+
+   Self-contained: every rule is scoped under .ap-* so the studio looks the same
+   whatever theme is being previewed (it is the one surface that must not change
+   colour under your cursor while you are choosing colours).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.ap-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px;position:sticky;top:0;z-index:3;
+  padding:2px 0 10px;background:linear-gradient(180deg,var(--app-panel,#050f28) 70%,transparent);}
+.ap-tab{font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;
+  padding:8px 12px;border-radius:9px;cursor:pointer;min-height:34px;
+  border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);color:#8aa6c2;}
+.ap-tab.on{border-color:#5ce8ff;color:#5ce8ff;background:rgba(92,232,255,0.10);}
+.ap-tab:focus-visible{outline:2px solid #5ce8ff;outline-offset:2px;}
+
+.ap-body{display:flex;flex-direction:column;gap:14px;}
+.ap-hint{font-size:11.5px;line-height:1.6;color:#8aa6c2;margin:0;max-width:70ch;}
+.ap-label{font-family:'Orbitron',sans-serif;font-size:9px;letter-spacing:1.6px;text-transform:uppercase;color:#6a8aaa;}
+
+.ap-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.ap-search{flex:1 1 160px;min-width:0;}
+.ap-search input{width:100%;}
+.ap-toolbar select,.ap-row select,.ap-row input[type="number"]{min-height:34px;}
+
+.ap-recents{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.ap-chip{font-size:11px;padding:6px 10px;border-radius:999px;cursor:pointer;min-height:30px;
+  border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.05);color:#bcd6ea;}
+
+.ap-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:10px;}
+.ap-theme{position:relative;border:1px solid rgba(255,255,255,0.10);border-radius:12px;overflow:hidden;
+  background:rgba(255,255,255,0.03);}
+.ap-theme.on{border-color:#5ce8ff;box-shadow:0 0 0 1px rgba(92,232,255,0.45);}
+.ap-theme-main{display:flex;flex-direction:column;gap:6px;width:100%;padding:8px;background:none;border:0;
+  text-align:left;cursor:pointer;color:#dbeaf7;font:inherit;min-height:44px;}
+.ap-theme-main:focus-visible{outline:2px solid #5ce8ff;outline-offset:-2px;}
+.ap-preview{display:block;position:relative;height:74px;border-radius:8px;border:1px solid;overflow:hidden;}
+.ap-preview-bar{position:absolute;left:0;right:0;top:0;height:12px;}
+.ap-preview-card{position:absolute;left:8px;right:8px;top:20px;bottom:8px;border-radius:6px;border:1px solid;
+  display:flex;flex-direction:column;gap:4px;padding:7px;}
+.ap-preview-dot{width:10px;height:10px;border-radius:50%;display:block;}
+.ap-preview-line{display:block;height:4px;border-radius:2px;opacity:0.85;width:80%;}
+.ap-preview-line.short{width:52%;opacity:0.6;}
+.ap-preview-pill{position:absolute;right:8px;top:22px;width:16px;height:6px;border-radius:3px;display:block;}
+.ap-theme-name{font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:0.8px;line-height:1.3;}
+.ap-theme-meta{font-size:9.5px;color:#6a8aaa;letter-spacing:0.3px;}
+.ap-star{position:absolute;right:4px;top:4px;width:26px;height:26px;border-radius:50%;border:0;cursor:pointer;
+  background:rgba(0,0,0,0.35);color:#8aa6c2;font-size:13px;line-height:1;}
+.ap-star.on{color:#ffd05f;}
+.ap-del{position:absolute;right:4px;bottom:4px;width:24px;height:24px;border-radius:50%;cursor:pointer;
+  border:1px solid rgba(224,121,143,0.4);background:rgba(224,121,143,0.12);color:#e0798f;font-size:11px;line-height:1;}
+
+.ap-mode{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);}
+.ap-inline{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:#8aa6c2;}
+
+.ap-row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;}
+.ap-row label{display:flex;flex-direction:column;gap:5px;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:#6a8aaa;}
+.ap-row label input[type="range"]{width:150px;max-width:44vw;}
+.ap-row label input[type="checkbox"]{width:20px;height:20px;align-self:flex-start;}
+
+.ap-draft-name{display:flex;gap:10px;align-items:center;}
+.ap-draft-name input{flex:1 1 auto;min-width:0;}
+
+.ap-colours{display:flex;flex-direction:column;gap:8px;}
+.ap-colour-row{display:grid;grid-template-columns:minmax(96px,1.1fr) 40px minmax(0,1.4fr) auto;gap:8px;align-items:center;}
+.ap-colour-row label{font-size:11px;color:#8aa6c2;letter-spacing:0.2px;}
+.ap-colour-row input[type="color"]{width:40px;height:34px;padding:0;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:none;}
+.ap-hex{font-family:'JetBrains Mono',monospace;font-size:11px;min-width:0;}
+.ap-ratio{font-family:'JetBrains Mono',monospace;font-size:9.5px;padding:4px 7px;border-radius:7px;white-space:nowrap;}
+.ap-ratio.ok{color:#2adc9e;border:1px solid rgba(42,220,158,0.35);background:rgba(42,220,158,0.08);}
+.ap-ratio.bad{color:#e0a75c;border:1px solid rgba(224,167,92,0.35);background:rgba(224,167,92,0.08);}
+
+.ap-tex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;}
+.ap-tex{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:10px;cursor:pointer;font:inherit;
+  border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.03);color:#bcd6ea;min-height:44px;}
+.ap-tex-swatch{display:block;height:38px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);
+  background-color:rgba(10,26,58,0.6);background-image:var(--app-tex-page);background-size:var(--app-tex-page-size);}
+.ap-tex-name{font-size:10px;letter-spacing:0.4px;text-align:left;}
+
+.ap-list{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
+.ap-list-row{display:flex;gap:10px;align-items:center;justify-content:space-between;
+  padding:8px 10px;border-radius:9px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);font-size:12px;}
+.ap-empty{font-size:11.5px;color:#6a8aaa;padding:10px 0;}
+.ap-io-msg{font-size:11.5px;color:#8ec8e8;min-height:1.2em;}
+
+@media (max-width:520px){
+  .ap-grid{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));}
+  .ap-colour-row{grid-template-columns:1fr 40px;grid-auto-rows:auto;}
+  .ap-colour-row label{grid-column:1 / -1;}
+  .ap-ratio{justify-self:start;}
+  .ap-tab{font-size:9px;padding:8px 10px;}
+}

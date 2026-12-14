@@ -234,7 +234,11 @@ function toggleTask(key){
   pushUndo(wasDone?'un-complete task':'complete task',undoBefore);
   render();renderStreakCounter();renderDateBar();renderInsights();
   // A tick can create (or restore) a record — update it incrementally.
-  if(typeof updateStreakRecords==='function') updateStreakRecords();}
+  if(typeof updateStreakRecords==='function') updateStreakRecords();
+  /* Milestone 1b: a celebration belongs to a completion the user just made.
+     toggleTask is only reachable from a click/keyboard action — restore, import
+     and cloud sync write the store directly, so data arriving can never fire one. */
+  if(!wasDone&&typeof celebrate==='function'){ try{ celebrate('task'); }catch(e){} }}
 function markTaskDoneLate(key){toggleTask(key,true);}
 function toggle(idx){toggleTask(idx);}
 
@@ -335,7 +339,9 @@ function render(){
       lateBtn=`<button class="late-btn" onclick="markTaskDoneLate(${jsArg(it.key)})">Mark done late</button>`;
       lateNote=`<div class="late-note">Grace period open — ${fmtDuration(Math.max(0,left))} left (${LATE_GRACE_MIN/60}h after ${fmtTime(b.e)}).</div>`;
     }
-    return`<div class="bl glass ${blCls}" ${accentStyle}>${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
+    const dragRef=(typeof taskRefOf==='function')?taskRefOf(it):'';
+    const grips=dragRef?`<span class="bl-grip" role="button" tabindex="0" aria-label="Drag ${escapeAttr(b.ti)} onto another task to move it" title="Drag onto another task to move this one">⋮⋮</span>`:'';
+    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
   /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
      from EVERY repeating block and EVERY one-day task (not just the day on
@@ -378,6 +384,10 @@ function render(){
       },160);
     }
   }
+  /* Milestone 2: the dashboard grid is re-applied after every render, because
+     renderInsights() and render() rebuild the nodes the layout orders. It is a
+     no-op while the Balanced layout is active. */
+  if(typeof applyWorkspace==='function'){ try{ applyWorkspace(); }catch(e){} }
 }
 
 function renderFilterBar(shown,total){
@@ -844,7 +854,7 @@ function radarCardHTML(mode,dates){
   const curMin=periodDoneCatMinutes(dates);
   const axes=radarAxesFor(curMin);
   if(axes.length<2){
-    return `<div class="insight-card"><h3>Category balance</h3><div class="insight-empty">Not enough completed categories in this period to draw a balance chart yet.</div></div>`;
+    return `<div class="insight-card" data-ins="balance"><h3>Category balance</h3><div class="insight-empty">Not enough completed categories in this period to draw a balance chart yet.</div></div>`;
   }
   const prevMin=periodDoneCatMinutes(previousPeriodDates(mode,dates));
   const prevByLabel=cats=>{
@@ -872,7 +882,7 @@ function radarCardHTML(mode,dates){
   }).join('');
   const aria=axes.map(a=>a.label+' '+fmtDuration(a.value)).join(', ');
   const srList=axes.map(a=>`<li>${escapeHtml(a.label)}: ${escapeHtml(fmtDuration(a.value))} (${total?Math.round(a.value/total*100):0}% of total)</li>`).join('');
-  return `<div class="insight-card"><h3>Category balance</h3>
+  return `<div class="insight-card" data-ins="balance"><h3>Category balance</h3>
     <div class="radar-wrap">
       <svg class="radar-svg" viewBox="0 0 160 160" role="img" aria-label="Completed minutes by category this period: ${escapeAttr(aria)}. Faint outline is the previous period.">
         <circle cx="${cx}" cy="${cy}" r="${r}" class="radar-ring"/>
@@ -949,7 +959,7 @@ function renderInsights(){
     `<button class="insight-tab" type="button" aria-pressed="${mode===id?'true':'false'}" onclick="setInsightsMode('${id}')">${txt}</button>`).join('');
 
   /* KPI */
-  const kpi=`<div class="insight-card">
+  const kpi=`<div class="insight-card" data-ins="kpi">
       <h3>${escapeHtml(mode==='daily'?'Completion':(mode==='weekly'?'This week':'This month'))}</h3>
       <div class="insight-kpi">${tot.total?pct+'%':'—'} <small>${tot.done} / ${tot.total} tasks</small></div>
       <div class="insight-sub">${escapeHtml(label)}${tot.total?'':' · nothing scheduled yet'}</div>
@@ -961,14 +971,14 @@ function renderInsights(){
   if(mode==='daily'){
     const sc=sc_;
     const items=getDayItems(viewK,baseGroupForDate(viewK));
-    chart=`<div class="insight-card"><h3>Tasks today</h3>${
+    chart=`<div class="insight-card" data-ins="chart"><h3>Tasks today</h3>${
       items.length
         ? `<div class="insight-kpi">${sc.done} <small>done of ${sc.total} counted</small></div>
            <div class="insight-sub">${items.length} task${items.length===1?'':'s'} on the schedule · ${Math.round(sc.ratio*100)}% of the day's tracked work.</div>`
         : `<div class="insight-empty">No tasks scheduled for ${escapeHtml(fmtDateLabel(viewK))}.</div>`}</div>`;
   }else{
     const aria=(mode==='weekly'?'Completion by day: ':'Completion by week: ')+series.map(s=>`${s.label} ${s.total?Math.round(s.ratio*100)+'%':'no data'}`).join(', ');
-    chart=`<div class="insight-card"><h3>${mode==='weekly'?'Completion by day':'Completion by week'}</h3>${barChartHTML(series,aria)}${series.some(s=>s.total)?'':'<div class="insight-empty">No scheduled tasks in this period yet.</div>'}</div>`;
+    chart=`<div class="insight-card" data-ins="chart"><h3>${mode==='weekly'?'Completion by day':'Completion by week'}</h3>${barChartHTML(series,aria)}${series.some(s=>s.total)?'':'<div class="insight-empty">No scheduled tasks in this period yet.</div>'}</div>`;
   }
 
   /* Hours by category */
@@ -981,23 +991,23 @@ function renderInsights(){
         return `<li style="--accent:${safeColor(c.color,'#3a7ecf')}"><span class="dot" style="background:${safeColor(c.color,'#3a7ecf')}"></span><span>${escapeHtml(c.label)}</span><span class="mini" aria-hidden="true"><i style="width:${w}%"></i></span><span class="val">${fmtDuration(cats[v])}</span></li>`;
       }).join('')}</ul>`
     : `<div class="insight-empty">No scheduled hours in this period.</div>`;
-  const catCard=`<div class="insight-card"><h3>Scheduled hours by category</h3>${catHTML}${catKeys.length?`<div class="insight-sub">${fmtDuration(totalMins)} planned in total</div>`:''}</div>`;
+  const catCard=`<div class="insight-card" data-ins="cats"><h3>Scheduled hours by category</h3>${catHTML}${catKeys.length?`<div class="insight-sub">${fmtDuration(totalMins)} planned in total</div>`:''}</div>`;
 
   /* Best / weakest weekday */
   const perf=weekdayPerformance();
   let perfCard;
   if(!perf.enough){
-    perfCard=`<div class="insight-card"><h3>Weekday pattern</h3><div class="insight-empty">Not enough history yet — ${perf.scoredDays} day${perf.scoredDays===1?'':'s'} on record. Patterns appear after about a week of use.</div></div>`;
+    perfCard=`<div class="insight-card" data-ins="weekday"><h3>Weekday pattern</h3><div class="insight-empty">Not enough history yet — ${perf.scoredDays} day${perf.scoredDays===1?'':'s'} on record. Patterns appear after about a week of use.</div></div>`;
   }else{
     const sorted=[...perf.rows].sort((a,b)=>b.ratio-a.ratio);
     const best=sorted[0],worst=sorted[sorted.length-1];
     const line=(r,cls)=>`<li><span class="dot" style="background:${cls}"></span><span>${WEEKDAY_NAMES[r.wd]}</span><span class="mini" aria-hidden="true"><i style="width:${Math.round(r.ratio*100)}%;background:${cls}"></i></span><span class="val">${Math.round(r.ratio*100)}%</span></li>`;
-    perfCard=`<div class="insight-card"><h3>Best &amp; weakest weekday</h3><ul class="insight-list">${line(best,'#2adc9e')}${line(worst,'#d94f6e')}</ul><div class="insight-sub">Average completion over the last 8 weeks (${perf.scoredDays} days on record).</div></div>`;
+    perfCard=`<div class="insight-card" data-ins="weekday"><h3>Best &amp; weakest weekday</h3><ul class="insight-list">${line(best,'#2adc9e')}${line(worst,'#d94f6e')}</ul><div class="insight-sub">Average completion over the last 8 weeks (${perf.scoredDays} days on record).</div></div>`;
   }
 
   /* Planned vs completed time — labelled so the numbers are unambiguous. */
   const mins=periodMinutes(dates);
-  const timeCard=`<div class="insight-card"><h3>Planned vs completed time</h3>
+  const timeCard=`<div class="insight-card" data-ins="time"><h3>Planned vs completed time</h3>
     <div class="insight-kpi">${fmtDuration(mins.done)} <small>of ${fmtDuration(mins.planned)}</small></div>
     <div class="insight-sub">Planned = every scheduled block in this period. Completed = blocks you ticked. One-day tasks are included.</div>
     <button class="insight-tab" type="button" style="margin-top:10px;" onclick="openStatsInspector('${mode}')">Inspect the tasks</button></div>`;
@@ -2247,7 +2257,16 @@ function renderSettingsSection(){
   return `<div class="ed-edit-panel">
 
       <div class="ed-list-title" style="margin-bottom:6px;">Appearance</div>
-      <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available.</div>
+      <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available. The Appearance Studio holds the themes, textures, fonts and card styles; the accent and text size below are the quick controls.</div>
+      <div class="ed-backup-row" style="margin-bottom:12px;">
+        <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
+        <button class="ed-mini-btn" type="button" onclick="openWorkspaceStudio()">Dashboard layouts &amp; widgets</button>
+        <button class="ed-mini-btn" type="button" onclick="openHabitTracker()">Habit tracker</button>
+        <button class="ed-mini-btn" type="button" onclick="openAnalyticsPage()">Analytics</button>
+        <button class="ed-mini-btn" type="button" onclick="openJournalPage()">Daily journal</button>
+        <button class="ed-mini-btn" type="button" onclick="openReportPage()">Reports &amp; CSV</button>
+        <button class="ed-mini-btn" type="button" onclick="openCalendarSync()">Calendar two-way sync</button>
+      </div>
       <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
       <div class="set-row"><label for="pref-font">Text size</label>
         <select id="pref-font" onchange="setPref({fontScale:Number(this.value)})">

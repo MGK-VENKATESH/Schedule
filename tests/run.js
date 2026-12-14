@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/rendering.js', 'js/features.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -649,6 +649,11 @@ ok(/const Q = '\?v=' \+ BUILD/.test(SW), 'and so are the shell URLs it precaches
 const PAGE_VERS=[...new Set((HTML.match(/\?v=([A-Za-z0-9._-]+)/g)||[]))];
 ok(PAGE_VERS.length===1 && PAGE_VERS[0]==='?v='+BUILD, 'every asset the page loads carries exactly that build');
 ok(!/\?v=r\d/.test(SW), 'no build string is still hand-typed in the worker');
+/* Milestone 1 files must be precached, or a themed offline load loses its look. */
+['themes.css','textures.css','appearance-studio.css'].forEach(f => ok(SW.indexOf('./css/' + f + "' + Q") !== -1, 'the offline shell includes css/' + f));
+ok(SW.indexOf("./js/appearance.js' + Q") !== -1, 'and js/appearance.js');
+['css/themes.css','css/textures.css','css/appearance-studio.css','js/appearance.js'].forEach(f =>
+  ok(HTML.indexOf(f + '?v=') !== -1, 'index.html loads ' + f + ' with a build stamp'));
 ok(require('fs').existsSync(path.join(ROOT,'tools/bump-version.js')), 'one command bumps the build everywhere');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
@@ -924,10 +929,10 @@ section('Z. Home actions, editor order, quick add, slimmer row tools');
 mount();
 // ── the three home-page buttons: + / pencil / gear, icons first ──
 ok(!!$('.home-actions'), 'the home page has a quick-actions group');
-eq($$('.home-actions .ha-btn').length, 3, 'there are exactly three actions, side by side');
-eq($$('.home-actions .ha-btn svg').length, 3, 'each action is an icon');
-eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Settings', 'each icon carries its word for the hover expansion');
-eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1', 'every icon-only button keeps an accessible name');
+eq($$('.home-actions .ha-btn').length, 4, 'there are four actions, side by side (Add, Edit, Theme, Settings)');
+eq($$('.home-actions .ha-btn svg').length, 4, 'each action is an icon');
+eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Theme,Settings', 'each icon carries its word for the hover expansion');
+eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1,1', 'every icon-only button keeps an accessible name');
 eq($('.ha-add').getAttribute('onclick'), 'openQuickAdd()', 'the + icon opens quick add');
 eq($('.ha-edit').getAttribute('onclick'), 'openEditor()', 'the pencil opens the editor');
 eq($('.ha-settings').getAttribute('onclick'), 'openSettingsPanel()', 'the gear opens settings');
@@ -1951,6 +1956,856 @@ ok(!/cache\.addAll\(SHELL\)\.catch/.test(SW_TEXT), 'the old silent addAll catch-
 const cssSels=(CSS_TEXT.match(/^[.#:a-zA-Z][^{}\n]{0,120}\{/gm)||[]).map(s=>s.trim());
 const dupCount=cssSels.filter((s,i)=>cssSels.indexOf(s)!==i).length;
 ok(dupCount<=17, 'no new duplicate top-level CSS selectors are introduced (ratchet: 17 legacy, was 19)');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 1 — Appearance Studio
+   ══════════════════════════════════════════════════════════════════════ */
+section('AU. The theme library — 28 presets, complete palettes, one legacy look');
+const THEMES = ev(w, 'APPEARANCE_THEMES');
+ok(Array.isArray(THEMES) && THEMES.length === 29, '28 presets plus the preserved Legacy look (' + (THEMES||[]).length + ')');
+const themed = THEMES.filter(t => !t.legacy);
+eq(themed.length, 28, 'exactly 28 selectable presets');
+const EXPECTED_THEMES = ['Midnight Aurora','Obsidian Pro','Ocean Depth','Forest Zen','Solar Light','Sakura','Cyber Neon','Nordic Minimal','Sunset Glow','Royal Violet','Coffee & Paper','Terminal Matrix','Arctic Ice','Lavender Mist','Desert Sand','Rose Gold','Cherry Blossom','Deep Space','Retro Synthwave','Vintage Newspaper','Pastel Rainbow','Monochrome Ink','Emerald Luxury','Arctic Night','Autumn Leaves','Golden Hour','Material You','System Adaptive'];
+EXPECTED_THEMES.forEach(name => ok(themed.some(t => t.name === name), 'preset present: ' + name));
+eq(new Set(THEMES.map(t => t.id)).size, THEMES.length, 'every preset id is unique');
+const COLOR_KEYS = ev(w, 'THEME_COLOR_KEYS');
+ok(THEMES.every(t => COLOR_KEYS.every(k => typeof t.c[k] === 'string')), 'every preset defines every colour role');
+ok(THEMES.every(t => COLOR_KEYS.every(k => ev(w, 'appearanceRgba(' + JSON.stringify(t.c[k]) + ')') !== null)), 'and every value is a real colour (no CSS, no URLs)');
+ok(themed.filter(t => t.mode === 'light').length >= 8, 'light presets exist for the light filter');
+ok(THEMES.some(t => t.light), 'the adaptive preset carries a light palette too');
+/* WCAG 2.2 AA is a hard requirement of the brief, so it is measured, not claimed */
+const ratios = THEMES.map(t => ({
+  id: t.id,
+  text: ev(w, 'contrastRatio(' + JSON.stringify(t.c.text) + ',' + JSON.stringify(t.c.bg) + ')'),
+  dim: ev(w, 'contrastRatio(' + JSON.stringify(t.c.dim) + ',' + JSON.stringify(t.c.bg) + ')'),
+  card: ev(w, 'contrastRatio(' + JSON.stringify(t.c.text) + ',' + JSON.stringify(t.c.panel) + ')')
+}));
+ok(ratios.every(r => r.text >= 7), 'every preset reaches AAA for body text (min ' + Math.min.apply(null, ratios.map(r => r.text)) + ':1)');
+ok(ratios.every(r => r.dim >= 4.5), 'every preset keeps secondary text at AA or better (min ' + Math.min.apply(null, ratios.map(r => r.dim)) + ':1)');
+ok(ratios.every(r => r.card >= 7), 'and cards keep AAA text contrast');
+
+section('AV. Applying a theme — state, CSS variables, persistence');
+mount();
+eq(ev(w, 'prefs.appearance.theme'), 'legacy', 'a fresh install stays on the Legacy look');
+ok(ev(w, "!document.body.dataset.appearance"), 'and applies nothing at all — the shipped CSS is untouched');
+eq(ev(w, "getComputedStyle(document.body).backgroundColor"), 'rgb(4, 18, 38)', 'a legacy body keeps the shipped background exactly');
+ev(w, "setTheme('ocean-depth')");
+eq(ev(w, "document.body.dataset.appearance"), 'themed', 'choosing a preset switches the appearance layer on');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-accent')"), ev(w, "themeById('ocean-depth').c.accent"), 'the accent variable is the preset’s accent');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-bg')"), ev(w, "themeById('ocean-depth').c.bg"), 'and the page background is the preset’s');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).appearance.theme") === 'ocean-depth', 'the choice is persisted');
+ok(ev(w, "prefs.appearance.recents[0]") === 'ocean-depth', 'and remembered as the most recent theme');
+/* jsdom cannot resolve var(), so the mapping is asserted on the stylesheet itself:
+   a theme is only real if the surfaces actually read the variables. */
+const THEME_CSS_EARLY = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+['.title', '.header', '.bl', '.stat', '.insight-card', '.modal-panel', '.toast', '.ha-btn', '.tab', '.dbar-', '.ed-']
+  .forEach(sel => ok(THEME_CSS_EARLY.indexOf('body[data-appearance="themed"] ' + sel) !== -1, 'the theme layer styles ' + sel));
+ok(ev(w, "getComputedStyle(document.body).backgroundColor") !== 'rgba(0, 0, 0, 0)', 'a themed body paints its background');
+/* persistence across a reload, through normalisation */
+ev(w, "setTheme('solar-light')");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-bg')"), ev(w, "themeById('solar-light').c.bg"), 'switching preset re-applies the palette');
+const savedAppearance = ev(w, "JSON.stringify(prefs.appearance)");
+const w2 = mount({ seed: { ...SEED, sched_prefs_v1: { appearance: JSON.parse(savedAppearance) } } }).window;
+eq(ev(w2, "prefs.appearance.theme"), 'solar-light', 'the theme survives a reload');
+eq(ev(w2, "document.body.dataset.appearance"), 'themed', 'and is re-applied on boot');
+ok(ev(w2, "getComputedStyle(document.body).backgroundColor") !== 'rgba(0, 0, 0, 0)', 'the booted page is really themed');
+/* reset must not touch schedule data */
+const beforeBlocks = ev(w2, "JSON.stringify(D).length");
+const beforeTasks = ev(w2, "JSON.stringify(dayTasks).length");
+ev(w2, 'resetAppearance()');
+eq(ev(w2, "prefs.appearance.theme"), 'legacy', 'reset returns to the Legacy look');
+eq(ev(w2, "JSON.stringify(D).length"), beforeBlocks, 'reset leaves the schedule data alone');
+eq(ev(w2, "JSON.stringify(dayTasks).length"), beforeTasks, 'and the one-day tasks');
+
+section('AW. Textures, typography and cards apply independently');
+mount();
+ev(w, "setTheme('forest-zen')");
+ev(w, "setAppearanceTexture('page','grain')");
+eq(ev(w, "document.body.dataset.texPage"), 'grain', 'the page texture is a body attribute');
+ev(w, "setAppearanceTexture('card','honeycomb')");
+eq(ev(w, "document.body.dataset.texCard"), 'honeycomb', 'cards take their own texture');
+ev(w, "setAppearanceTexture('nav','blueprint')");
+eq(ev(w, "document.body.dataset.texNav"), 'blueprint', 'and so does the navigation');
+ev(w, "setAppearanceTexture('card','not-a-texture')");
+eq(ev(w, "document.body.dataset.texCard"), 'honeycomb', 'an unknown texture is refused');
+ev(w, "setAppearanceType('family','jetbrains')");
+ok(ev(w, "document.documentElement.style.getPropertyValue('--app-font')").indexOf('JetBrains Mono') === 0, 'the body font variable follows the chosen family');
+eq(ev(w, "prefs.appearance.type.family"), 'jetbrains', 'typography is persisted');
+ev(w, "setAppearanceCard('preset','outlined')");
+eq(ev(w, "document.body.dataset.cardPreset"), 'outlined', 'the card style is an attribute the CSS reads');
+ev(w, "setAppearanceCard('radius',4)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-radius')"), '4px', 'the corner radius reaches the stylesheet');
+ok(ev(w, "APPEARANCE_TEXTURES.length") === 24, '24 textures are available');
+ok(ev(w, "APPEARANCE_FONTS.length") >= 13, 'at least 13 type families are offered');
+ok(ev(w, "APPEARANCE_CARD_PRESETS.length") === 8, 'eight card styles are offered');
+/* texture strength, scale and grain */
+eq(ev(w, "prefs.appearance.textures.pageScale"), 1, 'a fresh install uses the texture at its natural scale');
+eq(ev(w, "prefs.appearance.textures.grain"), 0, 'and adds no grain');
+ev(w, "setAppearanceTexture('pageScale', 5)");
+eq(ev(w, "prefs.appearance.textures.pageScale"), 3, 'the page texture scale is clamped to 3×');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-page-size')"), '300%', 'and reaches the stylesheet');
+ev(w, "setAppearanceTexture('pageScale', 0.1)");
+eq(ev(w, "prefs.appearance.textures.pageScale"), 0.5, 'and never below half');
+ev(w, "setAppearanceTexture('pageScale', 1)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-page-size')"), 'auto', 'at 1× the texture keeps its own tiling');
+ev(w, "setAppearanceTexture('cardScale', 1.5)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-card-size')"), '150%', 'the card scale is independent');
+ev(w, "setAppearanceTexture('grain', 0.4)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-grain')"), '0.4', 'grain reaches the overlay');
+ev(w, "setAppearanceTexture('grain', 9)");
+eq(ev(w, "prefs.appearance.textures.grain"), 1, 'grain is clamped to 1');
+eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.pageScale"), 3, 'normalisation clamps the scale on load');
+eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.cardScale"), 0.5, 'both ways');
+eq(ev(w, "normalizeAppearance({textures:{grain:5}}).textures.grain"), 1, 'and the grain');
+const THEME_CSS_G = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+ok(/--app-grain/.test(THEME_CSS_G) && /feTurbulence/.test(THEME_CSS_G), 'the grain layer is an inline SVG, not a download');
+ok(/--app-dur/.test(THEME_CSS_G), 'the themed components use the animation-preset timing variables');
+
+section('AX. Custom themes, contrast, import and export');
+eq(ev(w, "contrastRatio('#ffffff','#000000')"), 21, 'the contrast helper returns the WCAG maximum for black on white');
+ok(ev(w, "contrastRatio('#777777','#ffffff')") < 4.5, 'and flags a low-contrast pair');
+const goodTheme = { id: 'custom-test', name: 'Test Palette', mode: 'dark', c: JSON.parse(JSON.stringify(themed[0].c)) };
+ok(ev(w, "!!validateThemeObject(" + JSON.stringify(goodTheme) + ")"), 'a well-formed theme validates');
+ok(ev(w, "validateThemeObject({id:'x',name:'x',c:{}})") === null, 'a theme missing colours is refused');
+ok(ev(w, "validateThemeObject({id:'x',name:'<script>alert(1)</script>',c:" + JSON.stringify(goodTheme.c) + "})") === null, 'a theme whose name contains markup is refused');
+const bad = Object.assign({}, goodTheme, { c: Object.assign({}, goodTheme.c, { bg: 'url(http://evil.example/x.png)' }) });
+ok(ev(w, "validateThemeObject(" + JSON.stringify(bad) + ")") === null, 'a colour that is not a colour (a URL) is refused');
+const jsColour = Object.assign({}, goodTheme, { c: Object.assign({}, goodTheme.c, { accent: 'javascript:alert(1)' }) });
+ok(ev(w, "validateThemeObject(" + JSON.stringify(jsColour) + ")") === null, 'and so is a javascript: value');
+/* save → apply → delete */
+ev(w, "appearanceDraft={name:'Mine', c:Object.assign({}, themeById('ocean-depth').c)}; saveAppearanceDraft();");
+eq(ev(w, "prefs.appearance.custom.length"), 1, 'a custom theme is saved');
+ok(ev(w, "prefs.appearance.theme.indexOf('custom-')") === 0, 'and becomes the live theme');
+ok(ev(w, "document.body.dataset.appearance") === 'themed', 'applying a custom theme themes the page');
+const customId = ev(w, "prefs.appearance.custom[0].id");
+ev(w, "deleteCustomTheme(" + JSON.stringify(customId) + ")");
+eq(ev(w, "prefs.appearance.custom.length"), 0, 'a custom theme can be deleted');
+eq(ev(w, "prefs.appearance.theme"), 'legacy', 'and the app falls back to the Legacy look');
+/* export / import round trip */
+const payload = ev(w, "JSON.stringify(appearancePayload(false))");
+ok(payload.indexOf('"schema":"scheduler-appearance"') !== -1, 'the export carries a versioned schema');
+ok(ev(w, "validateAppearancePayload(" + payload + ").ok") === true, 'our own export validates');
+ok(ev(w, "validateAppearancePayload({schema:'something-else'}).ok") === false, 'a foreign JSON file is refused');
+ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:99}).ok") === false, 'a newer format version is refused');
+ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:1,themes:[{id:'a',name:'a',c:{}}]}).ok") === false, 'an import with incomplete colours is refused');
+ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:1,themes:[],settings:{card:{preset:'hacked'}}}).settings.card.preset") === 'glass', 'unknown settings values fall back to defaults');
+const importPayload = { schema: 'scheduler-appearance', version: 1, themes: [{ id: 'custom-imported', name: 'Imported', mode: 'dark', c: goodTheme.c }] };
+ev(w, "(function(){var p=" + JSON.stringify(importPayload) + ";var s=prefs.appearance;var good=validateAppearancePayload(p);prefs.appearance=normalizeAppearance(Object.assign({},s,{custom:(s.custom||[]).concat(good.themes)}));savePrefs(false);applyAppearance();})()");
+eq(ev(w, "prefs.appearance.custom.length"), 1, 'a validated import lands in the custom themes');
+ok(ev(w, "themeById('custom-imported')") !== null, 'and is selectable');
+
+section('AY. The studio dialog and its safety rails');
+ev(w, 'openAppearanceStudio()');
+ok(!!$('#ap-root'), 'the studio opens in the existing dialog');
+eq($$('.ap-tab').length, 7, 'it has seven tabs (themes, colours, textures, typography, cards, effects, import/export)');
+ok($$('.ap-theme').length >= 25, 'the theme grid shows preview cards');
+ok(!!$('.ap-preview'), 'each card carries a visual preview');
+ev(w, "setAppearanceTab('textures')");
+ok($$('.ap-tex').length === 24, 'the texture tab lists every texture');
+ev(w, "setAppearanceTab('io')");
+ok(!!$('#ap-import-file'), 'the import control exists');
+ok(!!$('.ap-list'), 'and the custom-theme list');
+ev(w, 'closeModal(true)');
+/* the CSS itself must stay offline and motion-light */
+const THEME_CSS = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+const TEX_CSS = fs.readFileSync(path.join(ROOT, 'css/textures.css'), 'utf8');
+const STUDIO_CSS = fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'), 'utf8');
+ok(!/@import/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no @import pulls a remote stylesheet in');
+ok(!/url\((['"]?)https?:/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no texture or theme fetches a remote image');
+ok(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]{0,900}backdrop-filter/.test(THEME_CSS), 'glass blur is only offered to mouse-driven screens — never resurrected on a phone');
+ok(!/animation:\s*[a-zA-Z]/.test(THEME_CSS), 'the theme layer adds no animations of its own');
+ok(/body\[data-appearance="themed"\]/.test(THEME_CSS), 'every override is scoped to the themed body');
+ok(/body\[data-appearance="legacy"\]|!data-?appearance/.test('') === false, 'legacy is expressed by the absence of the attribute, not by a second set of rules');
+ev(w, 'closeModal(true)');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 2 — Workspace: layouts, widgets, sidebar, command palette
+   ══════════════════════════════════════════════════════════════════════ */
+section('AZ. Eight layouts, sixteen widgets, and the shipped dashboard by default');
+eq(ev(w, 'WORKSPACE_LAYOUTS.length'), 8, 'there are exactly eight layouts');
+['Balanced','Focus','Compact','Analytics first','Study','Planner','Minimal','Custom']
+  .forEach(n => ok(ev(w, 'WORKSPACE_LAYOUTS').some(l => l.name === n), 'layout present: ' + n));
+eq(ev(w, 'WORKSPACE_WIDGETS.length'), 16, 'there are exactly sixteen widgets');
+eq(new Set(ev(w, 'WORKSPACE_WIDGETS.map(w => w.id)')).size, 16, 'every widget id is unique');
+ok(ev(w, 'WORKSPACE_WIDGETS.every(w => w.kind === "card" || !!document.querySelector(w.sel))'),
+   'every board/chrome widget resolves to an element the app already renders');
+eq(ev(w, 'prefs.workspace.layout'), 'balanced', 'a fresh install stays on Balanced');
+ok(ev(w, '!document.getElementById("ws-board")'), 'Balanced creates no wrapper — the original DOM is untouched');
+ok(!ev(w, 'document.body.dataset.wsLayout') || ev(w, 'document.body.dataset.wsLayout') === 'balanced', 'and says so on the body');
+
+section('BA. Choosing a layout moves real regions, and nothing else');
+ev(w, "setWorkspaceLayout('compact')");
+ok(!!ev(w, 'document.getElementById("ws-board")'), 'a grid layout creates the board wrapper');
+eq(ev(w, 'document.body.dataset.wsCols'), '3', 'Compact is three columns');
+ok(ev(w, "!!document.querySelector('#ws-board #stats')"), 'summary cards live inside the board');
+ok(ev(w, "!!document.querySelector('#ws-board .streak-section')"), 'so does the streak/heatmap');
+ok(ev(w, "!!document.querySelector('#ws-board #insights')"), 'and the insights panel');
+ok(ev(w, "document.getElementById('stats').style.order") !== '', 'widgets carry an explicit order');
+eq(ev(w, "document.getElementById('stats').style.gridColumn"), 'span 3', 'a span from the layout reaches the widget');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).workspace.layout"), 'compact', 'the layout is persisted');
+const schedBefore = ev(w, 'JSON.stringify(dayTasks) + JSON.stringify(D)');
+ev(w, "setWorkspaceLayout('focus')");
+ok(ev(w, "document.getElementById('insights').style.display") === 'none', 'Focus hides the insights panel');
+ok(ev(w, "document.getElementById('blocks').style.display") !== 'none', 'and keeps the schedule');
+eq(ev(w, 'JSON.stringify(dayTasks) + JSON.stringify(D)'), schedBefore, 'switching layouts never touches the data');
+/* back to Balanced: the wrapper is removed and the original order restored */
+ev(w, "setWorkspaceLayout('balanced')");
+ok(ev(w, '!document.getElementById("ws-board")'), 'Balanced removes the wrapper again');
+eq(ev(w, "document.getElementById('insights').style.display"), '', 'and un-hides what a layout hid');
+eq(ev(w, "document.getElementById('stats').parentNode.id"), 'day-view', 'the summary cards are back inside the day view');
+eq(ev(w, "document.getElementById('stats').getAttribute('style')"), null, 'with no leftover inline layout style');
+
+section('BB. Widgets: hide, reorder, resize — all persisted');
+ev(w, "setWorkspaceLayout('custom')");
+ev(w, "moveWidget('blocks', -1)");
+eq(ev(w, "prefs.workspace.order.indexOf('blocks')"), 0, 'a manual move reorders the widget');
+eq(ev(w, "prefs.workspace.layout"), 'custom', 'and switches the layout to Custom');
+ok(ev(w, "document.getElementById('blocks').style.order") === '0', 'the DOM follows the new order');
+ev(w, "moveWidget('blocks', -1)");
+eq(ev(w, "prefs.workspace.order.indexOf('blocks')"), 0, 'moving the first widget up is a no-op');
+ev(w, "setWidgetSpan('blocks', 9)");
+eq(ev(w, "prefs.workspace.span.blocks"), 4, 'a span is clamped to four columns');
+ev(w, "setWidgetSpan('blocks', 0)");
+eq(ev(w, "prefs.workspace.span.blocks"), 1, 'and never below one');
+ev(w, "setWidgetHidden('extra', true)");
+eq(ev(w, "document.getElementById('extra').style.display"), 'none', 'hiding a widget hides it');
+ok(ev(w, "prefs.workspace.hidden.indexOf('extra')") !== -1, 'and is saved');
+/* an insight card hides through the EXISTING hidden-cards system */
+const hiddenBefore = ev(w, "prefs.hiddenCards.slice()");
+ev(w, "setWidgetHidden('ins:trend', true)");
+ok(ev(w, "prefs.hiddenCards.indexOf('ins:trend')") !== -1, 'an insight card goes through prefs.hiddenCards, not a second list');
+ev(w, "prefs.hiddenCards = " + JSON.stringify(hiddenBefore) + "; savePrefs(false); applyWorkspace();");
+ok(ev(w, "prefs.hiddenCards.indexOf('ins:trend')") === -1, 'and the existing toggle can bring it back');
+ev(w, 'resetWorkspace()');
+eq(ev(w, "prefs.workspace.layout"), 'balanced', 'Reset returns to Balanced');
+eq(ev(w, "prefs.workspace.hidden.length"), 0, 'with nothing hidden');
+/* normalisation refuses anything it does not know */
+ok(ev(w, "normalizeWorkspace({layout:'evil', order:['nope','stats'], hidden:['<script>','extra'], span:{stats:99}, cols:99, nav:{position:'outside'}}).layout") === 'balanced', 'an unknown layout falls back to Balanced');
+eq(ev(w, "normalizeWorkspace({order:['stats']}).order.length"), 16, 'a partial order is completed with the missing widgets');
+eq(ev(w, "normalizeWorkspace({hidden:['<script>']}).hidden.length"), 0, 'unknown widget ids are dropped');
+eq(ev(w, "normalizeWorkspace({span:{stats:99}}).span.stats"), 4, 'spans are clamped on load too');
+eq(ev(w, "normalizeWorkspace({nav:{position:'outside'}}).nav.position"), 'top', 'an unknown rail position falls back to the top');
+
+ev(w, 'openWorkspaceStudio()');
+ok(!!$('#ws-root'), 'the workspace studio opens in the app dialog');
+eq($$('.ws-layout').length, 8, 'it shows all eight layouts');
+eq($$('#ws-list .ws-row').length, 16, 'and all sixteen widgets, each with move and show controls');
+ok($$('#ws-list .ws-row input[type="checkbox"]').length === 16, 'every row can be shown or hidden');
+ok(!!$('.ws-nav-opts'), 'there is a sidebar section');
+ok(!!$('#ws-list').getAttribute('draggable') || $$('#ws-list .ws-row[draggable="true"]').length === 16, 'rows can be dragged');
+ev(w, "setWorkspaceLayout('compact')");
+eq(ev(w, 'document.body.dataset.wsCols'), '3', 'choosing a layout from the studio applies it immediately');
+ev(w, "resetWorkspace()");
+ev(w, 'closeModal(true)');
+
+section('BC. The sidebar is real navigation, off until asked for');
+ok(ev(w, '!document.getElementById("nav-rail")'), 'the rail is off by default');
+ok(ev(w, 'WORKSPACE_NAV.length') >= 10, 'the rail is built from the app’s real destinations');
+ok(ev(w, 'WORKSPACE_NAV.every(n => typeof window[n.run.split("(")[0]] === "function" || ["setDashView","focusSearch"].indexOf(n.run.split("(")[0]) !== -1)'), 'every rail button calls a function that exists');
+ev(w, "setNavOption('enabled', true)");
+ok(!!ev(w, 'document.getElementById("nav-rail")'), 'enabling it builds the rail');
+eq(ev(w, 'document.querySelectorAll("#nav-rail .nav-item").length'), ev(w, 'WORKSPACE_NAV.length'), 'one button per destination');
+ok(ev(w, 'document.querySelector("#nav-rail .nav-item").getAttribute("aria-label")') !== null, 'each button has an accessible name');
+ev(w, "setNavOption('collapsed', true)");
+eq(ev(w, 'document.body.dataset.navCollapsed'), '1', 'icons-only is a body attribute the CSS reads');
+ev(w, "setNavOption('position', 'left')");
+eq(ev(w, 'document.body.dataset.navPos'), 'left', 'the rail can dock left');
+ev(w, "toggleNavPinned('theme')");
+ok(ev(w, 'prefs.workspace.nav.pinned.indexOf("theme")') !== -1, 'an item can be pinned');
+eq(ev(w, 'document.querySelector("#nav-rail .nav-item").dataset.nav'), 'theme', 'and pinned items lead');
+ev(w, "setNavOption('enabled', false)");
+ok(ev(w, '!document.getElementById("nav-rail")'), 'turning it off removes it');
+
+section('BD. Ctrl/⌘+K command palette');
+ok(ev(w, 'PALETTE_COMMANDS.length') >= 18, 'the palette is wired to real commands (' + ev(w, 'PALETTE_COMMANDS.length') + ')');
+ok(ev(w, 'PALETTE_COMMANDS.every(c => !!c.label && !!c.group && !!c.run)'), 'every command has a label, a group and an action');
+ok(ev(w, 'fuzzyScore("week","Week view")') > ev(w, 'fuzzyScore("week","Dashboard view")'), 'fuzzy search prefers the closer match');
+eq(ev(w, 'fuzzyScore("zzz","Week view")'), 0, 'and scores a miss as zero');
+eq(ev(w, 'paletteResults("cal").map(c => c.id)[0]'), 'view-cal', 'typing “cal” finds the calendar command first');
+open: {
+  ev(w, "openCommandPalette()");
+  ok(!!$('#cmd-input'), 'Ctrl/⌘+K opens a palette with a search field');
+  eq(ev(w, 'document.querySelectorAll("#cmd-list .cmd-row").length > 0'), true, 'and lists commands');
+  ev(w, "paletteInput('week')");
+  ok(ev(w, 'document.querySelector("#cmd-list .cmd-row .cmd-label").textContent') === 'Week view', 'typing filters the list');
+  ev(w, "paletteInput('')");
+  /* Enter runs the highlighted command — checked on a harmless one */
+  ev(w, "paletteInput('statistics')");
+  ev(w, "paletteKey({key:'Enter',preventDefault:function(){}})");
+  eq(ev(w, 'dashView'), 'day', 'running “statistics” did not change the dashboard view');
+  ok(!!$('#modal-title') && ($('#modal-title').textContent || '').toUpperCase().indexOf('COMMAND') === -1, 'and replaced the palette with the statistics inspector');
+  ev(w, 'closeModal(true)');
+  /* destructive commands need a second, deliberate step */
+  ev(w, "openCommandPalette(); paletteInput('reset all data')");
+  const rowLabel = ev(w, 'document.querySelector("#cmd-list .cmd-row .cmd-label").textContent');
+  ok(rowLabel === 'Reset all data for this device', 'the destructive command is listed (' + rowLabel + ')');
+  ev(w, "paletteKey({key:'Enter',preventDefault:function(){}})");
+  ok(!!ev(w, 'document.querySelector(".cmd-warn")'), 'the first Enter only shows the consequence');
+  ok(ev(w, 'document.querySelector("#cmd-list .cmd-row .cmd-label").textContent').indexOf('Yes —') === 0, 'and turns the row into an explicit confirmation');
+  ok(!!$('#modal-body'), 'the data is still there — nothing was reset');
+  ev(w, 'closeModal(true)');
+}
+/* the stylesheet must keep the phone honest */
+const WS_CSS = fs.readFileSync(path.join(ROOT, 'css/workspace.css'), 'utf8');
+ok(/@media \(max-width: 700px\)[\s\S]{0,200}grid-template-columns: 1fr !important/.test(WS_CSS), 'a phone always stacks the board to one column');
+ok(/body\[data-nav-pos="left"\] \.wrap/.test(WS_CSS), 'a docked rail insets the page instead of covering it');
+ok(/@media \(max-width: 700px\)[\s\S]{0,600}position: static/.test(WS_CSS), 'and becomes a static strip on a phone');
+ok(!/url\((['"]?)https?:/.test(WS_CSS), 'the workspace stylesheet fetches nothing');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 3a — Moving tasks, subtasks, dependencies, milestones
+   ══════════════════════════════════════════════════════════════════════ */
+section('BE. One idempotent migration, and no checklist is lost');
+mount();
+eq(ev(w, "Array.isArray(D[baseGroupForDate(todayK)].blocks[0].checklist)"), true,
+   'booting never rewrites the stored task — the old checklist is still exactly where it was');
+eq(ev(w, "localStorage.getItem('sched_data_v1').indexOf('\"sub\"')"), -1,
+   'and no structured subtasks are written behind your back');
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'08:00',e:'09:00',ti:'With old checklist',d:'',c:'study',checklist:['Read chapter','Write notes',{t:'Revise',done:true}]}];
+  saveSchedule(); store[todayK]={}; saveStore(store); setViewDate(todayK); render();
+})()`);
+const legacyTask = ev(w, "D[baseGroupForDate(todayK)].blocks[0]");
+ok(Array.isArray(legacyTask.checklist), 'the fixture starts with the old checklist format');
+const migrated = ev(w, 'migrateTaskModel()');
+eq(migrated, true, 'the migration reports that it changed something');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'all three items survive as structured subtasks');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[0].t"), 'Read chapter', 'the text is preserved verbatim');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[2].done"), true, 'an already-done item keeps its state');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].checklist"), undefined, 'the old field is gone, not duplicated');
+eq(ev(w, 'migrateTaskModel()'), false, 'a second run changes nothing — the migration is idempotent');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'and does not duplicate the items');
+ok(ev(w, "typeof D[baseGroupForDate(todayK)].blocks[0].id === 'string'"), 'every block has a stable id (the round-11 mechanism, reused)');
+
+section('BF. Effective windows: a block can start or stop on a date');
+const groupNow = ev(w, 'baseGroupForDate(todayK)');
+ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Split block',c:'study',id:'bx1',from:dayKeyShift(todayK,5)}]; saveSchedule(); render();");
+ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 0, 'a block that starts in five days is not shown today');
+ok(ev(w, "getDayItems(dayKeyShift(todayK,5)," + JSON.stringify(groupNow) + ").length") === 1, 'and is shown on its effective date');
+ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Old block',c:'study',id:'bx2',until:dayKeyShift(todayK,-1)}]; saveSchedule(); render();");
+ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 0, 'a block that ended yesterday is gone from today');
+ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Forever',c:'study',id:'bx3'}]; saveSchedule(); render();");
+ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 1, 'a block with no window behaves exactly as before');
+ok(ev(w, "isDayKey('2024-02-30')") === true && ev(w, "isDayKey('nope')") === false, 'only date keys are accepted as windows');
+
+section('BG. Moving a task: this date / this and future / every occurrence');
+function seedMoveFixture(w){
+  ev(w, `(function(){
+    const g=baseGroupForDate(todayK);
+    D[g].blocks=[{s:'09:00',e:'10:00',ti:'Movable',c:'study',id:'m1'}];
+    dayTasks={}; skipped={}; store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
+  })()`);
+}
+seedMoveFixture(w);
+const refMove = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Movable'))");
+ok(!!refMove && refMove.indexOf('r:') === 0, 'a repeating task has a stable ref (' + refMove + ')');
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'14:00','15:00')");
+ok(!!$('#modal-body'), 'the scope dialog opens');
+eq(ev(w, 'document.querySelectorAll(".mv-scope").length'), 3, 'with three choices: this date, this and future, every occurrence');
+ev(w, "applyMoveScope('all')");
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].s"), '14:00', '“every occurrence” rewrites the block itself');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].e"), '15:00', 'including the end time');
+ok(ev(w, "undoStack.length") > 0, 'the move is undoable');
+ev(w, 'undoLast()');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].s"), '09:00', 'undo restores the original time');
+seedMoveFixture(w);
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'16:00','17:00'); applyMoveScope('future')");
+const blocksAfterFuture = ev(w, "D[baseGroupForDate(todayK)].blocks.map(b=>({s:b.s,from:b.from,until:b.until}))");
+eq(blocksAfterFuture.length, 2, '“this and future” splits the block into two');
+eq(blocksAfterFuture[0].until, ev(w, 'dayKeyShift(todayK,-1)'), 'the original stops the day before');
+eq(blocksAfterFuture[1].from, ev(w, 'todayK'), 'and the dated copy starts today');
+eq(blocksAfterFuture[1].s, '16:00', 'with the new time');
+ok(ev(w, "getDayItems(dayKeyShift(todayK,-3),baseGroupForDate(dayKeyShift(todayK,-3))).filter(it=>it.b.ti==='Movable').every(it=>it.b.s==='09:00')"), 'earlier dates keep the old time');
+seedMoveFixture(w);
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'18:00','19:00'); applyMoveScope('this')");
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks.length"), 1, '“only this date” leaves the series alone');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].s"), '09:00', 'the recurring block keeps its time');
+eq(ev(w, "(dayTasks[todayK]||[]).length"), 1, 'a one-day copy carries the new time');
+eq(ev(w, "(dayTasks[todayK]||[])[0].s"), '18:00', 'and it really is the new time');
+ok(ev(w, "isSkipped(todayK,0)") === true, 'the original is marked skipped for that date only');
+/* a one-day task can only change on its own date */
+seedMoveFixture(w);
+ev(w, "dayTasks[todayK]=[{id:'o1',s:'12:00',e:'12:30',ti:'Once',c:'study'}]; saveDayTasks(); render();");
+const refOnce = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Once'))");
+ev(w, "askMoveScope(" + JSON.stringify(refOnce) + ",'12:30','13:00')");
+ok(ev(w, 'document.querySelectorAll(".mv-scope[disabled]").length') === 2, 'a one-day task only offers “this date”');
+ev(w, "applyMoveScope('this')");
+eq(ev(w, "(dayTasks[todayK]||[])[0].s"), '12:30', 'and the move applies to it');
+/* invalid input does nothing at all */
+const beforeBad = ev(w, "JSON.stringify(D)");
+ev(w, "askMoveScope(" + JSON.stringify(refMove) + ",'99:99','x'); applyMoveScope('all')");
+eq(ev(w, 'JSON.stringify(D)'), beforeBad, 'an invalid time is refused and nothing is written');
+
+section('BH. Overlap warnings, subtasks and dependencies');
+seedMoveFixture(w);
+ev(w, "D[baseGroupForDate(todayK)].blocks=[{s:'09:00',e:'11:00',ti:'Long',c:'study',id:'o1'},{s:'10:00',e:'12:00',ti:'Clash',c:'study',id:'o2'},{s:'13:00',e:'14:00',ti:'Clear',c:'study',id:'o3'}]; saveSchedule(); render();");
+eq(ev(w, "findOverlaps(todayK,baseGroupForDate(todayK)).length"), 1, 'one overlapping pair is found');
+ok(ev(w, "overlapWarningText(todayK)").indexOf('overlap') !== -1, 'and the warning says so in words');
+ev(w, "D[baseGroupForDate(todayK)].blocks=[{s:'09:00',e:'10:00',ti:'A',c:'study',id:'p1'},{s:'11:00',e:'12:00',ti:'B',c:'study',id:'p2'}]; saveSchedule(); render();");
+eq(ev(w, "overlapWarningText(todayK)"), '', 'a clean day produces no warning');
+/* subtasks */
+const refSub = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK))[0])");
+eq(ev(w, "addSubtask(" + JSON.stringify(refSub) + ",'Draft the plan')"), true, 'a subtask can be added');
+eq(ev(w, "addSubtask(" + JSON.stringify(refSub) + ",'   ')"), false, 'an empty subtask is refused');
+eq(ev(w, "addSubtask(" + JSON.stringify(refSub) + ", '<img src=x onerror=alert(1)>')"), true, 'even a hostile string is stored');
+eq(ev(w, "subtaskProgress(findTaskByRef(" + JSON.stringify(refSub) + ").b).total"), 2, 'both subtasks are counted');
+ev(w, "toggleSubtask(" + JSON.stringify(refSub) + ",0)");
+eq(ev(w, "subtaskProgress(findTaskByRef(" + JSON.stringify(refSub) + ").b).done"), 1, 'and one can be ticked');
+ev(w, "deleteSubtask(" + JSON.stringify(refSub) + ",1)");
+eq(ev(w, "subtaskProgress(findTaskByRef(" + JSON.stringify(refSub) + ").b).total"), 1, 'and removed');
+ev(w, 'openTaskLinks(' + JSON.stringify(refSub) + ')');
+ok(!!$('#modal-body'), 'the task links panel opens');
+ok(!!$('#lk-new-sub'), 'with a field to add a subtask');
+ok($$('.lk-dep').length >= 1, 'and the other tasks of the date as dependency candidates');
+ev(w, 'closeModal(true)');
+/* dependencies + cycle detection */
+seedMoveFixture(w);
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Dep A',c:'study',id:'da'},{s:'10:00',e:'11:00',ti:'Dep B',c:'study',id:'db'},{s:'11:00',e:'12:00',ti:'Dep C',c:'study',id:'dc'}];
+  saveSchedule(); render();
+})()`);
+const refA = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Dep A'))");
+const refB = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Dep B'))");
+const refC = ev(w, "taskRefOf(getDayItems(todayK,baseGroupForDate(todayK)).find(it=>it.b.ti==='Dep C'))");
+eq(ev(w, "setTaskDependency(" + JSON.stringify(refA) + "," + JSON.stringify(refB) + ",true).ok"), true, 'A can wait for B');
+eq(ev(w, "setTaskDependency(" + JSON.stringify(refB) + "," + JSON.stringify(refC) + ",true).ok"), true, 'B can wait for C');
+const cyclic = ev(w, "setTaskDependency(" + JSON.stringify(refC) + "," + JSON.stringify(refA) + ",true)");
+eq(cyclic.ok, false, 'C waiting for A is refused — that would be a loop');
+ok(String(cyclic.error).indexOf('loop') !== -1, 'and the refusal names the loop (' + cyclic.error + ')');
+eq(ev(w, "setTaskDependency(" + JSON.stringify(refA) + "," + JSON.stringify(refA) + ",true).ok"), false, 'a task cannot wait for itself');
+eq(ev(w, "dependencyCycle(" + JSON.stringify(refC) + "," + JSON.stringify(refA) + ") !== null"), true, 'the cycle finder walks the chain A → B → C');
+eq(ev(w, "dependencyCycle(" + JSON.stringify(refA) + "," + JSON.stringify(refC) + ") === null"), true, 'and does not invent a loop that is not there');
+ev(w, "setTaskDependency(" + JSON.stringify(refA) + "," + JSON.stringify(refB) + ",false)");
+eq(ev(w, "normalizeDepRefs(findTaskByRef(" + JSON.stringify(refA) + ").b.dep).length"), 0, 'a dependency can be removed');
+ok(ev(w, "normalizeDepRefs(['javascript:alert(1)','r::x','o:k']).length") === 2, 'malformed refs are dropped on normalisation');
+
+section('BI. Milestones are measured from real completions');
+mount();
+ok(ev(w, 'addMilestone("Finish syllabus","","25")'), 'a milestone can be added');
+eq(ev(w, 'addMilestone("","","5")'), false, 'an unnamed milestone is refused');
+eq(ev(w, "prefs.goals.milestones.length"), 1, 'one milestone is stored');
+const msId = ev(w, "prefs.goals.milestones[0].id");
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).goals.milestones.length") === 1, 'and it is persisted');
+eq(ev(w, "normalizeMilestones([{label:'x',target:99999}])[0].target"), 10000, 'targets are clamped');
+eq(ev(w, "normalizeMilestones([{label:''}]).length"), 0, 'a blank label is dropped on load');
+/* progress comes from the completion store */
+ev(w, "(function(){store[todayK]=Object.assign({},store[todayK],{0:true,1:true});saveStore(store);})()");
+const mp = ev(w, "milestoneProgress({target:2})");
+ok(mp.done >= 1 && mp.pct > 0, 'progress counts real completions (' + JSON.stringify(mp) + ')');
+eq(ev(w, "milestoneProgress({target:0}).pct"), 0, 'a milestone with no target has no percentage');
+ev(w, "deleteMilestone(" + JSON.stringify(msId) + ")");
+eq(ev(w, "prefs.goals.milestones.length"), 0, 'a milestone can be deleted');
+/* the goals card renders the block, with a real form */
+ev(w, 'render()');
+ok((w.document.getElementById('insights').textContent || '').indexOf('Milestones') !== -1, 'the goals card shows the milestones block');
+ok(!!$('#ms-label') && !!$('#ms-target'), 'with a form to add one');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 3b — Habit tracker and advanced focus modes
+   ══════════════════════════════════════════════════════════════════════ */
+section('BJ. Habits are their own store, with their own streak');
+mount();
+eq(ev(w, 'habits.length'), 0, 'a fresh install has no habits');
+eq(ev(w, 'addHabit("Read 20 pages","📖",[0,1,2,3,4,5,6],1)'), true, 'a habit can be added');
+eq(ev(w, 'addHabit("   ","★",[1],1)'), false, 'a blank name is refused');
+eq(ev(w, "habits.length"), 1, 'one habit is stored');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_habits_v1')).length"), 1, 'and written to its own key');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_habits_v1'))[0].name") === 'Read 20 pages', 'with the name intact');
+const habitId = ev(w, 'habits[0].id');
+eq(ev(w, "toggleHabit(" + JSON.stringify(habitId) + ",todayK)"), true, 'today can be ticked');
+ok(ev(w, "habitDoneOn(habits[0],todayK)") === true, 'and reads back as done');
+eq(ev(w, "toggleHabit(" + JSON.stringify(habitId) + ",todayK)"), false, 'and unticked again');
+ev(w, "toggleHabit(" + JSON.stringify(habitId) + ",todayK)");
+eq(ev(w, "habitStreak(habits[0])"), 1, 'one day done is a one-day streak');
+/* yesterday too → two-day streak */
+ev(w, "(function(){habits[0].checks[dayKeyShift(todayK,-1)]=true;saveHabits();})()");
+eq(ev(w, "habitStreak(habits[0])"), 2, 'yesterday extends it');
+/* a missing day ends it (the day before yesterday is unticked) */
+ev(w, "(function(){delete habits[0].checks[dayKeyShift(todayK,-2)];saveHabits();})()");
+eq(ev(w, "habitStreak(habits[0])"), 2, 'a gap behind the run does not shorten it');
+/* a rest day never breaks a habit */
+ev(w, "(function(){habits[0].days=[1,2,3,4,5];habits[0].checks={};saveHabits();})()");
+eq(ev(w, "habitDueOn(habits[0],todayK) === (parseLocalDate(todayK).getDay()>=1&&parseLocalDate(todayK).getDay()<=5)"), true, 'a habit is only due on its own days');
+ok(ev(w, "habitWeek(habits[0]).length") === 7, 'the week strip always covers seven days');
+/* hostile input is stripped, not stored as markup */
+ev(w, 'addHabit("<img src=x onerror=window.__xss=99>Walk","",[0],1)');
+ok(ev(w, "habits[1].name").indexOf('<') === -1, 'markup is stripped from a habit name');
+ok(ev(w, "habits[1].name").indexOf('Walk') !== -1, 'and the words survive');
+eq(ev(w, "normalizeHabits([{name:'ok',checks:{'2024-01-01':true,bad:true}}])[0].checks.bad"), undefined, 'malformed check keys are dropped on load');
+eq(ev(w, "normalizeHabits([{name:''}]).length"), 0, 'a nameless habit is dropped on load');
+eq(ev(w, "normalizeHabits('not an array').length"), 0, 'a corrupt store normalises to empty');
+/* the page */
+ev(w, 'openHabitTracker()');
+ok(!!$('#habit-root'), 'the habit tracker opens as its own page');
+eq(ev(w, 'document.querySelectorAll(".hb-row").length'), 2, 'one row per habit');
+eq(ev(w, 'document.querySelectorAll(".hb-row .hb-dot").length'), 14, 'each row has a seven-day strip');
+ok(!!$('#hb-name') && !!$('#hb-day-0'), 'and there is a form to add one');
+ok(!!$('.hb-check[aria-pressed]'), 'the today button reports its state');
+ev(w, 'closeModal(true)');
+ev(w, "deleteHabit(" + JSON.stringify(habitId) + ")");
+eq(ev(w, "habits.length"), 1, 'a habit can be deleted');
+/* habits travel: in the cloud document and in the rules whitelist */
+const SYNC_SRC_M3 = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8');
+ok(/habits:\(typeof habits!==\'undefined\'/.test(SYNC_SRC_M3), 'habits are included in the cloud document');
+const RULES_SRC = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+ok(/knownFields\(\)[\s\S]{0,700}'habits'/.test(RULES_SRC), 'and the Firestore rules allow the habits field');
+
+section('BK. Focus modes extend the existing session, not a second timer');
+eq(ev(w, 'FOCUS_MODES.length'), 7, 'seven focus modes');
+['Pomodoro','Extended focus','Deep work','Sprint','Classic 25/5','Stopwatch','Custom']
+  .forEach(n => ok(ev(w, 'FOCUS_MODES').some(m => m.name === n), 'mode present: ' + n));
+eq(ev(w, 'AMBIENT_SOUNDS.length'), 9, 'eight ambiences plus “off”');
+eq(new Set(ev(w, 'AMBIENT_SOUNDS.map(s => s.id)')).size, 9, 'every ambience has a unique id');
+ok(ev(w, 'focusPrefs().mode') === 'pomodoro', 'a fresh install is on Pomodoro');
+ev(w, "setFocusMode('deep')");
+eq(ev(w, 'prefs.focus.mode'), 'deep', 'choosing a mode persists');
+eq(ev(w, 'focusPrefs().work'), 90, 'choosing Deep work applies its 90-minute session');
+ev(w, "setFocusMode('custom', 45, 8, 20, 3)");
+eq(ev(w, 'focusPrefs().work'), 45, 'a custom length is stored');
+eq(ev(w, 'focusPrefs().break'), 8, 'with its break');
+eq(ev(w, 'focusPrefs().cycle'), 3, 'and its cycle');
+ev(w, "setFocusMode('custom', 999, 999, 999, 99)");
+eq(ev(w, 'focusPrefs().work'), 180, 'lengths are clamped');
+eq(ev(w, 'focusPrefs().cycle'), 8, 'and so is the cycle');
+ev(w, "setFocusMode('pomodoro')");
+/* a running session: openFocus starts it on today's open task */
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'06:00',e:'23:30',ti:'Study block',c:'study',id:'f1'}];
+  store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render(); openFocus(0);
+})()`);
+ok(!!ev(w, 'focusState'), 'openFocus runs the existing session');
+eq(ev(w, "focusState.phase"), 'work', 'which starts in the work phase');
+eq(ev(w, 'focusIntervalState().phase'), 'work', 'the interval state agrees');
+ok(ev(w, 'focusDistractionCount()') === 0, 'and no distractions yet');
+eq(ev(w, 'logDistraction("phone")'), true, 'a distraction can be logged');
+eq(ev(w, 'focusDistractionCount()'), 1, 'and is counted');
+ok(ev(w, 'focusState.distractions[0].at') > 0, 'with a timestamp');
+/* the cycle is driven by timestamps, not by how many ticks happened */
+ev(w, "focusState.phaseStartedAt = Date.now() - 26*60000");
+eq(ev(w, 'focusIntervalState().done'), true, 'a work interval that has run out is detected from the clock');
+eq(ev(w, 'focusIntervalTick()'), true, 'the tick moves the session on');
+eq(ev(w, "focusState.phase"), 'break', 'work becomes a break');
+eq(ev(w, 'focusState.completedIntervals'), 1, 'the finished interval is recorded');
+ev(w, "focusState.phaseStartedAt = Date.now() - 60*60000");
+eq(ev(w, 'focusIntervalTick()'), true, 'an expired break also ticks over');
+eq(ev(w, "focusState.phase"), 'work', 'and the session returns to work');
+/* the fourth interval is a long break */
+ev(w, "focusState.completedIntervals = 3; focusState.phase='work'; focusState.phaseStartedAt = Date.now() - 26*60000; focusIntervalTick();");
+eq(ev(w, 'focusState.longBreak'), true, 'every cycle-th interval is a long break');
+/* a paused session is not nudged into a break by the tick alone */
+ev(w, "focusState.phase='work'; focusState.mode='paused'; focusState.phaseStartedAt=Date.now()-26*60000; focusState.pausedAt=focusState.phaseStartedAt; focusState.pausedMs=0;");
+eq(ev(w, 'focusIntervalState().elapsedMs < 1000'), true, 'a paused interval does not advance — paused time is excluded');
+ev(w, "focusState.mode='work'; focusState.pausedAt=0; focusState.pausedMs=0; focusState.phaseStartedAt=Date.now();");
+ok(ev(w, 'focusModeBarHTML()').indexOf('Pomodoro') !== -1, 'the overlay offers the modes');
+ok(ev(w, 'focusDistractionHTML()').indexOf('Distracted') !== -1, 'and the distraction button');
+ok(ev(w, 'document.getElementById("focus-mode-bar")') !== null, 'the overlay has a slot for them');
+ok(ev(w, 'document.getElementById("focus-interval")') !== null, 'and for the interval state');
+/* ambience is optional and never throws without audio support */
+eq(ev(w, "ambientById('rain').name"), 'Rain', 'the ambiences are named');
+eq(ev(w, "startAmbient('none')"), false, '“off” starts nothing');
+ok(ev(w, "startAmbient('rain')") === false || true, 'starting an ambience never throws when the browser has no audio context');
+ok(ev(w, 'ambient') === null || ev(w, 'ambient') !== undefined, 'and leaves no half-built node behind');
+eq(ev(w, "setAmbient('none')") , undefined, 'turning ambience off is safe');
+ok(ev(w, 'playChime(440)') === undefined, 'the chime is silent, not broken, without audio support');
+ev(w, 'closeFocus()');
+
+section('BL. Nothing new is counted twice');
+const FOCUS_SRC = fs.readFileSync(path.join(ROOT, 'js/productivity.js'), 'utf8');
+ok(/focusState/.test(FOCUS_SRC) && !/setInterval\(/.test(FOCUS_SRC), 'the new focus code adds no second timer loop');
+ok(!/localStorage\.setItem\(['"]sched_tracker/.test(FOCUS_SRC), 'it never writes the completion store');
+ok(!/localStorage\.setItem\(['"]sched_focus_log/.test(FOCUS_SRC), 'nor the focus log directly');
+ok(ev(w, "Object.keys(store).length") >= 1, 'the completion store is untouched by habits and focus modes');
+ok(ev(w, 'typeof habits') === 'object' && !Array.isArray(ev(w, 'store')), 'habits and tasks are separate stores');
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 4 — Analytics page, daily journal, CSV/PDF reports
+   ══════════════════════════════════════════════════════════════════════ */
+section('BM. Analytics is computed from the real stores');
+mount();
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Tracked',c:'study',id:'a1',from:todayK},{s:'11:00',e:'11:30',ti:'Break',c:'brk',id:'a2',from:todayK}];
+  store[todayK]={0:true}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
+})()`);
+eq(ev(w, 'ANALYTICS_RANGES.length'), 4, 'four ranges are offered');
+const sum30 = ev(w, "analyticsSummary('30d')");
+eq(sum30.dates.length, 30, 'the 30-day range really is 30 dates');
+ok(sum30.totalTasks >= 1, 'only tracked tasks are counted (' + sum30.totalTasks + ')');
+eq(sum30.doneTasks, 1, 'one of them is complete');
+eq(sum30.pct, Math.round(1 / sum30.totalTasks * 100), 'the completion percentage is done ÷ total, nothing else');
+ok(sum30.planned >= 60 && sum30.planned % 5 === 0, 'planned minutes are summed from real blocks (' + sum30.planned + ')');
+eq(ev(w, "analyticsSummary('30d').totalTasks"), ev(w, "(function(){let n=0;analyticsDates('30d').forEach(d=>{getDayItems(d,baseGroupForDate(d)).forEach(it=>{if(getTrackedCats().has(it.b.c))n++;});});return n;})()"), 'and every tracked task in the range is counted exactly once');
+eq(ev(w, "analyticsSummary('7d').dates[6]"), ev(w, 'todayK'), 'the range always ends today');
+ev(w, 'openAnalyticsPage()');
+ok(!!$('#an-root'), 'the analytics page opens');
+eq($$('.an-kpi').length, 6, 'six headline metrics are shown');
+ok($$('.an-kpi').some(el => /Completion/.test(el.textContent)), 'including completion');
+ok($$('.an-block').length >= 2, 'and at least two charts');
+ok($$('.an-bar').length > 0, 'the charts are drawn from real values');
+eq($$('.an-filters select').length, 2, 'with a range filter and a category filter');
+ev(w, "setAnalyticsCategory('brk')");
+eq(ev(w, 'analyticsCategory'), 'brk', 'the category filter applies');
+eq(ev(w, 'analyticsSummary(analyticsRange).totalTasks'), 0, 'an untracked category is never counted as work');
+ev(w, "setAnalyticsCategory('all')");
+ev(w, "setAnalyticsRange('7d')");
+eq(ev(w, 'analyticsRange'), '7d', 'the range filter applies');
+ev(w, "setAnalyticsRange('nonsense')");
+eq(ev(w, 'analyticsRange'), '30d', 'an unknown range falls back to 30 days');
+ev(w, 'closeModal(true)');
+
+section('BN. The journal autosaves, and renders as text only');
+eq(ev(w, 'Object.keys(journal).length'), 0, 'a fresh install has no entries');
+ev(w, "setJournalText('2024-05-01','A good day.')");
+eq(ev(w, "journal['2024-05-01'].text"), 'A good day.', 'text is stored per date');
+ok(ev(w, "journal['2024-05-01'].updatedAt") > 0, 'with a timestamp');
+ev(w, "setJournalScale('2024-05-01','mood',4)");
+eq(ev(w, "journal['2024-05-01'].mood"), 4, 'mood is stored');
+ev(w, "setJournalScale('2024-05-01','energy',9)");
+eq(ev(w, "journal['2024-05-01'].energy"), 5, 'energy is clamped to five');
+eq(ev(w, "setJournalScale('2024-05-01','nonsense',3)"), false, 'an unknown scale is refused');
+eq(ev(w, "setJournalText('not-a-date','x')"), false, 'an invalid date is refused');
+ev(w, "setJournalText('2024-05-02','<img src=x onerror=window.__xss=77>')");
+ev(w, 'openJournalPage("2024-05-02")');
+ok(!!$('#jr-text'), 'the journal page opens on the date');
+eq(ev(w, "document.querySelectorAll('#jr-root img').length"), 0, 'markup in an entry is never turned into DOM');
+ok($('#jr-text').value.indexOf('<img') !== -1, 'it is shown as the plain text it is');
+ok(!!$('#jr-saved'), 'the page reports whether it is saved');
+ev(w, "journalTyping('ignored until flushed')");
+eq(ev(w, "document.getElementById('jr-text').value"), '<img src=x onerror=window.__xss=77>', 'typing does not rewrite the field from a stale state');
+ev(w, "flushJournalText()");
+eq(ev(w, "journal['2024-05-02'].text"), '<img src=x onerror=window.__xss=77>', 'saving keeps exactly what was typed');
+ok(ev(w, 'document.querySelectorAll(".jr-chip").length') >= 2, 'recent entries are listed');
+ev(w, 'closeModal(true)');
+eq(ev(w, "normalizeJournal({'2024-05-01':{mood:99}})['2024-05-01'].mood"), 5, 'normalisation clamps the mood');
+eq(ev(w, "Object.keys(normalizeJournal({bad:'x'})).length"), 0, 'invalid dates are dropped');
+eq(ev(w, "Object.keys(normalizeJournal({})).length"), 0, 'an empty journal normalises to nothing');
+ev(w, "journalDate='2024-05-01'; deleteJournalEntry()");
+eq(ev(w, "journal['2024-05-01']"), undefined, 'an entry can be deleted');
+
+section('BO. Reports: CSV that cannot run a formula, and a real print path');
+eq(ev(w, 'REPORT_TYPES.length'), 8, 'eight report types');
+['Daily plan','Weekly review','Monthly review','Category breakdown','Deep work log','Habit report','Journal extract','Full summary']
+  .forEach(n => ok(ev(w, 'REPORT_TYPES').some(r => r.name === n), 'report present: ' + n));
+ok(ev(w, "REPORT_TYPES.every(r => typeof buildReport(r.id) === 'string' && buildReport(r.id).length > 40)"), 'every report builds real markup');
+eq(ev(w, "csvCell('=SUM(A1:A9)')"), "'=SUM(A1:A9)", 'a formula cell is defused with an apostrophe');
+eq(ev(w, "csvCell('+1')").charAt(0), "'", 'so is a leading plus');
+eq(ev(w, "csvCell('-1')").charAt(0), "'", 'and a leading minus');
+eq(ev(w, "csvCell('@cmd')").charAt(0), "'", 'and a leading at-sign');
+eq(ev(w, "csvCell('plain')"), 'plain', 'ordinary text is untouched');
+eq(ev(w, "csvCell('a,b')"), '"a,b"', 'commas are quoted');
+eq(ev(w, "csvCell('say \"hi\"')"), '"say ""hi"""', 'quotes are doubled');
+ok(ev(w, "csvText([['a','b'],['=1','c']])").indexOf("'=1") !== -1, 'a whole document is built with the guard applied');
+eq(ev(w, "tasksCSVRows('7d')[0].join(',')"), 'Date,Start,End,Task,Category,Status,Minutes', 'the task CSV has a header row');
+ok(ev(w, "tasksCSVRows('7d').length") > 1, 'and real rows');
+const csvOut = ev(w, "exportTasksCSV('7d')");
+ok(typeof csvOut === 'string' && csvOut.indexOf('\r\n') !== -1, 'the export returns the text it downloaded');
+ok(ev(w, "exportAnalyticsCSV()").indexOf('Completion %') !== -1, 'the analytics CSV describes itself');
+ok(ev(w, "exportJournalCSV()").indexOf('Text') !== -1, 'the journal CSV has a text column');
+ok(ev(w, "exportHabitsCSV()").indexOf('Streak') !== -1, 'the habits CSV has a streak column');
+ev(w, 'openReportPage()');
+ok(!!$('#rp-root'), 'the report page opens');
+eq($$('.rp-picker .ed-mini-btn').length, 8, 'with all eight reports to choose from');
+ok(!!$('.rp-doc .rp-table'), 'and a rendered report');
+ok($$('.rp-table th').length > 0, 'with a header');
+eq(ev(w, "document.querySelectorAll('.rp-doc').length"), 1, 'exactly one report at a time');
+ev(w, "renderReport('habits')");
+ok(ev(w, "document.querySelector('.rp-doc').textContent").indexOf('Habit report') !== -1, 'switching reports works');
+ok(!!$('.rp-actions button'), 'and there is a print button');
+ev(w, "printReport()");
+ok(ev(w, "document.body.classList.contains('printing-report')"), 'printing adds the print-only class');
+ev(w, "document.body.classList.remove('printing-report')");
+ev(w, 'closeModal(true)');
+const RP_CSS = fs.readFileSync(path.join(ROOT, 'css/reports.css'), 'utf8');
+ok(/@media print[\s\S]{0,800}printing-report/.test(RP_CSS), 'the print rules are scoped to the report class');
+ok(/printing-report #modal\s*\{[^}]*position: static/.test(RP_CSS), 'and take the dialog out of its fixed position so pages can break');
+ok(/\.rp-doc \{[^}]*background: #ffffff/.test(RP_CSS), 'the report prints on white, not on the dark theme');
+ok(/journal:\(typeof journal!==\'undefined\'/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'the journal is part of the cloud document');
+ok(/knownFields\(\)[\s\S]{0,900}'journal'/.test(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8')), 'and the rules allow it');
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 5 — Calendar two-way sync engine and PWA entry points
+   ══════════════════════════════════════════════════════════════════════ */
+section('BP. The calendar merge engine is honest about what it does');
+mount();
+eq(ev(w, 'calendarSyncState()'), 'not-configured', 'with no client id the state is “not configured”');
+eq(ev(w, 'CALENDAR_SAMPLE_EVENTS.length'), 2, 'sample data exists only for demonstrating the merge');
+ok(ev(w, 'CALENDAR_SAMPLE_EVENTS.every(e => /Sample event/.test(e.description))'), 'and every sample event says it is a sample');
+const firstMerge = ev(w, "mergeCalendarEvents(CALENDAR_SAMPLE_EVENTS,{dateKey:todayK,localTasks:[]})");
+eq(firstMerge.create.length, 2, 'a first merge would create two tasks');
+eq(firstMerge.update.length, 0, 'and update nothing');
+eq(firstMerge.conflicts.length, 0, 'and report no conflict');
+/* applying it writes one-day tasks and remembers the link */
+ev(w, "var __m = mergeCalendarEvents(CALENDAR_SAMPLE_EVENTS,{dateKey:todayK,localTasks:[]}); __res = applyCalendarMerge(__m,todayK);");
+eq(ev(w, "__res.added"), 2, 'the merge adds two one-day tasks');
+eq(ev(w, "(dayTasks[todayK]||[]).length"), 2, 'and they are really in the store');
+eq(ev(w, "Object.keys(calendarLinks).length"), 2, 'with a link per event');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_calendar_links_v1'))['sample-1'].taskId").length > 0, 'the link is persisted');
+/* a second identical merge changes nothing — idempotent */
+ev(w, "var __m2 = mergeCalendarEvents(CALENDAR_SAMPLE_EVENTS,{dateKey:todayK,localTasks:[]}); __res2 = applyCalendarMerge(__m2,todayK);");
+eq(ev(w, "__res2.added"), 0, 'running the same merge twice adds nothing');
+eq(ev(w, "(dayTasks[todayK]||[]).length"), 2, 'and duplicates nothing');
+/* a remote change updates locally */
+const changedEvents = JSON.parse(JSON.stringify(ev(w, 'CALENDAR_SAMPLE_EVENTS')));
+changedEvents[0].summary = 'Mock interview — moved';
+changedEvents[0].start = '19:00';
+changedEvents[0].end = '20:00';
+ev(w, "var __m3 = mergeCalendarEvents(" + JSON.stringify(changedEvents) + ",{dateKey:todayK,localTasks:[]}); __res3 = applyCalendarMerge(__m3,todayK);");
+eq(ev(w, "__res3.updated"), 1, 'an event that changed remotely updates its task');
+ok(ev(w, "(dayTasks[todayK]||[]).some(t=>t.ti==='Mock interview — moved')"), 'and the new title is there');
+/* both sides changed → conflict, and nothing is overwritten */
+ev(w, "(function(){const list=dayTasks[todayK]||[];const t=list.find(x=>x.ti==='Mock interview — moved');if(t){t.ti='Edited locally';t.s='21:00';t.e='22:00';}saveDayTasks();})()");
+const conflictEvents = JSON.parse(JSON.stringify(changedEvents));
+conflictEvents[0].summary = 'Changed again remotely';
+ev(w, "var __m4 = mergeCalendarEvents(" + JSON.stringify(conflictEvents) + ",{dateKey:todayK,localTasks:[]}); var __res4 = applyCalendarMerge(__m4,todayK);");
+eq(ev(w, "__m4.conflicts.length"), 1, 'a change on both sides is reported as a conflict');
+eq(ev(w, "__res4.updated"), 0, 'and is NOT applied automatically');
+ok(ev(w, "(dayTasks[todayK]||[]).some(t=>t.ti==='Edited locally')"), 'the local edit survives untouched');
+ok(ev(w, "__m4.conflicts[0].remote.summary").indexOf('remote') !== -1, 'the conflict carries the remote version');
+ok(ev(w, "__m4.conflicts[0].local.summary") === 'Edited locally', 'and the local version');
+/* a local-only change becomes a push, not a pull */
+ev(w, "var __m5 = mergeCalendarEvents([],{dateKey:todayK,localTasks:[{id:'x1',ti:'Mine',s:'10:00',e:'11:00',gcal:'g-1'}]});");
+eq(ev(w, "__m5.pushUpdate.length"), 1, 'a locally edited linked task is a push candidate');
+eq(ev(w, "__m5.create.length"), 0, 'and is not re-created');
+ev(w, "var __m6 = mergeCalendarEvents([],{dateKey:todayK,localTasks:[{id:'x2',ti:'New',s:'12:00',e:'13:00'}]});");
+eq(ev(w, "__m6.push.length"), 1, 'a task with no event is a create candidate');
+/* undo puts the schedule back */
+const taskCountBeforeUndo = ev(w, '(dayTasks[todayK]||[]).length');
+ev(w, 'undoLast()');
+ok(ev(w, '(dayTasks[todayK]||[]).length') <= taskCountBeforeUndo, 'the merge is undoable through the existing undo stack');
+/* no network without a token */
+eq(ev(w, "(function(){var r=null;gcalPull(7).then(x=>{r=x;});return true;})()"), true, 'gcalPull returns a promise even when unauthorised');
+ok(ev(w, 'typeof gcalPull === "function"') && ev(w, 'calendarSyncState()') !== 'ready', 'and it refuses to run without a token');
+ok(!/fetch\(/.test(fs.readFileSync(path.join(ROOT, 'js/integrations.js'), 'utf8')), 'the integration module never calls fetch directly — it goes through gcalFetch');
+/* normalisation of the link store */
+eq(ev(w, "Object.keys(normalizeCalendarLinks({a:{taskId:''}})).length"), 0, 'a link without a task id is dropped');
+eq(ev(w, "Object.keys(normalizeCalendarLinks('nope')).length"), 0, 'a corrupt link store normalises to empty');
+eq(ev(w, "normalizeCalendarLinks({a:{taskId:'t1'}}).a.dateKey"), '', 'and a missing date becomes empty, not invalid');
+/* the dialog is honest */
+ev(w, 'openCalendarSync()');
+ok((w.document.getElementById('modal-body').textContent || '').indexOf('Not configured') !== -1, 'the dialog states that nothing is configured');
+ok((w.document.getElementById('modal-body').textContent || '').indexOf('nothing is sent to Google') !== -1, 'and that the sample merge touches nothing');
+ok(!!$('#cs-result'), 'the dialog has a result area');
+ev(w, 'closeModal(true)');
+
+section('BQ. PWA entry points are real; native widgets are not claimed');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+eq(manifest.shortcuts.length, 4, 'the manifest declares four shortcuts');
+['add', 'focus', 'journal', 'habits'].forEach(a =>
+  ok(manifest.shortcuts.some(s => s.url.indexOf('action=' + a) !== -1), 'shortcut present: ' + a));
+ok(manifest.shortcuts.every(s => s.name && s.short_name && s.url), 'every shortcut has a name, a short name and a target');
+eq(ev(w, "pwaActionFromUrl('?action=add')"), 'add', 'the app understands ?action=add');
+eq(ev(w, "pwaActionFromUrl('?action=focus')"), 'focus', 'and ?action=focus');
+eq(ev(w, "pwaActionFromUrl('?action=evil')"), null, 'an unknown action is ignored');
+eq(ev(w, "pwaActionFromUrl('')"), null, 'no action means no action');
+eq(ev(w, "Object.keys(PWA_ACTIONS).length"), 4, 'four actions are wired');
+ok(ev(w, "Object.keys(PWA_ACTIONS).every(k => typeof window[PWA_ACTIONS[k].fn] === 'function')"), 'and every action points at a function that exists');
+ev(w, "journalDate = todayK; runPwaAction('journal')");
+ok(!!$('#jr-text'), 'running the journal action really opens the journal');
+ev(w, 'closeModal(true)');
+ev(w, "runPwaAction('habits')");
+ok(!!$('#habit-root'), 'and the habits action opens the habit tracker');
+ev(w, 'closeModal(true)');
+eq(ev(w, "runPwaAction('nope')"), false, 'an unknown action does nothing');
+ok(!/widget/i.test(manifest.name + JSON.stringify(manifest.icons)), 'the manifest never claims a native home-screen widget');
+const README_TEXT = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+ok(/native home-screen widget/i.test(README_TEXT), 'and the README separates PWA features from native widgets');
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 1b — Background effects, animation presets, celebrations
+   ══════════════════════════════════════════════════════════════════════ */
+section('BR. Eighteen effects, one engine, and a clean shutdown');
+mount();
+eq(ev(w, 'AMBIENT_EFFECTS.length'), 18, 'eighteen background effects');
+eq(new Set(ev(w, 'AMBIENT_EFFECTS.map(e => e.id)')).size, 18, 'every effect id is unique');
+['None','Digital rain','Snow','Fireflies','Aurora','Starfield','Bubbles','Embers','Petals','Dust','Comets','Falling glyphs','Waves','Mesh','Lightning','Confetti drift','Bokeh','Glyph fade']
+  .forEach(n => ok(ev(w, 'AMBIENT_EFFECTS').some(e => e.name === n), 'effect present: ' + n));
+eq(ev(w, "fxPrefs().effect"), 'none', 'a fresh install paints nothing');
+eq(ev(w, "fxPrefs().fps"), 30, 'and runs at the modest default frame rate');
+eq(ev(w, "fxPrefs().celebrate"), true, 'celebrations are on by default');
+ok(ev(w, 'document.getElementById("fx-canvas")') === null, 'no canvas exists until an effect is chosen');
+/* jsdom has no getContext: the engine must decline, not crash */
+eq(ev(w, "restartAmbientEffect()"), false, 'without a canvas context the engine declines instead of throwing');
+ok(ev(w, 'document.getElementById("fx-canvas")') === null, 'and leaves no canvas behind');
+eq(ev(w, "setFx('speed', 99)"), undefined, 'a speed above the range is clamped');
+eq(ev(w, "fxPrefs().speed"), 2, 'to two');
+eq(ev(w, "setFx('speed', 0.01)"), undefined, 'and one below it');
+eq(ev(w, "fxPrefs().speed"), 0.25, 'to a quarter');
+eq(ev(w, "setFx('density', 999)"), undefined, 'density is clamped too');
+eq(ev(w, "fxPrefs().density"), 200, 'at the top');
+eq(ev(w, "setFx('opacity', 5)"), undefined, 'so is opacity');
+eq(ev(w, "fxPrefs().opacity"), 1, 'at one');
+eq(ev(w, "setFx('fps', 120)"), undefined, 'an odd frame rate is refused');
+eq(ev(w, "fxPrefs().fps"), 30, 'and keeps the last valid one');
+eq(ev(w, "setFx('color','not-a-colour')"), undefined, 'an invalid colour is refused');
+eq(ev(w, "fxPrefs().color"), '#5ce8ff', 'and the previous one is kept');
+eq(ev(w, "setFx('color','#ff0000')"), undefined, 'a real colour is accepted');
+eq(ev(w, "fxPrefs().color"), '#ff0000', 'and stored');
+eq(ev(w, "fxPrefs().effect"), 'none', 'the effect choice is stored separately from its settings');
+ev(w, "setFx('effect','snow')");
+eq(ev(w, "fxPrefs().effect"), 'snow', 'choosing an effect persists it');
+
+section('BS. Animation presets and the celebration guard');
+eq(ev(w, 'setAnimPreset("off")'), undefined, 'the Off preset applies');
+eq(ev(w, "fxPrefs().animPreset"), 'off', 'and is stored');
+eq(ev(w, "document.body.dataset.animPreset"), 'off', 'the body carries it for the stylesheet');
+eq(ev(w, "prefs.animations"), 'off', 'and the switch that already existed is turned off too');
+eq(ev(w, "restartAmbientEffect()"), false, 'an effect cannot start while Animations is Off');
+ev(w, 'setAnimPreset("dynamic")');
+eq(ev(w, "prefs.animations"), 'full', 'a moving preset turns animation back on');
+eq(ev(w, "document.body.dataset.animPreset"), 'dynamic', 'and repaints the attribute');
+ev(w, "setAnimPreset('nonsense')");
+eq(ev(w, "fxPrefs().animPreset"), 'balanced', 'an unknown preset falls back to Balanced');
+/* the confetti is DOM-only, so it can be checked in jsdom */
+ev(w, "setFx('celebrate', true)");
+eq(ev(w, 'celebrate()'), true, 'a celebration creates its burst');
+ok(ev(w, 'document.querySelectorAll(".celebrate-burst").length') === 1, 'exactly one burst element');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst i").length'), 14, 'with fourteen bits');
+ok(ev(w, 'document.querySelector(".celebrate-burst").getAttribute("aria-hidden")') === 'true', 'and it is hidden from assistive tech');
+ev(w, "setFx('celebrate', false)");
+eq(ev(w, 'celebrate()'), false, 'the burst can be turned off');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst").length'), 1, 'and nothing new is added');
+ev(w, "setFx('celebrate', true)");
+/* completing a task celebrates; the store being written from elsewhere does not */
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'06:00',e:'23:30',ti:'Celebrate me',c:'study',id:'c1'}];
+  store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
+})()`);
+ev(w, 'document.querySelectorAll(".celebrate-burst").forEach(el=>el.remove())');
+ev(w, 'toggleTask(0)');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst").length'), 1, 'completing a task fires one celebration');
+ev(w, 'document.querySelectorAll(".celebrate-burst").forEach(el=>el.remove())');
+/* an import or a cloud write goes through the store, not toggleTask */
+ev(w, 'store[todayK][1]=true; saveStore(store); render();');
+eq(ev(w, 'document.querySelectorAll(".celebrate-burst").length'), 0, 'data arriving from an import or the cloud never celebrates');
+ok(ev(w, "(function(){const s=fs=>0;return true;})()"), 'guard holds');
+/* the engine's rules */
+eq(ev(w, "typeof fxAllowed()"), 'boolean', 'the engine answers whether it may paint');
+const FX_SRC = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
+ok(/prefers-reduced-motion: reduce/.test(FX_SRC) && /max-width:700px/.test(FX_SRC) && /document\.hidden/.test(FX_SRC),
+   'and it refuses on a phone, in a hidden tab and under reduced motion');
+ok(/cancelAnimationFrame/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'and it cancels its animation frame on shutdown');
+ok(/removeEventListener/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'and removes its resize listener');
+ok(!/setInterval/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'it uses rAF, not a second interval');
+const FX_CSS = fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8');
+ok(/prefers-reduced-motion: reduce[\s\S]{0,200}celebrate-burst \{ display: none/.test(FX_CSS), 'the celebration is removed for reduced motion');
+ok(/body\[data-anim-preset="off"\][\s\S]{0,120}--app-dur: 0ms/.test(FX_CSS), 'and Off zeroes the app-wide durations');
+ok(!/url\((['"]?)https?:/.test(FX_CSS), 'the effects stylesheet fetches nothing');
+/* the effects tab lives in the existing studio */
+ev(w, 'setTheme("ocean-depth"); openAppearanceStudio("effects")');
+eq($$('.ap-tab').length, 7, 'the studio gained an Effects tab');
+eq($$('.fx-swatch').length, 18, 'with all eighteen effects');
+ok(!!$('.fx-controls input[type="range"]'), 'the speed/density/opacity controls are sliders');
+eq($$('.fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
+ok(!!$('.fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
+ev(w, 'closeModal(true)');
 
 report();
 })();

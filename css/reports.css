@@ -1,0 +1,77 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   reports.css — Milestone 4: analytics page, journal, printable reports
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── analytics ─────────────────────────────────────────────────────────── */
+.an-body { display: flex; flex-direction: column; gap: 14px; }
+.an-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.an-field { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--app-dim, #8aa6c2); }
+.an-field select { min-height: 34px; }
+.an-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 8px; }
+.an-kpi { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--app-border, rgba(255,255,255,0.10));
+  background: rgba(255,255,255,0.03); display: flex; flex-direction: column; gap: 2px; }
+.an-kpi-l { font-size: 9px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.an-kpi-v { font-family: 'Orbitron', sans-serif; font-size: 17px; }
+.an-kpi-s { font-size: 10px; color: var(--app-dim, #8aa6c2); line-height: 1.35; }
+.an-block { display: flex; flex-direction: column; gap: 8px; }
+.an-title { font-family: 'Orbitron', sans-serif; font-size: 9.5px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--app-accent, #5ce8ff); }
+.an-bars { display: flex; gap: 4px; align-items: flex-end; min-height: 74px; overflow-x: auto; padding-bottom: 2px; }
+.an-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-width: 22px; flex: 1 1 0; }
+.an-bar { width: 100%; max-width: 34px; border-radius: 4px 4px 0 0;
+  background: linear-gradient(135deg, var(--app-accent, #5ce8ff), var(--app-accent-2, #2aaa8e)); opacity: 0.8; }
+.an-bar-l { font-size: 8.5px; color: var(--app-dim, #8aa6c2); white-space: nowrap; }
+.an-empty, .an-note { font-size: 11px; color: var(--app-dim, #8aa6c2); margin: 0; line-height: 1.5; }
+
+/* ── journal ───────────────────────────────────────────────────────────── */
+.jr-body { display: flex; flex-direction: column; gap: 10px; }
+.jr-top { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.jr-date { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--app-dim, #8aa6c2); }
+.jr-date input { min-height: 34px; }
+.jr-saved { font-size: 10.5px; color: var(--app-dim, #8aa6c2); }
+.jr-scale { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.jr-scale-l { font-size: 11px; color: var(--app-dim, #8aa6c2); min-width: 52px; }
+.jr-dot { min-width: 34px; min-height: 32px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 11px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); background: rgba(255,255,255,0.04);
+  color: var(--app-text, #dbeafe); }
+.jr-dot.on { border-color: var(--app-accent, #5ce8ff); background: rgba(92,232,255,0.14); color: var(--app-accent, #5ce8ff); }
+.jr-clear { font-size: 10px; background: none; border: 0; color: var(--app-dim, #8aa6c2); cursor: pointer; text-decoration: underline; }
+.jr-text-label { font-size: 10px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.jr-text { width: 100%; min-height: 150px; resize: vertical; font: inherit; font-size: 13px; line-height: 1.55;
+  padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.04); color: var(--app-text, #dbeafe);
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); }
+.jr-text:focus-visible { outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 1px; }
+.jr-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.jr-count { font-size: 10.5px; color: var(--app-dim, #8aa6c2); margin-right: auto; }
+.jr-recent { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.jr-recent-t { font-size: 9.5px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); width: 100%; }
+.jr-chip { font-size: 10.5px; padding: 6px 9px; border-radius: 999px; cursor: pointer; min-height: 30px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); background: rgba(255,255,255,0.04);
+  color: var(--app-text, #dbeafe); }
+
+/* ── reports ───────────────────────────────────────────────────────────── */
+.rp-picker { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.rp-note { font-size: 10.5px; color: var(--app-dim, #8aa6c2); margin: 0 0 10px; line-height: 1.5; }
+.rp-body { display: flex; flex-direction: column; gap: 10px; }
+.rp-actions { display: flex; gap: 8px; }
+.rp-doc { background: #ffffff; color: #111111; padding: 18px; border-radius: 10px; }
+.rp-head h1 { font-family: 'Orbitron', sans-serif; font-size: 16px; margin: 0 0 4px; color: #111; }
+.rp-head p { margin: 0; font-size: 11.5px; color: #333; }
+.rp-meta { color: #666 !important; font-size: 10px !important; margin-top: 3px !important; }
+.rp-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 11px; color: #111; }
+.rp-table th, .rp-table td { border-bottom: 1px solid #ddd; padding: 5px 6px; text-align: left; vertical-align: top; }
+.rp-table th { background: #f2f4f7; font-size: 10px; letter-spacing: 0.4px; text-transform: uppercase; color: #333; }
+.rp-table td:nth-child(n+3) { overflow-wrap: anywhere; }
+
+/* Printing: only the report is on the page. Everything else — the app shell, the
+   dialog chrome, the buttons — is hidden so "Save as PDF" yields the report. */
+@media print {
+  body.printing-report > *:not(#modal) { display: none !important; }
+  body.printing-report #modal { position: static !important; background: #fff !important; padding: 0 !important; }
+  body.printing-report .modal-panel { position: static !important; max-height: none !important; overflow: visible !important;
+    background: #fff !important; color: #111 !important; border: 0 !important; box-shadow: none !important; width: auto !important; }
+  body.printing-report .modal-head, body.printing-report .rp-picker, body.printing-report .rp-note,
+  body.printing-report .rp-actions { display: none !important; }
+  body.printing-report .rp-doc { padding: 0 !important; border-radius: 0 !important; }
+  body.printing-report .rp-table { page-break-inside: auto; }
+  body.printing-report .rp-table tr { page-break-inside: avoid; }
+}

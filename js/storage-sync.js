@@ -127,7 +127,10 @@ function cloudDocSizeBytes(){
       scoreArchive:scoreArchive, lateMarks:lateMarks, quote:getQuoteState(),
       prefs:prefs, templates:templates, reminders:reminders, skipped:skipped,
       pins:pins, focusLog:focusLog, streakRecords:streakRecords, freezes:freezes,
-      ticksPacked:ticksPacked, historyMeta:historyMeta
+      ticksPacked:ticksPacked, historyMeta:historyMeta,
+      habits:(typeof habits!=='undefined'?habits:[]),
+    journal:(typeof journal!=='undefined'?journal:{}),
+    journal:(typeof journal!=='undefined'?journal:{})
     };
     return utf8Bytes(JSON.stringify(probe));
   }catch(e){return 0;}
@@ -270,6 +273,17 @@ function applyCloudDataInner(data){
      simply has no packed history and keeps whatever this device already has). */
   if(data.ticksPacked&&typeof data.ticksPacked==='object'&&!Array.isArray(data.ticksPacked)){ticksPacked=normalizePackedTicks(data.ticksPacked);savePackedTicks();}
   if(data.historyMeta!==undefined){historyMeta=normalizeHistoryMeta(data.historyMeta);saveHistoryMeta();}
+  /* Milestone 3b: habits are additive too — an older document has none, and
+     "absent" leaves this device's habits exactly as they are. */
+  if(Array.isArray(data.habits)&&typeof normalizeHabits==='function'){
+    habits=normalizeHabits(data.habits);
+    try{lsSet('sched_habits_v1',JSON.stringify(habits));}catch(e){}
+    if(typeof renderHabitTracker==='function') renderHabitTracker();
+  }
+  if(data.journal&&typeof data.journal==='object'&&typeof normalizeJournal==='function'){
+    journal=normalizeJournal(data.journal);
+    try{lsSet('sched_journal_v1',JSON.stringify(journal));}catch(e){}
+  }
   if(typeof viewK!=='undefined' && viewK!==todayK) active=baseGroupForDate(viewK);
   if(!D[active]||!dayGroups[active]) active=todayDayType;
 }
@@ -471,6 +485,9 @@ function buildInitialCloudDoc(){
     // Round 20: checklist ticks travel with the account like the text they belong to.
     checkStates:checkStates,
     focusLog:focusLog,
+    // Milestone 3b: habits travel with the account like the rest.
+    habits:(typeof habits!=='undefined'?habits:[]),
+    journal:(typeof journal!=='undefined'?journal:{}),
     streakRecords:streakRecords,
     freezes:freezes,
     // Round-17 history thinning: scores stay in scoreArchive, packed detail here.
@@ -551,7 +568,8 @@ function confirmRestoreDeviceBackup(){
     ['lateMarks','sched_late_marks_v1'],['prefs','sched_prefs_v1'],['templates','sched_templates_v1'],
     ['reminders','sched_reminders_v1'],['skipped','sched_skipped_v1'],['pins','sched_pins_v1'],
     ['focusLog','sched_focus_log_v1'],['streakRecords','sched_streak_records_v1'],['freezes','sched_freezes_v1'],
-    ['quote','mc_quote_state_v1'],['ticksPacked','sched_ticks_packed_v1'],['historyMeta','sched_history_meta_v1']];
+    ['quote','mc_quote_state_v1'],['ticksPacked','sched_ticks_packed_v1'],['historyMeta','sched_history_meta_v1'],
+    ['habits','sched_habits_v1'],['journal','sched_journal_v1']];
   APP_LOCAL_KEYS.forEach(k=>{
     if(k==='sched_pending_writes_v1'||k==='sched_sync_meta_v1'||k===LOCAL_OWNER_KEY||k==='sched_snapshots_v1') return;
     if(typeof b.data[k]==='string'){try{lsSet(k,b.data[k]);}catch(e){}}

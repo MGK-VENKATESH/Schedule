@@ -82,8 +82,24 @@ function init(){
   if(window.visualViewport) window.visualViewport.addEventListener('resize',resetPageZoomIfOut);
   healDialogState();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) healDialogState();});
+  /* Milestone 3: stable ids are minted IN MEMORY at boot — never written on
+     boot, so an untouched install keeps its stored bytes exactly as they were.
+     The structured-subtask upgrade happens the first time a task is edited. */
+  try{ if(typeof ensureBlockIds==='function') ensureBlockIds(); }catch(e){}
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
   applyDashboardLayout();
+  try{ if(typeof initBlockDrag==='function') initBlockDrag(); }catch(e){}
+  /* Milestone 1b: start the chosen background effect (a no-op unless one is set) */
+  try{ if(typeof restartAmbientEffect==='function') restartAmbientEffect(); }catch(e){}
+  try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
+  /* Milestone 5: a manifest shortcut arrives as ?action=… and opens exactly one
+     sheet, then the parameter is removed so a refresh does not repeat it. */
+  try{
+    if(typeof pwaActionFromUrl==='function'){
+      const act=pwaActionFromUrl();
+      if(act) setTimeout(()=>{ if(!runPwaAction(act)) {} },120);
+    }
+  }catch(e){}
   refreshSyncChip();
   registerServiceWorker();
   scheduleQuoteCheck();
@@ -107,6 +123,14 @@ function init(){
   }catch(e){}
   /* Round 30: the dialog is operable from the keyboard (Escape / Tab / focus). */
   document.addEventListener('keydown',modalKeydown);
+  /* Milestone 1: system and scheduled appearance modes re-resolve on a timer,
+     so a theme can change with the light without the user touching anything. */
+  try{ if(typeof appearanceAutoTick==='function') setInterval(appearanceAutoTick,60000); }catch(e){}
+  /* Milestone 2: Ctrl/⌘+K opens the command palette from anywhere, including
+     inside a dialog (the palette then replaces it). */
+  document.addEventListener('keydown',function(e){
+    if(typeof paletteKeyHandler==='function') paletteKeyHandler(e);
+  });
   setInterval(tick,1000);
   /* Round 30: no work at all while the tab is hidden — a phone in a pocket used
      to re-render the whole dashboard every 30 s, and render() itself now skips

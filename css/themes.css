@@ -1,0 +1,366 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   themes.css — the appearance layer (Milestone 1)
+
+   Nothing here does anything until the body carries data-appearance="themed".
+   That is deliberate: the shipped look is preserved byte-for-byte as the
+   "Legacy" preset, so nobody is forced into the new design and no existing rule
+   in styles.css had to be rewritten to make room (bug #9 of the audit — the
+   cascade stays owned).
+
+   Colours arrive as CSS custom properties set by js/appearance.js on <html>;
+   this file only says WHICH surface reads WHICH variable.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* defaults double as the Legacy palette, so a themed preset that leaves a
+     value out still lands on something that matches the app */
+  --app-bg: #041226;
+  --app-bg-2: #071b34;
+  --app-surface: rgba(8, 22, 52, 0.94);
+  --app-surface-2: rgba(10, 26, 58, 0.92);
+  --app-panel: #050f28;
+  --app-text: #dbeaf7;
+  --app-dim: #8aa6c2;
+  --app-border: rgba(255, 255, 255, 0.10);
+  --app-accent: #5ce8ff;
+  --app-accent-2: #2aaa8e;
+  --app-ok: #2adc9e;
+  --app-warn: #e0a75c;
+  --app-bad: #e0798f;
+  --app-shadow: rgba(0, 0, 30, 0.55);
+  --app-scrim: rgba(1, 5, 18, 0.80);
+  --app-radius: 18px;
+  --app-radius-sm: 11px;
+  --app-border-w: 1px;
+  --app-blur: 18px;
+  --app-card-alpha: 1;
+  --app-font: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+  --app-font-head: 'Orbitron', 'Segoe UI', system-ui, sans-serif;
+  --app-font-size: 100%;
+  --app-weight: 400;
+  --app-leading: 1.5;
+  --app-tracking: 0px;
+  --app-heading-scale: 1;
+  --app-card-pad: 14px;
+  --app-card-gap: 10px;
+  --app-shadow-strength: 1;
+  --app-tex-page: none;
+  --app-tex-page-size: auto;
+  --app-tex-page-opacity: 1;
+  --app-tex-card: none;
+  --app-tex-card-size: auto;
+  --app-tex-card-opacity: 1;
+  --app-tex-nav: none;
+}
+
+/* ── grain overlay ────────────────────────────────────────────────────
+   One SVG noise layer, drawn only when the grain slider is above zero. It is
+   generated inline (no file, no request) and sits under the content. */
+body[data-appearance="themed"]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--app-grain, 0);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* ── page ─────────────────────────────────────────────────────────────── */
+body[data-appearance="themed"] {
+  background: var(--app-bg);
+  background-image: linear-gradient(160deg, var(--app-bg), var(--app-bg-2));
+  background-attachment: scroll;
+  color: var(--app-text);
+  font-family: var(--app-font);
+  font-size: var(--app-font-size);
+  font-weight: var(--app-weight);
+  line-height: var(--app-leading);
+  letter-spacing: var(--app-tracking);
+}
+
+/* the texture layer: one fixed, non-interactive sheet behind everything */
+body[data-appearance="themed"]::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--app-tex-page);
+  background-size: var(--app-tex-page-size);
+  opacity: var(--app-tex-page-opacity);
+}
+
+/* ── header / navigation ──────────────────────────────────────────────── */
+body[data-appearance="themed"] .ha-btn,
+body[data-appearance="themed"] .mini-tool,
+body[data-appearance="themed"] .tab,
+body[data-appearance="themed"] .chip,
+body[data-appearance="themed"] button {
+  transition: background-color var(--app-dur, 220ms) ease, border-color var(--app-dur, 220ms) ease,
+    color var(--app-dur, 220ms) ease, transform var(--app-dur-fast, 120ms) ease;
+}
+body[data-appearance="themed"] .glass,
+body[data-appearance="themed"] .bl,
+body[data-appearance="themed"] .stat,
+body[data-appearance="themed"] .insight-card {
+  transition: box-shadow var(--app-dur, 220ms) ease, border-color var(--app-dur, 220ms) ease;
+}
+
+body[data-appearance="themed"] .header {
+  background: var(--app-surface-2) !important;
+  border-bottom: var(--app-border-w) solid var(--app-border);
+  box-shadow: 0 1px 0 var(--app-border);
+}
+
+body[data-appearance="themed"] .title {
+  color: var(--app-text);
+  font-family: var(--app-font-head);
+  font-size: calc(22px * var(--app-heading-scale));
+  text-shadow: none;
+}
+
+body[data-appearance="themed"] .title small,
+body[data-appearance="themed"] .clock-date,
+body[data-appearance="themed"] .clock-ampm {
+  color: var(--app-dim);
+}
+
+body[data-appearance="themed"] .clock {
+  background: var(--app-surface-2);
+  border-color: var(--app-border);
+  color: var(--app-text);
+  box-shadow: 0 4px 24px var(--app-shadow);
+}
+
+/* ── surfaces ─────────────────────────────────────────────────────────── */
+body[data-appearance="themed"] .glass,
+body[data-appearance="themed"] .bl,
+body[data-appearance="themed"] .stat,
+body[data-appearance="themed"] .tip,
+body[data-appearance="themed"] .loophole,
+body[data-appearance="themed"] .subj,
+body[data-appearance="themed"] .insight-card,
+body[data-appearance="themed"] .empty-day,
+body[data-appearance="themed"] .hist-banner,
+body[data-appearance="themed"] .freeze-banner,
+body[data-appearance="themed"] .restore-box,
+body[data-appearance="themed"] .cat-info-notes {
+  background-color: var(--app-surface) !important;
+  background-image: var(--app-tex-card);
+  background-size: var(--app-tex-card-size);
+  border: var(--app-border-w) solid var(--app-border) !important;
+  border-radius: var(--app-radius) !important;
+  color: var(--app-text);
+  box-shadow: 0 calc(2px * var(--app-shadow-strength)) calc(14px * var(--app-shadow-strength)) var(--app-shadow) !important;
+}
+
+/* a texture on the card surface must not wash the card out */
+body[data-appearance="themed"] .bl,
+body[data-appearance="themed"] .stat,
+body[data-appearance="themed"] .insight-card { background-blend-mode: overlay; }
+
+body[data-appearance="themed"] .bl { padding: var(--app-card-pad); }
+body[data-appearance="themed"] .stats,
+body[data-appearance="themed"] .insight-grid { gap: var(--app-card-gap); }
+
+/* ── text ─────────────────────────────────────────────────────────────── */
+body[data-appearance="themed"] .bl-text,
+body[data-appearance="themed"] .stat-v,
+body[data-appearance="themed"] .insight-kpi,
+body[data-appearance="themed"] .dbar-label,
+body[data-appearance="themed"] .modal-title,
+body[data-appearance="themed"] .ed-list-title,
+body[data-appearance="themed"] .ssc-section-title {
+  color: var(--app-text);
+}
+
+body[data-appearance="themed"] .stat-l,
+body[data-appearance="themed"] .legend,
+body[data-appearance="themed"] .dbar-sub,
+body[data-appearance="themed"] .bl-time,
+body[data-appearance="themed"] .insight-sub,
+body[data-appearance="themed"] .ed-list-sub,
+body[data-appearance="themed"] .ed-scope-note,
+body[data-appearance="themed"] .qa-hint {
+  color: var(--app-dim);
+}
+
+body[data-appearance="themed"] a { color: var(--app-accent); }
+
+/* ── controls ─────────────────────────────────────────────────────────── */
+body[data-appearance="themed"] .tab,
+body[data-appearance="themed"] .dbar-btn,
+body[data-appearance="themed"] .dbar-nav,
+body[data-appearance="themed"] .vs-btn,
+body[data-appearance="themed"] .mini-tool,
+body[data-appearance="themed"] .ed-mini-btn,
+body[data-appearance="themed"] .filter-bar .clear-filter {
+  background: var(--app-surface-2);
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  color: var(--app-dim);
+  box-shadow: none;
+}
+
+body[data-appearance="themed"] .ha-btn {
+  background: var(--app-surface-2);
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text);
+}
+
+body[data-appearance="themed"] .ha-btn.ha-add {
+  border-color: var(--app-accent-2);
+  color: var(--app-accent-2);
+  background: color-mix(in srgb, var(--app-accent-2) 12%, transparent);
+}
+
+body[data-appearance="themed"] .tab.on,
+body[data-appearance="themed"] .tab[aria-pressed="true"],
+body[data-appearance="themed"] .vs-btn[aria-pressed="true"],
+body[data-appearance="themed"] .insight-tab[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface-2));
+  border-color: var(--app-accent);
+  color: var(--app-accent);
+  box-shadow: none;
+}
+
+/* inputs, selects, textareas — including the ones inside dialogs */
+body[data-appearance="themed"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+body[data-appearance="themed"] select,
+body[data-appearance="themed"] textarea {
+  background: var(--app-surface-2);
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text);
+}
+
+body[data-appearance="themed"] input::placeholder,
+body[data-appearance="themed"] textarea::placeholder { color: var(--app-dim); }
+
+/* ── dialogs ──────────────────────────────────────────────────────────── */
+body[data-appearance="themed"] .modal-backdrop.open { background: var(--app-scrim); }
+
+body[data-appearance="themed"] .modal-panel {
+  background: var(--app-panel) !important;
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius) var(--app-radius) 0 0;
+}
+
+body[data-appearance="themed"] .modal-header { border-bottom: 1px solid var(--app-border); }
+body[data-appearance="themed"] .modal-body { color: var(--app-text); }
+body[data-appearance="themed"] .modal-close {
+  background: var(--app-surface-2);
+  border-color: var(--app-border);
+  color: var(--app-text);
+}
+
+body[data-appearance="themed"] .ed-actions-bar {
+  background: linear-gradient(180deg, transparent 0%, var(--app-panel) 40%, var(--app-panel) 100%);
+}
+
+/* ── feedback ─────────────────────────────────────────────────────────── */
+body[data-appearance="themed"] .toast {
+  background: var(--app-surface-2);
+  border: var(--app-border-w) solid var(--app-border);
+  color: var(--app-text);
+  border-radius: var(--app-radius-sm);
+}
+
+/* ── status colours, wherever the app uses its own ────────────────────── */
+body[data-appearance="themed"] .bdg { border-color: var(--app-border); color: var(--app-dim); }
+body[data-appearance="themed"] .bdg.late,
+body[data-appearance="themed"] .bdg.nextday { color: var(--app-warn); border-color: var(--app-warn); }
+body[data-appearance="themed"] .now-badge {
+  background: linear-gradient(135deg, var(--app-accent), var(--app-accent-2));
+  color: var(--app-bg);
+}
+
+/* ── blur is never resurrected on touch ───────────────────────────────── */
+@media (hover: hover) and (pointer: fine) {
+  body[data-appearance="themed"][data-app-glass="on"] .glass,
+  body[data-appearance="themed"][data-app-glass="on"] .bl,
+  body[data-appearance="themed"][data-app-glass="on"] .stat,
+  body[data-appearance="themed"][data-app-glass="on"] .header,
+  body[data-appearance="themed"][data-app-glass="on"] .modal-panel {
+    backdrop-filter: blur(var(--app-blur)) saturate(160%);
+    -webkit-backdrop-filter: blur(var(--app-blur)) saturate(160%);
+  }
+}
+
+/* ── card presets ─────────────────────────────────────────────────────── */
+body[data-appearance="themed"][data-card-preset="flat"] .bl,
+body[data-appearance="themed"][data-card-preset="flat"] .stat,
+body[data-appearance="themed"][data-card-preset="flat"] .insight-card {
+  box-shadow: none !important;
+}
+
+body[data-appearance="themed"][data-card-preset="minimal"] .bl,
+body[data-appearance="themed"][data-card-preset="minimal"] .stat,
+body[data-appearance="themed"][data-card-preset="minimal"] .insight-card {
+  background-color: transparent !important;
+  border-width: 0 !important;
+  border-bottom: var(--app-border-w) solid var(--app-border, rgba(255,255,255,0.10)) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+body[data-appearance="themed"][data-card-preset="outlined"] .bl,
+body[data-appearance="themed"][data-card-preset="outlined"] .stat,
+body[data-appearance="themed"][data-card-preset="outlined"] .insight-card {
+  background-color: transparent !important;
+  border-width: 2px !important;
+  box-shadow: none !important;
+}
+
+body[data-appearance="themed"][data-card-preset="elevated"] .bl,
+body[data-appearance="themed"][data-card-preset="elevated"] .stat,
+body[data-appearance="themed"][data-card-preset="elevated"] .insight-card {
+  box-shadow: 0 10px 28px var(--app-shadow), 0 2px 6px var(--app-shadow) !important;
+}
+
+body[data-appearance="themed"][data-card-preset="neumorphic"] .bl,
+body[data-appearance="themed"][data-card-preset="neumorphic"] .stat,
+body[data-appearance="themed"][data-card-preset="neumorphic"] .insight-card {
+  box-shadow: -4px -4px 10px color-mix(in srgb, var(--app-bg) 60%, #ffffff 12%),
+              6px 6px 16px var(--app-shadow) !important;
+}
+
+body[data-appearance="themed"][data-card-preset="gradient"] .bl,
+body[data-appearance="themed"][data-card-preset="gradient"] .stat,
+body[data-appearance="themed"][data-card-preset="gradient"] .insight-card {
+  background-image: linear-gradient(135deg,
+    color-mix(in srgb, var(--app-accent) 16%, var(--app-surface)),
+    color-mix(in srgb, var(--app-accent-2) 14%, var(--app-surface))) !important;
+}
+
+body[data-appearance="themed"][data-card-preset="compact"] .bl { padding: 8px 10px; }
+body[data-appearance="themed"][data-card-preset="compact"] .stats,
+body[data-appearance="themed"][data-card-preset="compact"] .insight-grid { gap: 6px; }
+
+/* ── typography families reach every surface, headings included ───────── */
+body[data-appearance="themed"] .title,
+body[data-appearance="themed"] .modal-title,
+body[data-appearance="themed"] .ed-list-title,
+body[data-appearance="themed"] .stat-l,
+body[data-appearance="themed"] .insight-title,
+body[data-appearance="themed"] .tab,
+body[data-appearance="themed"] .ha-btn,
+body[data-appearance="themed"] .dbar-label,
+body[data-appearance="themed"] .dbar-btn {
+  font-family: var(--app-font-head);
+  letter-spacing: calc(1.2px + var(--app-tracking));
+}
+
+body[data-appearance="themed"] .stat-v,
+body[data-appearance="themed"] .insight-kpi,
+body[data-appearance="themed"] #streak-display {
+  font-size: calc(18px * var(--app-heading-scale));
+}
+
+/* ── reduced motion keeps the theming but drops the motion ────────────── */
+@media (prefers-reduced-motion: reduce) {
+  body[data-appearance="themed"] * { animation-duration: 0.001ms !important; }
+}

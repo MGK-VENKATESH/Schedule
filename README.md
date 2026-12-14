@@ -8,11 +8,22 @@ optional and stay off until you configure them.
 | File | Purpose |
 | --- | --- |
 | `index.html` | markup + shell (loads the modules below in order) |
-| `css/styles.css` | all styling |
+| `css/styles.css` | the shipped look (the "Legacy" appearance preset) |
+| `css/themes.css` | the themed surface layer — `--app-*` variables, active only under `body[data-appearance="themed"]` |
+| `css/textures.css` | 24 CSS/SVG textures for the page, cards and navigation |
+| `css/appearance-studio.css` | the Appearance Studio dialog |
+| `css/workspace.css` | the dashboard grid, the navigation rail and the command palette |
+| `js/appearance.js` | themes, textures, typography, card presets, the studio, and appearance import/export |
+| `js/workspace.js` | dashboard layouts, widgets, the navigation rail and the command palette |
+| `js/scheduling.js` | moving tasks (this/future/all), subtasks, dependencies, milestones |
+| `js/productivity.js` | the habit tracker page and the focus modes |
+| `js/reports.js` | the analytics page, the daily journal and CSV/print reports |
+| `js/integrations.js` | the Google Calendar merge engine and PWA entry points |
+| `js/ambience.js` | the 18 background effects, animation presets and celebrations |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
-| `js/features.js` | theming, search, undo, templates, notes/links/checklists, reminders, focus, goals, ICS, Google Calendar, conflicts |
+| `js/features.js` | accent colour, search, undo, templates, notes/links/checklists, reminders, focus, goals, ICS, Google Calendar, conflicts |
 | `js/effects.js` | decorative rain background (optional) |
 | `js/main.js` | boot + tick (must load last) |
 | `manifest.webmanifest`, `icon.svg`, `icon-maskable.svg` | installable PWA metadata |
@@ -490,7 +501,220 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   ratchets the number of duplicate top-level selectors so the file cannot keep
   growing by append.
 
-## 5. Tests
+## 5. Dashboard, widgets and the command palette (Milestone 2)
+
+**Balanced is the default and it changes nothing.** The eight layouts are
+arrangements of regions the app already renders — no widget has its own copy of
+any data.
+
+* **Eight layouts** — Balanced, Focus, Compact, Analytics first, Study, Planner,
+  Minimal and Custom. Choosing one creates a CSS grid (`#ws-board`) and moves the
+  real regions into it; choosing Balanced removes the wrapper, restores the
+  original order and strips the inline styles, so you are back to the shipped
+  page exactly.
+* **Sixteen widgets** — summary cards, today's schedule, streak & heatmap, tips
+  and notes, the insights panel, search & filters, the date navigator, and each
+  of the nine insight cards. Reorder with drag or with ↑ ↓ (keyboard), set a
+  1–4 column span with − +, and hide any of them without deleting anything.
+  Hiding an insight card goes through the **existing** `prefs.hiddenCards`
+  system, so there is one list, not two.
+* **A phone always stacks.** The grid collapses to one column and every span is
+  ignored below 700 px or on a coarse pointer — in CSS, so the layout cannot
+  disagree with the device.
+* **The sidebar** is a navigation rail built from destinations that already
+  exist (dashboard, week, calendar, search, quick add, focus, records,
+  statistics, appearance, settings, fit to screen). Off by default; can be
+  icon-only, docked top/bottom/left/right, reordered and pinned. A docked rail
+  insets the page instead of covering it, and becomes a static strip on a phone.
+* **Ctrl/⌘+K command palette** — fuzzy search over 21 real commands with their
+  group, arrow keys and Enter. Destructive commands (reset, sign out) never run
+  on the first Enter: the row is replaced by an explicit "Yes — …" and the
+  consequence is spelled out above it.
+
+All of it is stored in `prefs.workspace`, normalised on load: an unknown layout
+falls back to Balanced, unknown widget ids are dropped, a partial order is
+completed, and spans are clamped. Changing any of it touches no schedule data —
+the test suite compares the stored schedule before and after a layout switch.
+
+## 6. Background effects and animation (Milestone 1b)
+
+**Eighteen effects** on one canvas: Digital rain, Snow, Fireflies, Aurora,
+Starfield, Bubbles, Embers, Petals, Dust, Comets, Falling glyphs, Waves, Mesh,
+Lightning, Confetti drift, Bokeh, Glyph fade and None. Speed, density, opacity,
+colour and a 30/60 fps cap are all adjustable, and the choice lives in the
+Effects tab of the Appearance Studio.
+
+It is decoration, so it obeys the same rules the old rain did — and the ones a
+phone needs: it never paints on a phone (≤700 px or a coarse pointer), in a
+background tab, under `prefers-reduced-motion`, or while Animations is Off.
+Switching an effect off cancels the animation frame, removes the resize listener
+and takes the canvas out of the DOM; the legacy rain canvas is switched off while
+another effect runs, so two canvases never paint at once.
+
+**Animation presets** (Off / Subtle / Balanced / Dynamic / Custom) set the
+app-wide timing variables the theme layer reads, so the whole interface slows
+down or stops from one attribute instead of dozens of rules.
+
+**Celebrations** are a short confetti burst when *you* complete a task. They are
+opt-in, removed entirely under reduced motion, and never fire for data arriving
+from an import, a restore or cloud sync — those write the completion store
+directly, and the burst is only reachable from the completion action itself.
+
+## 7. Habits and focus modes (Milestone 3)
+
+
+**Habit Tracker** — its own page (Settings → Habit tracker, the nav rail, or the
+command palette), its own store (`sched_habits_v1`, synced as the `habits` field)
+and its own streak. A habit has days of the week, an icon and a per-day target,
+plus a seven-day strip and a today button. A habit is *not* a task: it has no
+time slot and never counts toward the task streak, so nothing is counted twice.
+
+**Focus modes** extend the focus session the app already had — same overlay, same
+`focusLog`, same timestamp maths:
+
+| Mode | Work | Break | Long break |
+| --- | --- | --- | --- |
+| Pomodoro | 25 | 5 | 15 |
+| Extended focus | 50 | 10 | 25 |
+| Deep work | 90 | 20 | 30 |
+| Sprint | 15 | 3 | 10 |
+| Classic 25/5 | 25 | 5 | 20 |
+| Stopwatch | counts up | — | — |
+| Custom | your own | your own | your own |
+
+The work/break cycle is derived from wall-clock timestamps, so a suspended or
+throttled tab cannot drift; paused time is excluded. Distractions are logged with
+one tap (timestamp and phase) and stay in that session. Eight procedural
+ambiences (rain, brown noise, ocean, wind, fireplace, stream, chimes, low drone)
+are generated with WebAudio — no files, no network — and are off until you choose
+one; a browser without audio support simply stays silent.
+
+## 8. Analytics, journal and reports (Milestone 4)
+
+**Analytics** (Settings → Analytics, the nav rail, or the palette) is a page over
+the same stores the dashboard reads — the completion map, the schedule and the
+focus log. Six headline metrics (completion, planned hours, completed hours,
+focus, active days, streak), a completion-over-time chart, planned hours by
+category, habit adherence and deep work, with a range filter (7/30/90 days or
+everything) and a category filter. Nothing is estimated: every figure is summed
+from real blocks and real ticks, and the test suite recomputes one of them
+independently to prove it.
+
+**Daily Journal** — one entry per date with mood (1–5), energy (1–5) and free
+text. It saves itself (600 ms after you stop typing, plus a Save now button),
+keeps recent entries one tap away, stores nothing but text, and renders through
+`textContent`-equivalent escaping, so an entry containing markup is shown as the
+text it is. Stored in `sched_journal_v1`, synced as the `journal` field.
+
+**Reports** — eight report types (daily plan, weekly and monthly review, category
+breakdown, deep work log, habit report, journal extract, full summary), each
+built from real data and printable. The PDF is produced by the browser's own
+print pipeline from a print stylesheet that hides the app: the app ships no PDF
+library and needs no build step, and the dialog says so. **CSV** exports exist for
+tasks, analytics, the journal and habits. Every CSV cell that begins with
+`=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe and
+quoted, so a task named `=HYPERLINK(...)` can never execute in a spreadsheet.
+
+## 9. Appearance Studio (Milestone 1)
+
+
+
+
+The whole appearance layer is **off until you choose a preset**. The shipped look
+is kept as the "Legacy" preset, and it is applied by *not* setting
+`data-appearance` on `<body>` — so an existing install, and every screenshot of
+it, is byte-for-byte unchanged until someone visits the studio.
+
+**Where it lives**
+
+| File | What it holds |
+| --- | --- |
+| `css/themes.css` | every `--app-*` custom property and the mapping from those variables to real surfaces (header, cards, dialogs, toasts, buttons, tabs, dashboard and editor rows). Every override is scoped to `body[data-appearance="themed"]`. |
+| `css/textures.css` | 24 CSS/SVG textures, each emitted for the page, the cards and the navigation. No image files, no network. |
+| `css/appearance-studio.css` | the studio dialog only, scoped to `.ap-*` so the studio keeps its own colours while you preview a theme. |
+| `js/appearance.js` | presets, validation, persistence, application, the studio UI, and import/export. One writer of `--app-*` values (`applyAppearance()`), called from `applyPrefs()` so a theme change and a text-size change cannot disagree. |
+
+**What you can change**
+
+* **28 presets** — Midnight Aurora, Obsidian Pro, Ocean Depth, Forest Zen, Solar
+  Light, Sakura, Cyber Neon, Nordic Minimal, Sunset Glow, Royal Violet, Coffee &
+  Paper, Terminal Matrix, Arctic Ice, Lavender Mist, Desert Sand, Rose Gold,
+  Cherry Blossom, Deep Space, Retro Synthwave, Vintage Newspaper, Pastel Rainbow,
+  Monochrome Ink, Emerald Luxury, Arctic Night, Autumn Leaves, Golden Hour,
+  Material You and System Adaptive — plus the Legacy look the app shipped with.
+  Favourites (★), most-recent list, search and light/dark filters are all on the
+  themes tab, and each card shows a real miniature of the palette.
+* **Free / light / dark / system / scheduled** — "system" follows
+  `prefers-color-scheme`; "scheduled" swaps to the preset's light palette at a
+  time you pick (default 07:00 → 19:00) and is re-checked every minute, so the
+  app can change with the light without a reload.
+* **Custom themes** — every colour role has a colour picker *and* a HEX field.
+  A live WCAG contrast ratio is shown against the page background, saving is
+  blocked below 4.5:1, and the twelve-plus controls cover background, surface,
+  panel, text, secondary text, border, accent, second accent, success, warning,
+  danger, shadow and scrim.
+* **24 textures**, chosen independently for the page, the cards and the
+  navigation, with opacity, scale and grain/blur controls.
+* **Typography** — 13 families, all with system fallbacks, plus separate
+  heading/body choice, size, weight, line height, letter spacing and heading
+  scale. Nothing is fetched from a font CDN, so it works offline.
+* **8 card presets** — Flat, Minimal, Outlined, Elevated, Neumorphic, Gradient,
+  Compact and Glass — plus radius, padding, gap, border width and shadow
+  strength. Glass blur is offered only to mouse-driven screens; it is never
+  resurrected on a phone.
+* **Import / export** — a versioned `scheduler-appearance` v1 document. The
+  importer validates the schema, the version, every colour (rejecting `url()`,
+  `javascript:` and anything that is not a plain colour), the theme count (40)
+  and the file size (256 KB), and clamps every setting to a known value. A
+  foreign or damaged file is refused with a readable message and nothing is
+  applied.
+
+The studio opens from the **Theme** button in the header actions and from
+Settings → Appearance. It uses the app's own dialog, so focus trapping, Escape
+and the mobile sheet behave exactly as elsewhere.
+
+**Accessibility and honesty**
+
+* Every preset is checked by the test suite: body text is measured at ≥ 7:1 and
+  secondary text at ≥ 4.5:1 against its own background, so no preset can ship a
+  theme that fails WCAG 2.2 AA.
+* The theme layer adds **no animation of its own** and honours
+  `prefers-reduced-motion`.
+* Reset returns to the Legacy look and touches **no schedule data** — the test
+  suite compares the stored schedule before and after.
+
+## 10. Google Calendar and PWA (Milestone 5)
+
+**Two-way sync.** The merge engine (`js/integrations.js`) is complete and tested:
+
+* pull — an event with no link becomes a one-day task on its date;
+* re-running the same merge changes nothing (idempotent);
+* an event that changed remotely updates its local task;
+* a task edited locally and linked to an event becomes a **push candidate**, not a
+  re-created task;
+* a change on **both** sides is reported as a conflict and is *not* applied — your
+  local edit survives, and the dialog shows both versions;
+* every applied merge is one undo step.
+
+It talks to Google only through the existing OAuth path (`gcalFetch`) and only
+when a token is present. With no client ID the dialog says **Not configured**,
+no request is made, and the merge can be demonstrated with clearly-labelled
+sample events that write nothing until you press the button. Reading uses the
+`calendar.events` scope the Connect button already requests and is limited to the
+primary calendar; the JSON/ICS import and export keep working with no Google
+account at all.
+
+**PWA.** The manifest declares four shortcuts — Quick add, Focus, Journal,
+Habits — each arriving as `?action=…`, opening exactly one sheet and then
+removing the parameter so a refresh does not repeat it.
+
+**Native home-screen widgets are not something a PWA can draw.** No web app,
+including this one, can render a widget on the Android launcher. The manifest
+shortcuts are the real equivalent; a home-screen widget would need a separate
+native (or Trusted Web Activity wrapper) build that this repository does not
+contain, and nothing in the UI pretends otherwise.
+
+## 11. Tests
 
 The repository ships a jsdom test suite:
 
@@ -535,7 +759,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 6. Data safety
+## 12. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,

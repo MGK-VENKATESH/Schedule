@@ -1,0 +1,86 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   scheduling.css — Milestone 3: drag grip, scope dialog, task links, milestones
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── the drag grip on a task row ───────────────────────────────────────── */
+.bl { position: relative; }
+.bl-grip {
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -2px;
+  color: var(--app-dim, #6a8aaa);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;      /* the grip drags; the row still scrolls */
+  border-radius: 6px;
+  transition: opacity 0.15s;
+}
+.bl:hover .bl-grip { opacity: 0.7; }
+.bl-grip:focus-visible { opacity: 1; outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 1px; }
+.bl.dragging { opacity: 0.55; }
+.bl.drop { outline: 2px dashed var(--app-accent, #5ce8ff); outline-offset: 2px; }
+/* On a phone the grip stays out of the way unless the row is pressed, so it can
+   never be mistaken for a scroll handle. */
+@media (hover: none) and (pointer: coarse) {
+  .bl:hover .bl-grip { opacity: 0; }
+  .bl:focus-within .bl-grip, .bl-grip:focus-visible { opacity: 1; }
+}
+
+/* ── the move-scope dialog ─────────────────────────────────────────────── */
+.mv-body { display: flex; flex-direction: column; gap: 9px; }
+.mv-lead { font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: 0.6px; margin: 0; }
+.mv-hint { font-size: 11.5px; line-height: 1.5; color: var(--app-dim, #8aa6c2); margin: 0; }
+.mv-scope { display: flex; flex-direction: column; gap: 3px; text-align: left; cursor: pointer;
+  padding: 10px 12px; border-radius: 10px; font: inherit; min-height: 44px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.12)); background: rgba(255,255,255,0.03);
+  color: var(--app-text, #dbeafe); }
+.mv-scope:hover { border-color: var(--app-accent, #5ce8ff); }
+.mv-scope[disabled] { opacity: 0.4; cursor: not-allowed; }
+.mv-scope-name { font-size: 12.5px; }
+.mv-scope-hint { font-size: 10.5px; color: var(--app-dim, #8aa6c2); line-height: 1.4; }
+
+/* ── subtasks and dependencies ─────────────────────────────────────────── */
+.lk-body { display: flex; flex-direction: column; gap: 14px; }
+.lk-title { font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: 0.8px; margin: 0; }
+.lk-block { display: flex; flex-direction: column; gap: 7px; }
+.lk-label { font-family: 'Orbitron', sans-serif; font-size: 9px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.lk-note { font-size: 11px; line-height: 1.45; color: var(--app-dim, #8aa6c2); margin: 0; }
+.lk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.lk-sub, .lk-dep { display: flex; gap: 8px; align-items: center; justify-content: space-between;
+  padding: 6px 8px; border-radius: 8px; font-size: 12px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.08)); background: rgba(255,255,255,0.03); }
+.lk-sub label, .lk-dep label { display: flex; gap: 8px; align-items: center; flex: 1 1 auto; min-width: 0; }
+.lk-sub input, .lk-dep input { width: 18px; height: 18px; flex: none; }
+.lk-sub span, .lk-dep span { overflow-wrap: anywhere; }
+.lk-done { text-decoration: line-through; color: var(--app-dim, #8aa6c2); }
+.lk-dep small { color: var(--app-dim, #8aa6c2); font-size: 10px; }
+.lk-empty { font-size: 11.5px; color: var(--app-dim, #8aa6c2); list-style: none; }
+.lk-add { display: flex; gap: 8px; }
+.lk-add input { flex: 1 1 auto; min-width: 0; min-height: 34px; }
+
+/* ── milestones inside the goals card ──────────────────────────────────── */
+.ms-block { display: flex; flex-direction: column; gap: 9px; margin-top: 12px; padding-top: 10px;
+  border-top: 1px solid var(--app-border, rgba(255,255,255,0.08)); }
+.ms-head { font-family: 'Orbitron', sans-serif; font-size: 9px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.ms-row { display: flex; flex-direction: column; gap: 4px; }
+.ms-top { display: flex; gap: 8px; align-items: center; }
+.ms-label { flex: 1 1 auto; font-size: 12px; overflow-wrap: anywhere; }
+.ms-date { font-size: 10px; color: var(--app-dim, #8aa6c2); }
+.ms-add { display: flex; gap: 6px; flex-wrap: wrap; }
+.ms-add input { min-height: 34px; }
+.ms-add input[type="text"] { flex: 1 1 130px; min-width: 0; }
+.ms-add input[type="number"] { flex: 0 0 76px; }
+.ms-add input[type="date"] { flex: 0 0 130px; }
+@media (max-width: 520px) {
+  .ms-add input[type="date"] { flex: 1 1 130px; }
+  .lk-row, .lk-sub { font-size: 12.5px; }
+}
