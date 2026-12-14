@@ -6,6 +6,11 @@
    worked), so the load order is the only contract between them. */
 
 /* ═══ ANALOG MINI-CLOCK ═══ */
+/* Decoration only. It runs while this file is being parsed, so an exception here
+   (a blocked canvas, a lost 2D context, a browser with no gradients) used to abort
+   the rest of the file — leaving clockEl and everything below it uninitialised and
+   making the app's first render throw. A drawing must never do that. */
+try{
 (function(){
   const c=document.getElementById('analog-canvas');
   if(!c)return;
@@ -37,6 +42,7 @@
     ctx.beginPath(); ctx.arc(CX, CY, CR, 0, Math.PI*2);ctx.fillStyle=glare; ctx.fill();}
   drawClock();setInterval(drawClock, 1000);
 })();
+}catch(e){ try{ console.warn('mini-clock unavailable', e && e.message); }catch(_){} }
 
 /* ═══ DIGITAL CLOCK ═══ */
 const clockEl=document.getElementById('clock-display');

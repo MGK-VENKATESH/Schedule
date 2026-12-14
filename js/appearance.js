@@ -500,7 +500,12 @@ function setAppearance(patch, opts){
   const s=appearanceState();
   const next=normalizeAppearance(Object.assign({}, s, patch||{}));
   prefs.appearance=next;
-  if(typeof savePrefs==='function') savePrefs(!!(opts&&opts.silent));
+  /* Appearance is part of prefs, so it is saved exactly like every other
+     preference: written locally at once and queued for the account with the same
+     700 ms debounce (cloudSyncField never echoes a document it just applied). The
+     old flag was inverted — an ordinary theme change passed sync=false and never
+     reached the account at all. */
+  if(typeof savePrefs==='function') savePrefs();
   applyAppearance();
   return next;
 }
@@ -637,7 +642,13 @@ function renderThemeTab(){
         <label>Light from <input type="time" value="${escapeAttr(s.schedule.lightFrom)}" onchange="setAppearanceSchedule('lightFrom',this.value)" aria-label="Light theme starts"></label>
         <label>Dark from <input type="time" value="${escapeAttr(s.schedule.darkFrom)}" onchange="setAppearanceSchedule('darkFrom',this.value)" aria-label="Dark theme starts"></label>
       </span>`:''}
+      ${(s.mode==='light'&&!appearanceHasLightPalette())?`<p class="ap-hint ap-mode-note">This theme has only a dark palette, so Light does not change its colours. Pick a light theme (Solar Light, Nordic Minimal, …) for a bright screen — your choice is kept for when you do.</p>`:''}
     </div>`;
+}
+function appearanceHasLightPalette(){
+  const s=appearanceState();
+  const t=themeById(s.theme);
+  return !!(t&&t.light&&typeof t.light==='object');
 }
 function appearanceSearch(v){ appearanceQuery=String(v||'').slice(0,40); renderAppearanceStudio(true); }
 function appearanceSetFilter(v){ appearanceFilter=['all','fav','dark','light'].includes(v)?v:'all'; renderAppearanceStudio(); }

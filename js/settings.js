@@ -228,7 +228,14 @@ function renderSettingsPage(opts){
       '</div>' +
       '<h1 class="st-title" id="st-title">' + stEsc(sec.title) + '</h1>' +
       '<p class="st-desc">' + stEsc(sec.desc) + '</p>' +
-      '<div class="st-body">' + settingsSectionHTML(sec.id) + '</div>' +
+      '<div class="st-body">' + (function(){
+        try{ return settingsSectionHTML(sec.id); }
+        catch(e){
+          try{ console.warn('settings: ' + sec.id + ' failed to render', e); }catch(_){}
+          return '<div class="st-group"><div class="st-group-t">Could not open</div>' +
+            '<div class="st-empty-inline">This category failed to render on this browser. The rest of Settings still works — try another category, or reload the page.</div></div>';
+        }
+      })() + '</div>' +
       '<div class="st-foot"><span class="st-foot-note">Every change saves as you make it' +
         (typeof currentUser !== 'undefined' && currentUser ? ' and syncs to your account when you are online' : ' on this device') +
       '.</span></div>' +
@@ -337,7 +344,8 @@ function stResetSection(){
     done('Focus restored to the Classic preset, chime and ambience off.');
   } else if(id === 'notifications'){
     setQuiet({on:false});
-    prefs.reminders = false; savePrefs();
+    setRemindersMaster(false);
+    applyPrefs();
     done('Quiet hours off; reminders off.');
   } else if(id === 'accessibility'){
     setPref({fontScale:1, contrast:'normal', density:'comfortable'});
@@ -361,7 +369,10 @@ function settingsIndex(){
   const out = [];
   const host = document.createElement('div');
   SETTINGS_SECTIONS.forEach(function(sec){
-    host.innerHTML = settingsSectionHTML(sec.id);
+    /* one category that cannot render must not take the search index (or the
+       page it is opened on) down with it — say so and carry on */
+    try{ host.innerHTML = settingsSectionHTML(sec.id); }
+    catch(e){ try{ console.warn('settings: ' + sec.id + ' could not be indexed', e); }catch(_){} return; }
     host.querySelectorAll('[data-set-row]').forEach(function(el){
       if(!el.getAttribute('data-set-name')) return;
       out.push({
@@ -594,8 +605,8 @@ function stAppearance(){
   const kind = (theme && theme.custom) ? 'Custom theme' : (theme && theme.legacy) ? 'The original look' : 'Built-in preset';
   return stGroup('Now in use',
       stRow('theme-current', 'Theme: ' + (theme ? theme.name : 'Legacy'),
-        kind + ' · colour mode: ' + s.mode + '. The gallery below is the same studio the Theme button opens — choosing a theme here applies it immediately.',
-        '<button class="st-btn" type="button" onclick="openAppearanceStudio(\'themes\')">Open as a full-screen studio</button>',
+        kind + ' · colour mode: ' + s.mode + '. The gallery below is the same studio the Theme button on the dashboard opens — choosing a theme here applies it immediately, with no Save button.',
+        '<span class="st-static">Editing below</span>',
         { keywords:'current theme gallery ' + (theme ? theme.name : 'legacy') })
       + stRow('theme-tabs','What the studio holds','Themes, colours, textures, typography, cards and import/export. Animations and background effects have their own category now, so the same control is never in two places.',
         '<span class="st-static">6 sections</span>', { keywords:'studio sections themes colours textures typography cards import export' })

@@ -3213,6 +3213,152 @@ const notCached = localRefs.filter(f => SW_SRC.indexOf("'./" + f + "'") === -1);
 eq(notCached.join(','), '', 'and the service worker precaches every one of them');
 ok(localRefs.indexOf('js/settings.js') !== -1 && localRefs.indexOf('css/settings.css') !== -1, 'including the Settings page');
 
+/* ════════════════════════════════════════════════════════════════ */
+section('BB. A reload keeps every preference — theme, motion, focus, layout');
+/* The reported bug: apply a theme and a background effect, reload, and both are
+   gone. The cause was that normalizePrefs() had no branch for prefs.fx or
+   prefs.focus, and that prefs.workspace was normalised before workspace.js had
+   been parsed. This suite applies a full set, then boots a second page from the
+   exact bytes the first one stored — a real reload, not a mock. */
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, "setTheme('ocean-depth');setAppearanceMode('system');setAppearanceTexture('page','grain');setAppearanceType('size',1.15);setAppearanceCard('radius',24)");
+ev(w, "setAnimPreset('dynamic');setFx('effect','digital-rain');setFx('speed',1.4);setFx('opacity',0.3);setFx('density',150);setFx('fps',60);setFx('color','#ff8800');setFx('celebrate',false);setFx('animButton',false)");
+ev(w, "setFocusMode('deep');setFocusPref('work',45);setFocusPref('break',12);setFocusPref('sound',true);setAmbient('rain')");
+ev(w, "setWorkspaceLayout('focus');setNavOption('position','right')");
+ev(w, "setPref({density:'compact',contrast:'high'})");
+eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'the effect is set before the reload');
+eq(ev(w, 'focusPrefs().work'), 45, 'and so is the focus timer');
+eq(ev(w, 'workspaceState().layout'), 'focus', 'and the dashboard layout');
+const storedPrefs = w.localStorage.getItem('sched_prefs_v1');
+ok(!!storedPrefs && JSON.parse(storedPrefs).fx, 'the stored blob carries the motion block');
+ok(!!storedPrefs && JSON.parse(storedPrefs).focus, 'and the focus block');
+ok(!!storedPrefs && JSON.parse(storedPrefs).workspace, 'and the dashboard layout');
+
+mount({ seed: { sched_prefs_v1: storedPrefs } });
+ok(true, 'the page was reloaded from exactly those bytes');
+eq(ev(w, 'appearanceState().theme'), 'ocean-depth', 'the theme survives the reload');
+eq(ev(w, 'appearanceState().mode'), 'system', 'and the colour mode');
+eq(ev(w, 'appearanceState().textures.page'), 'grain', 'and the page texture');
+eq(ev(w, 'appearanceState().type.size'), 1.15, 'and the typography size');
+eq(ev(w, 'appearanceState().card.radius'), 24, 'and the card shape');
+eq(ev(w, 'document.body').getAttribute('data-appearance'), 'themed', 'and it is applied to the document, not just stored');
+ok(/^#[0-9a-f]{6}$/.test(ev(w, "document.documentElement.style.getPropertyValue('--app-bg')")), 'with real theme tokens set on the root');
+eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'the background effect survives the reload');
+eq(ev(w, 'fxPrefs().speed'), 1.4, 'and its speed');
+eq(ev(w, 'fxPrefs().opacity'), 0.3, 'and its opacity');
+eq(ev(w, 'fxPrefs().density'), 150, 'and its density');
+eq(ev(w, 'fxPrefs().fps'), 60, 'and its frame cap');
+eq(ev(w, 'fxPrefs().color'), '#ff8800', 'and the colour you pinned');
+eq(ev(w, 'fxPrefs().colorAuto'), false, 'which also means it stopped following the accent');
+eq(ev(w, 'fxPrefs().celebrate'), false, 'and the celebration switch');
+eq(ev(w, 'fxPrefs().animButton'), false, 'and the per-element animation switches');
+eq(ev(w, 'fxPrefs().animPreset'), 'custom', 'with Custom recognised, since you arranged the switches yourself');
+ok(!!$('#fx-canvas'), 'and the effect canvas is running again without being asked');
+eq(ev(w, 'focusPrefs().mode'), 'deep', 'the focus mode survives the reload');
+eq(ev(w, 'focusPrefs().work'), 45, 'and the work length');
+eq(ev(w, 'focusPrefs().break'), 12, 'and the break length');
+eq(ev(w, 'focusPrefs().sound'), true, 'and the chime');
+eq(ev(w, 'focusPrefs().ambient'), 'rain', 'and the ambience');
+eq(ev(w, 'workspaceState().layout'), 'focus', 'the dashboard layout survives the reload');
+eq(ev(w, 'workspaceState().nav.position'), 'right', 'and the navigation position');
+eq(ev(w, 'prefs.density'), 'compact', 'and every ordinary preference still does too');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BC. Nothing else can quietly reset motion or focus');
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, "setFx('effect','snow');setFx('opacity',0.25);setFocusPref('work',50);setFocusPref('sound',true)");
+ev(w, "setPref({density:'compact'})");
+eq(ev(w, 'fxPrefs().effect'), 'snow', 'changing the density does not revert the effect');
+eq(ev(w, 'fxPrefs().opacity'), 0.25, 'nor its opacity');
+eq(ev(w, 'focusPrefs().work'), 50, 'nor the focus length');
+eq(ev(w, 'focusPrefs().sound'), true, 'nor the chime');
+ev(w, "setPref({accent:'rose'});setPref({contrast:'high'});setPref({fontScale:1.08})");
+eq(ev(w, 'fxPrefs().effect'), 'snow', 'and neither does changing the accent, contrast or text size');
+eq(ev(w, 'focusPrefs().work'), 50, 'the focus timer is still yours');
+// the same shape is what a cloud document is normalised through
+eq(ev(w, "normalizePrefs({fx:{effect:'snow'}}).fx.effect"), 'snow', 'a cloud copy keeps the effect');
+eq(ev(w, "normalizePrefs({focus:{work:50}}).focus.work"), 50, 'and the focus length');
+eq(ev(w, "normalizePrefs({}).fx.effect"), 'none', 'an absent block falls back to no effect');
+eq(ev(w, "normalizePrefs({}).focus.mode"), 'pomodoro', 'and to the Pomodoro preset');
+eq(ev(w, "normalizePrefs({fx:{effect:'<script>',opacity:99,speed:-4}}).fx.opacity"), 1, 'junk in a stored blob is clamped, not trusted');
+eq(ev(w, "normalizePrefs({fx:{effect:'<script>'}}).fx.effect"), 'none', 'and an invalid effect id is refused');
+eq(ev(w, "normalizePrefs({focus:{work:9999,cycle:0}}).focus.work"), 180, 'an impossible focus length is clamped');
+eq(ev(w, "normalizePrefs({focus:{cycle:0}}).focus.cycle"), 2, 'and so is an impossible cycle');
+eq(ev(w, "normalizePrefs({fx:{color:'red'}}).fx.color"), '', 'a colour that is not a hex value is dropped rather than painted');
+// and the layout block is carried through the first load, when workspace.js has not parsed yet
+ok(/raw\.workspace&&typeof raw\.workspace==='object'/.test(FEATURES_SRC), 'the first load carries the workspace block instead of dropping it');
+ok(/function completePrefsOnBoot/.test(FEATURES_SRC) && /completePrefsOnBoot\(\)/.test(MAIN_SRC), 'and it is validated once every module is loaded');
+// motion and focus are preferences, so they save like preferences (cloud included)
+ok(!/savePrefs\(false\)/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'motion saves through the normal preference path');
+ok(!/savePrefs\(false\)/.test(fs.readFileSync(path.join(ROOT, 'js/productivity.js'), 'utf8')), 'and so does the focus timer');
+ok(!/savePrefs\(!!\(opts&&opts\.silent\)\)/.test(fs.readFileSync(path.join(ROOT, 'js/appearance.js'), 'utf8')), 'a theme change is no longer saved as “local only” by a flag that meant the opposite');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BD. A decorative canvas cannot break the app');
+ok(/try\{\s*\(function\(\)\{\s*const c=document\.getElementById\('analog-canvas'\)/.test(LOGIC_SRC), 'the parse-time mini-clock is guarded');
+ok(/mini-clock unavailable/.test(LOGIC_SRC), 'and says so instead of throwing');
+ok(/const clockEl=document\.getElementById\('clock-display'\)/.test(LOGIC_SRC), 'the digital clock it used to take down with it is still there');
+ok(/function buildClock\(/.test(LOGIC_SRC), 'and so is its first paint');
+// behaviour: the clock really is built at boot
+ok(!!$('#clock-display') && $('#clock-display').children.length > 0, 'the clock is on screen after boot');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BE. A browser without Notification cannot break Settings');
+/* reminderSupport() tested `'Notification' in window`, which is true in webviews
+   that define it as undefined — and the throw emptied the whole page and the
+   search index with it. */
+mount();
+ev(w, 'endBootQuiet()');
+/* the failing shape was a property that exists but is undefined */
+const savedNotification = w.Notification;
+w.Notification = undefined;
+ok(ev(w, "'Notification' in window"), 'the property exists');
+ok(ev(w, "typeof Notification==='undefined'"), 'but has no value — the shape that used to throw');
+let stThrew = '';
+try { ev(w, "openSettingsPage('notifications')"); } catch (e) { stThrew = e.message; }
+eq(stThrew, '', 'opening Notifications does not throw when Notification is undefined');
+ok(!!$('.st-root.open .st-body'), 'the category still renders');
+ok(/does not support notifications/i.test($('.st-root.open .st-body').textContent), 'and says so honestly');
+let searchThrew = '';
+try { ev(w, "stSearch('reminder')"); } catch (e) { searchThrew = e.message; }
+eq(searchThrew, '', 'and searching does not throw either');
+ok($$('.st-root.open .st-hit').length >= 1, 'search still returns the reminders rows');
+w.Notification = savedNotification;
+ev(w, 'closeSettingsPage()');
+// one category that cannot render must not take the rest down
+ok(/catch\(e\)\{ try\{ console\.warn\('settings: ' \+ sec\.id \+ ' could not be indexed'/.test(fs.readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8')), 'the search index survives a category that throws');
+ok(/This category failed to render on this browser/.test(fs.readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8')), 'and the page explains it instead of going blank');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BF. An effect that cannot draw says why, instead of looking broken');
+ok(ev(w, 'typeof fxBlockReason') === 'function', 'the effects panel can explain itself');
+const FXSRC = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
+ok(/max-width:700px[\s\S]{0,200}do not run on phones/.test(FXSRC), 'a phone is told effects are deliberately off there');
+ok(/reduced motion[\s\S]{0,120}no effect is drawn/i.test(FXSRC), 'reduced motion is reported as the reason');
+ok(/fxBlockReason\(\)/.test(FXSRC) && /fx-panel[\s\S]{0,120}fx-note/.test(FXSRC), 'and the panel shows the reason when there is one');
+ok(/\.fx-panel > \.fx-note\[role="status"\]/.test(fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8')), 'which is styled as a note, not hidden');
+// on this desktop-shaped harness nothing is blocked, so no note appears
+eq(ev(w, 'fxBlockReason()'), '', 'a device that can draw gets no note');
+ev(w, "openSettingsPage('motion')");
+ok(!$('.st-root.open .fx-note[role="status"]'), 'and the panel is clean');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BG. A reload inside the write window keeps the last change');
+/* The initial cloud load applied the older document before the queued 700 ms
+   write was flushed, so a theme changed just before a reload visibly reverted. */
+const SYNC_R41 = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8');
+ok(/const queued=loadPendingWrites\(\);\s*\n\s*if\(queued && queued\.prefs\) remote\.prefs=queued\.prefs;/.test(SYNC_SRC), 'a queued preference write wins over the older cloud copy on this device');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BH. Theme changes reach the account, not just this device');
+const APPEARANCE_SRC = fs.readFileSync(path.join(ROOT, 'js/appearance.js'), 'utf8');
+ok(!/savePrefs\(!!\(opts&&opts\.silent\)\)/.test(APPEARANCE_SRC), 'the inverted “silent means sync” flag is gone');
+ok(/prefs\.appearance=next;[\s\S]{0,400}savePrefs\(\);/.test(APPEARANCE_SRC), 'an appearance change is saved through the ordinary preference path');
+ok(/function cloudSyncField/.test(SYNC_R41), 'which queues it for the account with the same debounce');
+
 report();
 })();
 

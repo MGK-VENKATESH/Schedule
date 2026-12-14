@@ -922,7 +922,7 @@ only when the effect colour follows the accent.
 
 ### 13.6 Tests for this round
 
-`npm test` — **1520 assertions, 0 failures**. The new suites cover: the page's
+`npm test` — **1601 assertions, 0 failures** (1520 at r40, plus the round-41 suite). The new suites cover: the page's
 fifteen categories and four groups, one category at a time, remembered category,
 search by name/synonym with deep link and highlight, the mobile list→detail flow
 and its stylesheet rules, category resets not touching other categories, the
@@ -934,3 +934,28 @@ script and stylesheet the page loads is precached by the service worker.
 > No browser was available in this environment, so there are no before/after
 > screenshots and no claim of pixel-level visual verification. Everything above
 > was verified through the jsdom suite and by reading the shipped CSS/JS.
+
+## 14. Round 41 — the “my settings revert” bugs
+
+Reported: a theme or a motion effect is chosen, applied, and then gone after a
+reload. It was not one bug. Twelve were found; all are fixed and each has a test.
+
+| # | Symptom | Cause | Fix |
+| --- | --- | --- | --- |
+| 1 | Background effect (and speed, density, opacity, frame cap, colour, celebrations, the four element switches, preset) reset to None on reload | `normalizePrefs()` had no branch for `prefs.fx`, and it runs on every load, so the block was dropped and rebuilt from defaults | `DEFAULT_FX` + `normalizeFxPrefs()`; the block is part of the preference shape |
+| 2 | Focus mode, work/break/long lengths, cycle, chime and ambience reset on reload | Same hole for `prefs.focus` | `DEFAULT_FOCUS` + `normalizeFocusPrefs()` |
+| 3 | Changing *any other* preference (density, accent, contrast…) silently reverted the effect and the focus timer in the same session | `setPref()` rebuilds `prefs` through `normalizePrefs()`, so the same missing branches wiped them | the same two branches; covered by “nothing else can quietly reset motion or focus” |
+| 4 | Signing in on another device lost motion and focus | `applyCloudDataInner()` normalises the cloud `prefs` through the same function | same branches |
+| 5 | A theme, texture, typography or card change never reached the account (so a reload with sync on applied the older cloud copy and the theme reverted) | `setAppearance()` called `savePrefs(!!opts.silent)` — the flag was inverted, so an ordinary change passed `sync=false` and stayed local | `savePrefs()`, the same debounced path every preference uses |
+| 6 | Motion and the focus timer never reached the account either | both called `savePrefs(false)` | `savePrefs()` (cloud writes are debounced by 700 ms, so sliders do not spam) |
+| 7 | Dashboard layout, widget order/span/hidden and the navigation position reset to Balanced on every reload | `prefs` is loaded in `features.js`, which is parsed *before* `workspace.js`, so `normalizeWorkspace` did not exist yet and the block was dropped; `DEFAULT_PREFS.workspace` was `null` | the raw block is carried through the first load and validated by `completePrefsOnBoot()` in `init()` |
+| 8 | Reloading inside the 700 ms write window (or while offline) visibly reverted the last change | the initial cloud load applied the older document before queued writes were flushed | a queued `prefs` write now wins over the older cloud copy on that device |
+| 9 | On a browser that defines `Notification` as `undefined` (some webviews) the whole Notifications category threw — and Settings search with it, because the index renders every category | `'Notification' in window` was true for a key with no value | test the value; and a category that throws can no longer take the index or the page down |
+| 10 | A blocked or failed canvas could break the whole app: the analog mini-clock draws while `schedule-logic.js` is parsed, and a throw aborted the rest of the file, leaving `clockEl` uninitialised and the first render throwing | no guard around a decorative IIFE | wrapped in `try/catch` with a console note |
+| 11 | Choosing “Light” on a dark-only theme did nothing and said nothing | the palette falls back to the theme's only palette | the studio now says so, and keeps your choice for a light theme |
+| 12 | An effect chosen on a phone was simply never drawn, which looks like a broken setting | effects deliberately do not run on phones, in hidden tabs or under reduced motion | the effects panel states the reason instead of staying silent |
+
+Everything above is covered by the round-41 suites **BB–BH**: a real reload (the
+second page boots from the exact bytes the first one stored), the same settings
+after an unrelated preference change, the cloud shape, the queued-write window,
+a browser with no `Notification`, the canvas guard and the effects-panel notice.

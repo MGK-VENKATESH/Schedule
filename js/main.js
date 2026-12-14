@@ -86,6 +86,10 @@ function init(){
      boot, so an untouched install keeps its stored bytes exactly as they were.
      The structured-subtask upgrade happens the first time a task is edited. */
   try{ if(typeof ensureBlockIds==='function') ensureBlockIds(); }catch(e){}
+  /* r41: every module has been parsed by now, so the appearance and workspace
+     blocks that were carried through the first load get validated here — before
+     the first paint, and without inventing a preference nobody set. */
+  try{ if(typeof completePrefsOnBoot==='function') completePrefsOnBoot(); }catch(e){}
   buildClock();renderDateBar();renderLegend();renderTabs();render();renderStreak();enableDragScroll();
   applyDashboardLayout();
   try{ if(typeof initBlockDrag==='function') initBlockDrag(); }catch(e){}

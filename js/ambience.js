@@ -125,7 +125,7 @@ function setFx(key, value){
     f.animPreset = all.every(Boolean) ? 'custom' : (all.every(v => !v) ? 'off' : 'custom');
   }
   prefs.fx = f;
-  savePrefs(false);
+  savePrefs();   // motion lives in prefs: local + the same debounced cloud write as every preference
   applyAnimAttributes();
   applyPrefs();
   restartAmbientEffect();
@@ -176,7 +176,7 @@ function setAnimPreset(id){
     const label=f.animPreset.charAt(0).toUpperCase()+f.animPreset.slice(1);
     announceAppearance('Animation preset applied: '+label+'.', {id:'fx-preset'});
   }
-  savePrefs(false);
+  savePrefs();   // motion lives in prefs: local + the same debounced cloud write as every preference
   applyPrefs();
   if(document.querySelector('[data-fx-root]')) renderFxStudio();
 }
@@ -432,13 +432,28 @@ function celebrate(){
 }
 
 /* ── the effects panel, inside the Appearance Studio ────────────────────── */
+/* Why an effect can be chosen and still not be drawn: a phone, a hidden tab, the
+   system's reduced-motion preference or Animations: Off. The panel says so rather
+   than letting a working setting look like a broken one. */
+function fxBlockReason(){
+  try{
+    if(typeof document==='undefined'||!document.body) return '';
+    if(fxPrefs().animPreset==='off') return 'Animations are Off, so no effect is drawn. Choose a preset above.';
+    if(document.body.dataset.anim==='off' || document.body.dataset.anim==='reduced') return 'Animations are turned down in Settings → Accessibility.';
+    if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'Your system asks for reduced motion, so no effect is drawn.';
+    if(window.matchMedia && window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches) return 'Background effects do not run on phones — that is deliberate, for battery and smoothness. Your choice is still saved and runs on a larger screen.';
+  }catch(e){}
+  return '';
+}
 function fxPanelHTML(){
   const f = fxPrefs();
+  const blocked = fxBlockReason();
   const num = (key, label, min, max, step, value) =>
     '<label class="fx-field"><span>' + escapeHtml(label) + '</span>' +
       '<input type="range" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" value="' + value + '"' +
       ' oninput="setFx(' + jsArg(key) + ',this.value)" aria-label="' + escapeAttr(label) + '"></label>';
   return '<div class="fx-panel">' +
+    (blocked ? '<p class="fx-note" role="status">' + escapeHtml(blocked) + '</p>' : '') +
     '<div class="fx-grid">' +
       AMBIENT_EFFECTS.map(e => '<button class="fx-swatch' + (e.id === f.effect ? ' on' : '') + '" type="button"' +
         ' onclick="setFx(\'effect\',' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '"' +
