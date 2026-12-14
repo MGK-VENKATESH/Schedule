@@ -10,7 +10,7 @@ optional and stay off until you configure them.
 | `index.html` | markup + shell (loads the modules below in order) |
 | `css/styles.css` | the shipped look (the "Legacy" appearance preset) |
 | `css/themes.css` | the themed surface layer — `--app-*` variables, active only under `body[data-appearance="themed"]` |
-| `css/textures.css` | 24 CSS/SVG textures for the page, cards and navigation |
+| `css/textures.css` | 24 CSS/SVG textures, each emitted for the page, cards, widgets and navigation |
 | `css/appearance-studio.css` | the Appearance Studio dialog |
 | `css/workspace.css` | the dashboard grid, the navigation rail and the command palette |
 | `js/appearance.js` | themes, textures, typography, card presets, the studio, and appearance import/export |
@@ -515,7 +515,9 @@ any data.
 * **Sixteen widgets** — summary cards, today's schedule, streak & heatmap, tips
   and notes, the insights panel, search & filters, the date navigator, and each
   of the nine insight cards. Reorder with drag or with ↑ ↓ (keyboard), set a
-  1–4 column span with − +, and hide any of them without deleting anything.
+  1–4 column span with − +, and hide any of them without deleting anything —
+  a hidden widget appears in an *Hidden — add one back* bar, so adding it back
+  is one click rather than a search through the list.
   Hiding an insight card goes through the **existing** `prefs.hiddenCards`
   system, so there is one list, not two.
 * **A phone always stacks.** The grid collapses to one column and every span is
@@ -553,7 +555,10 @@ another effect runs, so two canvases never paint at once.
 
 **Animation presets** (Off / Subtle / Balanced / Dynamic / Custom) set the
 app-wide timing variables the theme layer reads, so the whole interface slows
-down or stops from one attribute instead of dozens of rules.
+down or stops from one attribute instead of dozens of rules. A preset is also a
+bundle: Off switches every element animation off and zeroes the durations,
+Subtle/Balanced/Dynamic switch all four on at 160/220/340 ms, and moving a single
+element switch by hand is exactly what the Custom preset means.
 
 **Celebrations** are a short confetti burst when *you* complete a task. They are
 opt-in, removed entirely under reduced motion, and never fire for data arriving
@@ -630,7 +635,7 @@ it, is byte-for-byte unchanged until someone visits the studio.
 | File | What it holds |
 | --- | --- |
 | `css/themes.css` | every `--app-*` custom property and the mapping from those variables to real surfaces (header, cards, dialogs, toasts, buttons, tabs, dashboard and editor rows). Every override is scoped to `body[data-appearance="themed"]`. |
-| `css/textures.css` | 24 CSS/SVG textures, each emitted for the page, the cards and the navigation. No image files, no network. |
+| `css/textures.css` | 24 CSS/SVG textures, each emitted for the page, the cards, the dashboard widgets and the navigation. No image files, no network. |
 | `css/appearance-studio.css` | the studio dialog only, scoped to `.ap-*` so the studio keeps its own colours while you preview a theme. |
 | `js/appearance.js` | presets, validation, persistence, application, the studio UI, and import/export. One writer of `--app-*` values (`applyAppearance()`), called from `applyPrefs()` so a theme change and a text-size change cannot disagree. |
 
@@ -653,8 +658,12 @@ it, is byte-for-byte unchanged until someone visits the studio.
   blocked below 4.5:1, and the twelve-plus controls cover background, surface,
   panel, text, secondary text, border, accent, second accent, success, warning,
   danger, shadow and scrim.
-* **24 textures**, chosen independently for the page, the cards and the
-  navigation, with opacity, scale and grain/blur controls.
+* **24 textures**, chosen independently for **four** surfaces — page, cards,
+  dashboard widgets and the navigation rail — each with its own strength and,
+  for the page, cards, widgets and rail, its own scale; a global grain overlay
+  and the card blur slider sit on top. Strength is a real alpha ramp
+  (`color-mix()` against the surface colour), so a slider at zero leaves the
+  surface exactly as it was rather than half-textured.
 * **Typography** — 13 families, all with system fallbacks, plus separate
   heading/body choice, size, weight, line height, letter spacing and heading
   scale. Nothing is fetched from a font CDN, so it works offline.
@@ -678,8 +687,16 @@ and the mobile sheet behave exactly as elsewhere.
 * Every preset is checked by the test suite: body text is measured at ≥ 7:1 and
   secondary text at ≥ 4.5:1 against its own background, so no preset can ship a
   theme that fails WCAG 2.2 AA.
-* The theme layer adds **no animation of its own** and honours
-  `prefers-reduced-motion`.
+* Motion is opt-in per element. Four independent switches — **task**,
+  **navigation**, **button** and **widget** — plus the Off / Subtle / Balanced /
+  Dynamic / **Custom** presets; choosing a preset sets the switches and the
+  duration scale together, and moving one by hand is what makes it *Custom*.
+  Turning a switch off removes the transition or keyframes outright, it does not
+  merely slow them down.
+* Nothing animates on a phone beyond what the app already did, and
+  `prefers-reduced-motion` overrides every switch — the test suite asserts that
+  every rule that animates is gated on one of the four switches and that the
+  reduced-motion block comes last.
 * Reset returns to the Legacy look and touches **no schedule data** — the test
   suite compares the stored schedule before and after.
 

@@ -51,6 +51,18 @@
   --app-tex-card-size: auto;
   --app-tex-card-opacity: 1;
   --app-tex-nav: none;
+  --app-tex-nav-size: auto;
+  --app-tex-nav-opacity: 1;
+}
+
+/* Strength is an alpha ramp, not a second texture: each surface is a solid
+   colour, so a veil of that same colour at (1 − strength) fades the pattern out
+   and leaves the surface untouched at zero. color-mix() does the arithmetic; the
+   plain declaration above each layered one keeps older engines at full strength. */
+body[data-appearance="themed"] {
+  --app-veil-card: color-mix(in srgb, var(--app-surface) calc((1 - var(--app-tex-card-opacity, 1)) * 100%), transparent);
+  --app-veil-widget: color-mix(in srgb, var(--app-surface) calc((1 - var(--app-tex-widget-opacity, 0.4)) * 100%), transparent);
+  --app-veil-nav: color-mix(in srgb, var(--app-surface) calc((1 - var(--app-tex-nav-opacity, 1)) * 100%), transparent);
 }
 
 /* ── grain overlay ────────────────────────────────────────────────────
@@ -93,19 +105,29 @@ body[data-appearance="themed"]::before {
 }
 
 /* ── header / navigation ──────────────────────────────────────────────── */
+/* Each surface's transitions run on its own duration, so switching buttons — or
+   widgets — off really means no transition, not a slower one. */
+body[data-appearance="themed"] {
+  --app-btn-dur: var(--app-dur, 220ms);
+  --app-btn-dur-fast: var(--app-dur-fast, 120ms);
+  --app-widget-dur: var(--app-dur, 220ms);
+}
+body[data-anim-button="off"] { --app-btn-dur: 0ms; --app-btn-dur-fast: 0ms; }
+body[data-anim-widget="off"] { --app-widget-dur: 0ms; }
+
 body[data-appearance="themed"] .ha-btn,
 body[data-appearance="themed"] .mini-tool,
 body[data-appearance="themed"] .tab,
 body[data-appearance="themed"] .chip,
 body[data-appearance="themed"] button {
-  transition: background-color var(--app-dur, 220ms) ease, border-color var(--app-dur, 220ms) ease,
-    color var(--app-dur, 220ms) ease, transform var(--app-dur-fast, 120ms) ease;
+  transition: background-color var(--app-btn-dur) ease, border-color var(--app-btn-dur) ease,
+    color var(--app-btn-dur) ease, transform var(--app-btn-dur-fast) ease;
 }
 body[data-appearance="themed"] .glass,
 body[data-appearance="themed"] .bl,
 body[data-appearance="themed"] .stat,
 body[data-appearance="themed"] .insight-card {
-  transition: box-shadow var(--app-dur, 220ms) ease, border-color var(--app-dur, 220ms) ease;
+  transition: box-shadow var(--app-widget-dur) ease, border-color var(--app-widget-dur) ease;
 }
 
 body[data-appearance="themed"] .header {
@@ -149,17 +171,17 @@ body[data-appearance="themed"] .restore-box,
 body[data-appearance="themed"] .cat-info-notes {
   background-color: var(--app-surface) !important;
   background-image: var(--app-tex-card);
-  background-size: var(--app-tex-card-size);
+  background-image: linear-gradient(var(--app-veil-card), var(--app-veil-card)), var(--app-tex-card);
+  background-size: auto, var(--app-tex-card-size);
+  background-blend-mode: normal, overlay;
   border: var(--app-border-w) solid var(--app-border) !important;
   border-radius: var(--app-radius) !important;
   color: var(--app-text);
   box-shadow: 0 calc(2px * var(--app-shadow-strength)) calc(14px * var(--app-shadow-strength)) var(--app-shadow) !important;
 }
 
-/* a texture on the card surface must not wash the card out */
-body[data-appearance="themed"] .bl,
-body[data-appearance="themed"] .stat,
-body[data-appearance="themed"] .insight-card { background-blend-mode: overlay; }
+/* a texture on the card surface must not wash the card out — the blend list is
+   declared with each surface above, so the veil stays a plain overlay */
 
 body[data-appearance="themed"] .bl { padding: var(--app-card-pad); }
 body[data-appearance="themed"] .stats,
@@ -363,4 +385,105 @@ body[data-appearance="themed"] #streak-display {
 /* ── reduced motion keeps the theming but drops the motion ────────────── */
 @media (prefers-reduced-motion: reduce) {
   body[data-appearance="themed"] * { animation-duration: 0.001ms !important; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Widget textures — the small tiles read their own surface, so the stat cards
+   and insight cards can carry a finer grain than the big cards.
+   ═══════════════════════════════════════════════════════════════════════════ */
+body[data-appearance="themed"] .stat,
+body[data-appearance="themed"] .insight-card {
+  background-image: var(--app-tex-widget);
+  background-image:
+    linear-gradient(var(--app-veil-widget), var(--app-veil-widget)),
+    var(--app-tex-widget),
+    var(--app-tex-card);
+  background-size: auto, var(--app-tex-widget-size, auto), var(--app-tex-card-size);
+  background-blend-mode: normal, overlay, overlay;
+}
+
+/* ── the navigation rail carries the fourth surface ───────────────────── */
+body[data-appearance="themed"] .nav-rail {
+  background-color: var(--app-surface) !important;
+  background-image: var(--app-tex-nav);
+  background-image: linear-gradient(var(--app-veil-nav), var(--app-veil-nav)), var(--app-tex-nav);
+  background-size: auto, var(--app-tex-nav-size, auto);
+  background-blend-mode: normal, overlay;
+  border: var(--app-border-w) solid var(--app-border) !important;
+  border-radius: var(--app-radius) !important;
+  color: var(--app-text);
+}
+body[data-appearance="themed"] .nav-rail .nav-item { color: var(--app-text); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Per-element animations (Milestone 1c)
+
+   Four independent switches — task, navigation, button, widget — because a
+   completion flash is welcome while a card that lifts under the cursor is not,
+   or the other way round. They are motion only: nothing here changes how the app
+   looks at rest, so the shipped appearance is untouched.
+
+   All of it is off under prefers-reduced-motion regardless of the switches.
+   ═══════════════════════════════════════════════════════════════════════════ */
+@keyframes app-task-done {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.012); }
+  100% { transform: scale(1); }
+}
+@keyframes app-nav-underline {
+  from { width: 0; opacity: 0; }
+  to   { width: 100%; opacity: 1; }
+}
+@keyframes app-widget-rise {
+  from { transform: translateY(3px); opacity: 0.6; }
+  to   { transform: translateY(0); opacity: 1; }
+}
+
+/* the preset is a duration scale as well as a bundle of switches */
+body[data-anim-preset="subtle"]   { --app-dur: 160ms; --app-dur-fast: 90ms; }
+body[data-anim-preset="balanced"] { --app-dur: 220ms; --app-dur-fast: 120ms; }
+body[data-anim-preset="dynamic"]  { --app-dur: 340ms; --app-dur-fast: 180ms; }
+body[data-anim-preset="off"]      { --app-dur: 0ms;   --app-dur-fast: 0ms; }
+
+body[data-anim-task="on"] .bl.tracked-done { animation: app-task-done var(--app-dur, 220ms) ease-out; }
+body[data-anim-task="on"] .bl.now .now-bar { animation: app-pulse 2.4s ease-in-out infinite; }
+@keyframes app-pulse { 0%, 100% { opacity: 0.85; } 50% { opacity: 1; } }
+
+body[data-anim-button="on"] .ha-btn:active,
+body[data-anim-button="on"] .mini-tool:active,
+body[data-anim-button="on"] .chip:active,
+body[data-anim-button="on"] .tab:active { transform: scale(0.97); }
+body[data-anim-button="on"] .ha-btn,
+body[data-anim-button="on"] .mini-tool { transition: transform var(--app-dur-fast, 120ms) ease, background-color var(--app-dur, 220ms) ease; }
+
+body[data-anim-widget="on"] .stat,
+body[data-anim-widget="on"] .insight-card { transition: transform var(--app-dur, 220ms) ease, box-shadow var(--app-dur, 220ms) ease; }
+body[data-anim-widget="on"] .stat:hover,
+body[data-anim-widget="on"] .insight-card:hover { transform: translateY(-2px); }
+body[data-anim-widget="on"] .stat,
+body[data-anim-widget="on"] .insight-card { animation: app-widget-rise var(--app-dur, 220ms) ease-out; }
+
+body[data-anim-nav="on"] .nav-item { position: relative; transition: background-color var(--app-dur, 220ms) ease, transform var(--app-dur-fast, 120ms) ease; }
+body[data-anim-nav="on"] .nav-item:hover { transform: translateY(-1px); }
+body[data-anim-nav="on"] .nav-item:active { transform: translateY(0) scale(0.98); }
+body[data-anim-nav="on"] .nav-item[aria-current="true"]::after {
+  content: '';
+  position: absolute;
+  left: 8px; right: 8px; bottom: 3px; height: 2px;
+  border-radius: 2px;
+  background: var(--app-accent, #5ce8ff);
+  animation: app-nav-underline var(--app-dur, 220ms) ease-out;
+}
+
+/* the four switches can never override the user's own accessibility setting */
+@media (prefers-reduced-motion: reduce) {
+  body[data-anim-task="on"] .bl.tracked-done,
+  body[data-anim-task="on"] .bl.now .now-bar,
+  body[data-anim-widget="on"] .stat,
+  body[data-anim-widget="on"] .insight-card,
+  body[data-anim-nav="on"] .nav-item[aria-current="true"]::after { animation: none !important; }
+  body[data-anim-button="on"] .ha-btn:active,
+  body[data-anim-widget="on"] .stat:hover,
+  body[data-anim-nav="on"] .nav-item:hover { transform: none !important; }
 }

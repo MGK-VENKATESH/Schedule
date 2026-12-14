@@ -2260,6 +2260,7 @@ function renderSettingsSection(){
       <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available. The Appearance Studio holds the themes, textures, fonts and card styles; the accent and text size below are the quick controls.</div>
       <div class="ed-backup-row" style="margin-bottom:12px;">
         <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
+        ${(typeof upgradeableChecklistCount==='function'&&upgradeableChecklistCount())?`<button class="ed-mini-btn" type="button" onclick="upgradeChecklistsNow()">Upgrade ${upgradeableChecklistCount()} checklist${upgradeableChecklistCount()===1?'':'s'} to structured subtasks</button>`:''}
         <button class="ed-mini-btn" type="button" onclick="openWorkspaceStudio()">Dashboard layouts &amp; widgets</button>
         <button class="ed-mini-btn" type="button" onclick="openHabitTracker()">Habit tracker</button>
         <button class="ed-mini-btn" type="button" onclick="openAnalyticsPage()">Analytics</button>

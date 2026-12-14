@@ -102,6 +102,29 @@ function normalizeTaskFields(b){
   }
   return changed;
 }
+/* The upgrade offered as a button in Settings. It is the same idempotent pass as
+   migrateTaskModel(); nothing runs it automatically, so a boot can never rewrite
+   stored data behind your back. */
+function upgradeChecklistsNow(){
+  const changed = migrateTaskModel();
+  if(typeof render === 'function') render();
+  if(typeof toast === 'function'){
+    toast(changed ? 'Checklists upgraded to structured subtasks — the text is unchanged.'
+                  : 'Every checklist is already structured. Nothing was changed.');
+  }
+  return changed;
+}
+function upgradeableChecklistCount(){
+  let n = 0;
+  const count = b => { if(b && typeof b === 'object' && Array.isArray(b.checklist) && b.checklist.length) n++; };
+  Object.keys(D || {}).forEach(g => {
+    (D[g] && Array.isArray(D[g].blocks) ? D[g].blocks : []).forEach(count);
+  });
+  Object.keys(dayTasks || {}).forEach(d => {
+    (Array.isArray(dayTasks[d]) ? dayTasks[d] : []).forEach(count);
+  });
+  return n;
+}
 function normalizeSubtasks(raw){
   if(!Array.isArray(raw)) return [];
   return raw.slice(0, 30).map(x => {

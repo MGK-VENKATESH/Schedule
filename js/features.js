@@ -1332,6 +1332,8 @@ function resetPrefs(){
   toast('Appearance reset to defaults.','Restore',()=>{prefs=backup;savePrefs();applyPrefs();applyDashboardLayout();render();});
 }
 function applyPrefs(){
+  /* motion switches are body attributes: set them once, so no JS runs on hover */
+  if(typeof applyAnimAttributes === 'function'){ try{ applyAnimAttributes(); }catch(e){} }
   const t=ACCENT_THEMES[prefs.accent]||ACCENT_THEMES.azure;
   const root=document.documentElement;
   root.style.setProperty('--cyan',t.a);

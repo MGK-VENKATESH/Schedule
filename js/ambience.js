@@ -51,6 +51,11 @@ function fxPrefs(){
     color:/^#[0-9a-fA-F]{6}$/.test(String(f.color || '')) ? String(f.color) : '#5ce8ff',
     fps:[30, 60].includes(Number(f.fps)) ? Number(f.fps) : 30,
     celebrate:f.celebrate !== false,
+    /* per-element motion switches: task / nav / button / widget */
+    animTask:f.animTask !== false,
+    animNav:f.animNav !== false,
+    animButton:f.animButton !== false,
+    animWidget:f.animWidget !== false,
     animPreset:['off','subtle','balanced','dynamic','custom'].includes(f.animPreset) ? f.animPreset : 'balanced'
   };
 }
@@ -63,14 +68,37 @@ function setFx(key, value){
   else if(key === 'fps') f.fps = Number(value) === 60 ? 60 : 30;
   else if(key === 'color' && /^#[0-9a-fA-F]{6}$/.test(String(value))) f.color = String(value);
   else if(key === 'celebrate') f.celebrate = !!value;
+  else if(key === 'animTask' || key === 'animNav' || key === 'animButton' || key === 'animWidget'){
+    f[key] = !!value;
+    const all = [f.animTask, f.animNav, f.animButton, f.animWidget];
+    f.animPreset = all.every(Boolean) ? 'custom' : (all.every(v => !v) ? 'off' : 'custom');
+  }
   prefs.fx = f;
   savePrefs(false);
+  applyAnimAttributes();
+  applyPrefs();
   restartAmbientEffect();
   if(document.getElementById('fx-root')) renderFxStudio();
+}
+/* The four switches are body attributes, so the CSS can answer without any JS
+   running during a hover or a completion. */
+function applyAnimAttributes(){
+  if(typeof document === 'undefined' || !document.body) return;
+  const f = fxPrefs();
+  const b = document.body;
+  b.dataset.animTask = f.animTask ? 'on' : 'off';
+  b.dataset.animButton = f.animButton ? 'on' : 'off';
+  b.dataset.animWidget = f.animWidget ? 'on' : 'off';
+  b.dataset.animNav = f.animNav ? 'on' : 'off';
+  b.dataset.animPreset = f.animPreset;
 }
 function setAnimPreset(id){
   const f = fxPrefs();
   f.animPreset = ['off','subtle','balanced','dynamic','custom'].includes(id) ? id : 'balanced';
+  /* a preset is a bundle of the four switches; Custom is what you get when you
+     arrange them yourself, so it is never chosen here — only reached. */
+  if(f.animPreset === 'off'){ f.animTask = f.animNav = f.animButton = f.animWidget = false; }
+  else if(f.animPreset !== 'custom'){ f.animTask = f.animNav = f.animButton = f.animWidget = true; }
   prefs.fx = f;
   /* the presets drive the switch that already existed, so nothing else has to know */
   prefs.animations = f.animPreset === 'off' ? 'off' : 'full';
@@ -356,6 +384,10 @@ function fxPanelHTML(){
       ['off','subtle','balanced','dynamic','custom'].map(p =>
         '<button class="fx-preset' + (p === f.animPreset ? ' on' : '') + '" type="button" onclick="setAnimPreset(' + jsArg(p) + ')" aria-pressed="' + (p === f.animPreset) + '">' +
         escapeHtml(p.charAt(0).toUpperCase() + p.slice(1)) + '</button>').join('') +
+    '</div>' +
+    '<div class="fx-anims" role="group" aria-label="Element animations">' +
+      [['animTask','Tasks'],['animButton','Buttons'],['animWidget','Widgets'],['animNav','Navigation']].map(([key,label]) =>
+        '<label class="fx-toggle"><input type="checkbox" ' + (f[key] ? 'checked' : '') + ' onchange="setFx(' + jsArg(key) + ',this.checked)"> <span>' + escapeHtml(label) + '</span></label>').join('') +
     '</div>' +
     '<label class="fx-toggle"><input type="checkbox" ' + (f.celebrate ? 'checked' : '') + ' onchange="setFx(\'celebrate\',this.checked)"> <span>Confetti when a task is completed</span></label>' +
     '<p class="fx-note">The effect is decoration: it never runs on a phone, in a background tab, when Animations is Off, or under reduced-motion. Switching it off releases the canvas and the animation frame.</p>' +

@@ -2058,6 +2058,37 @@ eq(ev(w, "prefs.appearance.textures.grain"), 1, 'grain is clamped to 1');
 eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.pageScale"), 3, 'normalisation clamps the scale on load');
 eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.cardScale"), 0.5, 'both ways');
 eq(ev(w, "normalizeAppearance({textures:{grain:5}}).textures.grain"), 1, 'and the grain');
+/* the widget texture surface: a fourth independent choice */
+eq(ev(w, "prefs.appearance.textures.widget"), 'flat', 'widgets start with no texture');
+ev(w, "setAppearanceTexture('widget','honeycomb')");
+eq(ev(w, "document.body.dataset.texWidget"), 'honeycomb', 'the widget surface has its own attribute');
+eq(ev(w, "prefs.appearance.textures.card"), 'honeycomb', 'and is independent of the card surface');
+ev(w, "setAppearanceTexture('card','flat')");
+eq(ev(w, "document.body.dataset.texCard"), 'flat', 'changing the card surface leaves the widget one alone');
+eq(ev(w, "document.body.dataset.texWidget"), 'honeycomb', 'unchanged');
+ev(w, "setAppearanceTexture('widgetOpacity', 0.7)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-widget-opacity')"), '0.7', 'widget strength reaches the stylesheet');
+ev(w, "setAppearanceTexture('widgetScale', 2)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-widget-size')"), '200%', 'and so does widget scale');
+/* the navigation surface is real too, and every strength control does something */
+eq(ev(w, "prefs.appearance.textures.navOpacity"), 0.35, 'navigation strength has a default');
+ev(w, "setAppearanceTexture('nav','linen')");
+eq(ev(w, "document.body.dataset.texNav"), 'linen', 'navigation takes a texture of its own');
+ev(w, "setAppearanceTexture('navOpacity', 0.6)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-opacity')"), '0.6', 'and a strength the stylesheet reads');
+ev(w, "setAppearanceTexture('navScale', 1.4)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-size')"), '140%', 'and a scale');
+ev(w, "setAppearanceTexture('navOpacity', 5)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-opacity')"), '1', 'out-of-range strength clamps to 1');
+ev(w, "setAppearanceTexture('navScale', 99)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-size')"), '300%', 'and out-of-range scale clamps to 3×');
+ev(w, "setAppearanceTexture('navOpacity', 0)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-opacity')"), '0', 'zero is a legal strength');
+ev(w, "setAppearanceTexture('nav','flat')");
+ev(w, "setAppearanceTexture('navOpacity', 0.35)");
+ev(w, "setAppearanceTexture('navScale', 1)");
+const TEX_CSS_W = fs.readFileSync(path.join(ROOT, 'css/textures.css'), 'utf8');
+eq((TEX_CSS_W.match(/\[data-tex-widget=/g) || []).length, 24, 'all 24 textures have a widget variant');
 const THEME_CSS_G = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
 ok(/--app-grain/.test(THEME_CSS_G) && /feTurbulence/.test(THEME_CSS_G), 'the grain layer is an inline SVG, not a download');
 ok(/--app-dur/.test(THEME_CSS_G), 'the themed components use the animation-preset timing variables');
@@ -2086,6 +2117,19 @@ eq(ev(w, "prefs.appearance.theme"), 'legacy', 'and the app falls back to the Leg
 const payload = ev(w, "JSON.stringify(appearancePayload(false))");
 ok(payload.indexOf('"schema":"scheduler-appearance"') !== -1, 'the export carries a versioned schema');
 ok(ev(w, "validateAppearancePayload(" + payload + ").ok") === true, 'our own export validates');
+/* the new surfaces travel with the export, and come back validated */
+ev(w, "setAppearanceTexture('widget','honeycomb')");
+ev(w, "setAppearanceTexture('widgetScale', 1.5)");
+ev(w, "setAppearanceTexture('widgetOpacity', 0.55)");
+const round = ev(w, "JSON.stringify(validateAppearancePayload(JSON.parse(JSON.stringify(appearancePayload(false)))).settings.textures)");
+ok(/"widget":"honeycomb"/.test(round), 'the widget texture survives an export → validate round trip');
+ok(/"widgetScale":1.5/.test(round), 'so does its scale');
+ok(/"widgetOpacity":0.55/.test(round), 'and its strength');
+ok(/"widget":"honeycomb"/.test(ev(w, "JSON.stringify(appearancePayload(false).settings.textures)")), 'the export file itself carries it');
+ok(ev(w, "JSON.stringify(appearancePayload(false))").indexOf('"animations"') === -1,
+   'motion preferences are not smuggled into a theme file');
+ev(w, "setAppearanceTexture('widget','flat')");
+ev(w, "setAppearanceTexture('widgetScale', 1)");
 ok(ev(w, "validateAppearancePayload({schema:'something-else'}).ok") === false, 'a foreign JSON file is refused');
 ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:99}).ok") === false, 'a newer format version is refused');
 ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:1,themes:[{id:'a',name:'a',c:{}}]}).ok") === false, 'an import with incomplete colours is refused');
@@ -2114,7 +2158,28 @@ const STUDIO_CSS = fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'),
 ok(!/@import/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no @import pulls a remote stylesheet in');
 ok(!/url\((['"]?)https?:/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no texture or theme fetches a remote image');
 ok(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]{0,900}backdrop-filter/.test(THEME_CSS), 'glass blur is only offered to mouse-driven screens — never resurrected on a phone');
-ok(!/animation:\s*[a-zA-Z]/.test(THEME_CSS), 'the theme layer adds no animations of its own');
+/* animations exist now, but only behind the four switches — every rule that
+   animates is gated on a body[data-anim-*="on"] attribute, and reduced motion
+   turns them all off. */
+const animRules = (THEME_CSS.match(/^[^@\n][^{\n]*\{[^}]*animation:[^}]*\}/gm) || []);
+ok(animRules.length > 0, 'the animation layer exists (' + animRules.length + ' rules)');
+ok(animRules.every(r => /body\[data-anim-(task|nav|button|widget)="on"\]/.test(r)),
+   'and every rule that animates is gated on one of the four switches');
+ok(/body\[data-anim-button="off"\] \{ --app-btn-dur: 0ms/.test(THEME_CSS),
+   'switching buttons off removes their transition, it does not merely slow it');
+ok(/body\[data-anim-widget="off"\] \{ --app-widget-dur: 0ms/.test(THEME_CSS),
+   'the same for widget surfaces');
+ok(/--app-tex-card-opacity/.test(THEME_CSS) && /--app-veil-card: color-mix/.test(THEME_CSS),
+   'card strength is an alpha ramp the card rule consumes');
+ok(/--app-veil-widget: color-mix/.test(THEME_CSS) && /--app-veil-nav: color-mix/.test(THEME_CSS),
+   'so are the widget and navigation surfaces');
+ok(/\.nav-rail \{[^}]*var\(--app-tex-nav\)/.test(THEME_CSS), 'the navigation surface is painted on the rail');
+ok(!/body\[data-appearance="themed"\] \.stat::after,/.test(THEME_CSS),
+   'and no surface fakes strength by fading a decoration pseudo-element');
+ok(/body\[data-anim-preset="off"\][^{]*\{[^}]*--app-dur: 0ms/.test(THEME_CSS),
+   'the Off preset also zeroes the duration scale');
+ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]{0,600}animation: none !important/.test(THEME_CSS),
+   'reduced motion overrides all of them');
 ok(/body\[data-appearance="themed"\]/.test(THEME_CSS), 'every override is scoped to the themed body');
 ok(/body\[data-appearance="legacy"\]|!data-?appearance/.test('') === false, 'legacy is expressed by the absence of the attribute, not by a second set of rules');
 ev(w, 'closeModal(true)');
@@ -2197,6 +2262,12 @@ ok(!!$('.ws-nav-opts'), 'there is a sidebar section');
 ok(!!$('#ws-list').getAttribute('draggable') || $$('#ws-list .ws-row[draggable="true"]').length === 16, 'rows can be dragged');
 ev(w, "setWorkspaceLayout('compact')");
 eq(ev(w, 'document.body.dataset.wsCols'), '3', 'choosing a layout from the studio applies it immediately');
+/* hiding a widget offers a one-click way to add it back */
+ev(w, "setWidgetHidden('extra', true)");
+ok(!!$('.ws-add'), 'hiding a widget reveals an add-back bar');
+ok($$('.ws-add-btn').some(b => /Tips/.test(b.textContent)), 'which lists the hidden widget');
+ev(w, "document.querySelector('.ws-add-btn').click()");
+eq(ev(w, "prefs.workspace.hidden.indexOf('extra')"), -1, 'and adding it back works');
 ev(w, "resetWorkspace()");
 ev(w, 'closeModal(true)');
 
@@ -2252,6 +2323,7 @@ const WS_CSS = fs.readFileSync(path.join(ROOT, 'css/workspace.css'), 'utf8');
 ok(/@media \(max-width: 700px\)[\s\S]{0,200}grid-template-columns: 1fr !important/.test(WS_CSS), 'a phone always stacks the board to one column');
 ok(/body\[data-nav-pos="left"\] \.wrap/.test(WS_CSS), 'a docked rail insets the page instead of covering it');
 ok(/@media \(max-width: 700px\)[\s\S]{0,600}position: static/.test(WS_CSS), 'and becomes a static strip on a phone');
+ok(/@media \(max-width: 700px\)[\s\S]{0,900}backdrop-filter: none/.test(WS_CSS), 'and never reintroduces backdrop blur on a phone');
 ok(!/url\((['"]?)https?:/.test(WS_CSS), 'the workspace stylesheet fetches nothing');
 
 
@@ -2277,6 +2349,16 @@ eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'all three item
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[0].t"), 'Read chapter', 'the text is preserved verbatim');
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[2].done"), true, 'an already-done item keeps its state');
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].checklist"), undefined, 'the old field is gone, not duplicated');
+/* the upgrade is a button, never a boot side effect */
+/* work on a block of its own so no later assertion sees a mutated block[0] */
+ev(w, "(function(){const g=baseGroupForDate(todayK);D[g].blocks.push({id:'legacy-block',s:'08:00',e:'08:30',h:'Legacy',kind:'task',c:categories[0].v,checklist:['Legacy item']});saveSchedule();})()");
+eq(ev(w, 'upgradeableChecklistCount()') >= 1, true, 'the app can count what still needs upgrading');
+eq(ev(w, 'upgradeChecklistsNow()'), true, 'the upgrade runs when asked');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks.slice(-1)[0].sub.length"), 1, 'and the legacy item becomes a structured subtask');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks.slice(-1)[0].checklist"), undefined, 'with the old field cleared');
+ev(w, "(function(){const g=baseGroupForDate(todayK);D[g].blocks=D[g].blocks.filter(b=>b.id!=='legacy-block');saveSchedule();})()");
+eq(ev(w, 'upgradeableChecklistCount()'), 0, 'nothing is left to upgrade');
+eq(ev(w, 'upgradeChecklistsNow()'), false, 'and asking again is a no-op');
 eq(ev(w, 'migrateTaskModel()'), false, 'a second run changes nothing — the migration is idempotent');
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'and does not duplicate the items');
 ok(ev(w, "typeof D[baseGroupForDate(todayK)].blocks[0].id === 'string'"), 'every block has a stable id (the round-11 mechanism, reused)');
@@ -2763,6 +2845,35 @@ eq(ev(w, "document.body.dataset.animPreset"), 'dynamic', 'and repaints the attri
 ev(w, "setAnimPreset('nonsense')");
 eq(ev(w, "fxPrefs().animPreset"), 'balanced', 'an unknown preset falls back to Balanced');
 /* the confetti is DOM-only, so it can be checked in jsdom */
+/* the four element switches */
+eq(ev(w, 'fxPrefs().animTask'), true, 'task animation is on by default');
+eq(ev(w, 'fxPrefs().animNav'), true, 'so is navigation');
+eq(ev(w, 'fxPrefs().animButton'), true, 'buttons');
+eq(ev(w, 'fxPrefs().animWidget'), true, 'and widgets');
+eq(ev(w, 'document.body.dataset.animTask'), 'on', 'and each one is a body attribute the CSS reads');
+ev(w, "setFx('animWidget', false)");
+eq(ev(w, 'fxPrefs().animWidget'), false, 'a switch can be turned off');
+eq(ev(w, 'document.body.dataset.animWidget'), 'off', 'and the attribute follows immediately');
+eq(ev(w, 'document.body.dataset.animTask'), 'on', 'without touching the others');
+eq(ev(w, 'setFx("animTask", "yes")'), undefined, 'a switch is coerced to a real boolean');
+/* a preset is a bundle of the four switches; arranging them yourself is Custom */
+ev(w, "setAnimPreset('off')");
+eq(ev(w, 'fxPrefs().animPreset'), 'off', 'the Off preset is stored');
+eq(ev(w, '[fxPrefs().animTask,fxPrefs().animNav,fxPrefs().animButton,fxPrefs().animWidget].join(",")'),
+   'false,false,false,false', 'Off turns every element animation off');
+eq(ev(w, 'document.body.dataset.animPreset'), 'off', 'and the duration scale follows');
+eq(ev(w, 'document.body.dataset.animTask'), 'off', 'so does each attribute');
+ev(w, "setAnimPreset('dynamic')");
+eq(ev(w, '[fxPrefs().animTask,fxPrefs().animNav,fxPrefs().animButton,fxPrefs().animWidget].every(Boolean)'), true,
+   'a duration preset turns them all back on');
+eq(ev(w, 'document.body.dataset.animPreset'), 'dynamic', 'and is remembered');
+ev(w, "setFx('animNav', false)");
+eq(ev(w, 'fxPrefs().animPreset'), 'custom', 'switching one element by hand becomes Custom');
+eq(ev(w, 'document.body.dataset.animPreset'), 'custom', 'and the stylesheet sees it');
+ev(w, "setAnimPreset('balanced')");
+eq(ev(w, 'fxPrefs().animNav'), true, 'choosing a preset again re-syncs the switches');
+eq(ev(w, 'fxPrefs().animTask'), true, 'and stays true');
+ev(w, "setFx('animWidget', true)");
 ev(w, "setFx('celebrate', true)");
 eq(ev(w, 'celebrate()'), true, 'a celebration creates its burst');
 ok(ev(w, 'document.querySelectorAll(".celebrate-burst").length') === 1, 'exactly one burst element');
@@ -2805,6 +2916,7 @@ eq($$('.fx-swatch').length, 18, 'with all eighteen effects');
 ok(!!$('.fx-controls input[type="range"]'), 'the speed/density/opacity controls are sliders');
 eq($$('.fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
 ok(!!$('.fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
+eq($$('.fx-anims .fx-toggle input[type="checkbox"]').length, 4, 'and the four per-element animation switches');
 ev(w, 'closeModal(true)');
 
 report();

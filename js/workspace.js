@@ -165,10 +165,9 @@ function ensureWorkspaceBoard(on){
 
 function applyWorkspace(){
   if(typeof document === 'undefined' || !document.body) return;
-  /* Milestone 1b: the animation preset is a body attribute the CSS reads */
-  if(typeof fxPrefs === 'function'){
-    try{ document.body.dataset.animPreset = fxPrefs().animPreset; }catch(e){}
-  }
+  /* Milestone 1b/1c: the animation preset and the four element switches are
+     body attributes the CSS reads */
+  if(typeof applyAnimAttributes === 'function'){ try{ applyAnimAttributes(); }catch(e){} }
   const ws = workspaceState();
   const layout = workspaceLayoutById(ws.layout);
   const gridOn = layout.id !== 'balanced';
@@ -443,11 +442,21 @@ function renderWorkspaceStudio(){
     '</div>';
   }).join('');
 
+  const hiddenNow = WORKSPACE_WIDGETS.filter(w => w.kind === 'card'
+    ? (typeof isCardHidden === 'function' && isCardHidden(w.id))
+    : ws.hidden.indexOf(w.id) !== -1);
+  const addBar = hiddenNow.length
+    ? '<div class="ws-add"><span class="ws-add-l">Hidden — add one back:</span>' +
+      hiddenNow.map(w => '<button class="ws-add-btn" type="button" onclick="setWidgetHidden(' + jsArg(w.id) + ', false)" aria-label="Add ' + escapeAttr(w.label) + ' back to the dashboard">+ ' + escapeHtml(w.label) + '</button>').join('') +
+      '</div>'
+    : '';
+
   setHTML(host,
     '<p class="ws-hint">Layouts move real dashboard regions — nothing is duplicated and no data changes. On a phone every layout stacks to one column.</p>' +
     '<div class="ws-layouts">' + cards + '</div>' +
     '<div class="ws-sub">Widgets <span class="ws-count">16 available</span></div>' +
     '<p class="ws-hint2">Drag a row, or use ↑ ↓. “− +” sets how many columns a widget spans in this layout. Show hides it without deleting anything.</p>' +
+    addBar +
     '<div class="ws-list" id="ws-list">' + rows + '</div>' +
     '<div class="ws-actions">' +
       '<button class="ed-mini-btn" type="button" onclick="resetWorkspace()">Reset dashboard</button>' +

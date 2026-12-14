@@ -197,8 +197,9 @@ function appearanceDefaults(){
     favorites:[],
     recents:[],
     custom:[],
-    textures:{page:'flat', card:'flat', nav:'flat', pageOpacity:0.5, cardOpacity:0.35,
-      pageScale:1, cardScale:1, grain:0},
+    textures:{page:'flat', card:'flat', nav:'flat', widget:'flat',
+      pageOpacity:0.5, cardOpacity:0.35, widgetOpacity:0.4, navOpacity:0.35,
+      pageScale:1, cardScale:1, widgetScale:1, navScale:1, grain:0},
     type:{family:'rajdhani', head:'orbitron', size:1, weight:400, leading:1.5, tracking:0, heading:1},
     card:{preset:'glass', radius:18, padding:14, gap:10, shadow:1, border:1, blur:18, glass:false}
   };
@@ -249,9 +250,14 @@ function normalizeAppearance(raw){
     const tk=(v,d)=>texIds.includes(v)?v:d;
     out.textures={
       page:tk(raw.textures.page,'flat'), card:tk(raw.textures.card,'flat'), nav:tk(raw.textures.nav,'flat'),
+      widget:tk(raw.textures.widget,'flat'),
       pageOpacity:clamp01(raw.textures.pageOpacity,0.5), cardOpacity:clamp01(raw.textures.cardOpacity,0.35),
+      widgetOpacity:clamp01(raw.textures.widgetOpacity,0.4),
+      navOpacity:clamp01(raw.textures.navOpacity,0.35),
       pageScale:clampRange(raw.textures.pageScale,0.5,3,1),
       cardScale:clampRange(raw.textures.cardScale,0.5,3,1),
+      widgetScale:clampRange(raw.textures.widgetScale,0.5,3,1),
+      navScale:clampRange(raw.textures.navScale,0.5,3,1),
       grain:clamp01(raw.textures.grain,0)
     };
   }
@@ -386,12 +392,17 @@ function applyAppearance(){
     '--app-shadow-strength':String(s.card.shadow),
     '--app-tex-page-size':String(s.textures.pageScale===1?'auto':Math.round(s.textures.pageScale*100)+'%'),
     '--app-tex-card-size':String(s.textures.cardScale===1?'auto':Math.round(s.textures.cardScale*100)+'%'),
+    '--app-tex-widget-opacity':String(s.textures.widgetOpacity),
+    '--app-tex-nav-opacity':String(s.textures.navOpacity),
+    '--app-tex-nav-size':String(s.textures.navScale===1?'auto':Math.round(s.textures.navScale*100)+'%'),
+    '--app-tex-widget-size':String(s.textures.widgetScale===1?'auto':Math.round(s.textures.widgetScale*100)+'%'),
     '--app-grain':String(s.textures.grain),
     '--app-tex-page-opacity':String(s.textures.pageOpacity),
     '--app-tex-card-opacity':String(s.textures.cardOpacity)
   };
   Object.keys(varMap).forEach(k=>root.style.setProperty(k,varMap[k]));
 
+  body.dataset.texWidget=s.textures.widget;
   body.dataset.texPage=s.textures.page;
   body.dataset.texCard=s.textures.card;
   body.dataset.texNav=s.textures.nav;
@@ -593,10 +604,11 @@ function renderTexturesTab(){
   const s=appearanceState();
   const opts=(sel)=>APPEARANCE_TEXTURES.map(([id,label])=>`<option value="${id}"${sel===id?' selected':''}>${label}</option>`).join('');
   return `
-    <p class="ap-hint">Textures are pure CSS or inline SVG — nothing is downloaded, and they work offline. Page, cards and navigation are chosen separately.</p>
+    <p class="ap-hint">Textures are pure CSS or inline SVG — nothing is downloaded, and they work offline. Page, cards, widgets and navigation are chosen separately.</p>
     <div class="ap-row">
       <label>Page background<select aria-label="Page texture" onchange="setAppearanceTexture('page',this.value)">${opts(s.textures.page)}</select></label>
       <label>Cards<select aria-label="Card texture" onchange="setAppearanceTexture('card',this.value)">${opts(s.textures.card)}</select></label>
+      <label>Widgets<select aria-label="Widget texture" onchange="setAppearanceTexture('widget',this.value)">${opts(s.textures.widget)}</select></label>
       <label>Navigation<select aria-label="Navigation texture" onchange="setAppearanceTexture('nav',this.value)">${opts(s.textures.nav)}</select></label>
     </div>
     <div class="ap-row">
@@ -604,6 +616,10 @@ function renderTexturesTab(){
       <label>Card strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.cardOpacity}" oninput="setAppearanceTexture('cardOpacity',this.value)" aria-label="Card texture opacity"></label>
       <label>Page scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.pageScale}" oninput="setAppearanceTexture('pageScale',this.value)" aria-label="Page texture scale"></label>
       <label>Card scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.cardScale}" oninput="setAppearanceTexture('cardScale',this.value)" aria-label="Card texture scale"></label>
+      <label>Widget strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.widgetOpacity}" oninput="setAppearanceTexture('widgetOpacity',this.value)" aria-label="Widget texture opacity"></label>
+      <label>Widget scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.widgetScale}" oninput="setAppearanceTexture('widgetScale',this.value)" aria-label="Widget texture scale"></label>
+      <label>Navigation strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.navOpacity}" oninput="setAppearanceTexture('navOpacity',this.value)" aria-label="Navigation texture opacity"></label>
+      <label>Navigation scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.navScale}" oninput="setAppearanceTexture('navScale',this.value)" aria-label="Navigation texture scale"></label>
       <label>Grain <input type="range" min="0" max="1" step="0.05" value="${s.textures.grain}" oninput="setAppearanceTexture('grain',this.value)" aria-label="Grain overlay"></label>
     </div>
     <div class="ap-tex-grid">${APPEARANCE_TEXTURES.map(([id,label])=>
@@ -613,11 +629,11 @@ function renderTexturesTab(){
 function setAppearanceTexture(which,val){
   const s=appearanceState();
   const tex=Object.assign({}, s.textures);
-  if(which==='pageOpacity'||which==='cardOpacity'||which==='grain') tex[which]=clamp01(val, tex[which]);
-  else if(which==='pageScale'||which==='cardScale') tex[which]=clampRange(val,0.5,3, tex[which]);
+  if(which==='pageOpacity'||which==='cardOpacity'||which==='widgetOpacity'||which==='navOpacity'||which==='grain') tex[which]=clamp01(val, tex[which]);
+  else if(which==='pageScale'||which==='cardScale'||which==='widgetScale'||which==='navScale') tex[which]=clampRange(val,0.5,3, tex[which]);
   else if(APPEARANCE_TEXTURES.some(t=>t[0]===val)) tex[which]=val;
   setAppearance({textures:tex});
-  renderAppearanceStudio(which&&which.endsWith('Opacity'));
+  renderAppearanceStudio(which&&(which.endsWith('Opacity')||which.endsWith('Scale')||which==='grain'));
 }
 
 function renderTypeTab(){
