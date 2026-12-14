@@ -2039,6 +2039,28 @@ eq(ev(w, "document.documentElement.style.getPropertyValue('--app-radius')"), '4p
 ok(ev(w, "APPEARANCE_TEXTURES.length") === 24, '24 textures are available');
 ok(ev(w, "APPEARANCE_FONTS.length") >= 13, 'at least 13 type families are offered');
 ok(ev(w, "APPEARANCE_CARD_PRESETS.length") === 8, 'eight card styles are offered');
+/* texture strength, scale and grain */
+eq(ev(w, "prefs.appearance.textures.pageScale"), 1, 'a fresh install uses the texture at its natural scale');
+eq(ev(w, "prefs.appearance.textures.grain"), 0, 'and adds no grain');
+ev(w, "setAppearanceTexture('pageScale', 5)");
+eq(ev(w, "prefs.appearance.textures.pageScale"), 3, 'the page texture scale is clamped to 3×');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-page-size')"), '300%', 'and reaches the stylesheet');
+ev(w, "setAppearanceTexture('pageScale', 0.1)");
+eq(ev(w, "prefs.appearance.textures.pageScale"), 0.5, 'and never below half');
+ev(w, "setAppearanceTexture('pageScale', 1)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-page-size')"), 'auto', 'at 1× the texture keeps its own tiling');
+ev(w, "setAppearanceTexture('cardScale', 1.5)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-card-size')"), '150%', 'the card scale is independent');
+ev(w, "setAppearanceTexture('grain', 0.4)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-grain')"), '0.4', 'grain reaches the overlay');
+ev(w, "setAppearanceTexture('grain', 9)");
+eq(ev(w, "prefs.appearance.textures.grain"), 1, 'grain is clamped to 1');
+eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.pageScale"), 3, 'normalisation clamps the scale on load');
+eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.cardScale"), 0.5, 'both ways');
+eq(ev(w, "normalizeAppearance({textures:{grain:5}}).textures.grain"), 1, 'and the grain');
+const THEME_CSS_G = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+ok(/--app-grain/.test(THEME_CSS_G) && /feTurbulence/.test(THEME_CSS_G), 'the grain layer is an inline SVG, not a download');
+ok(/--app-dur/.test(THEME_CSS_G), 'the themed components use the animation-preset timing variables');
 
 section('AX. Custom themes, contrast, import and export');
 eq(ev(w, "contrastRatio('#ffffff','#000000')"), 21, 'the contrast helper returns the WCAG maximum for black on white');

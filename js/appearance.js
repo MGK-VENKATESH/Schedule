@@ -197,7 +197,8 @@ function appearanceDefaults(){
     favorites:[],
     recents:[],
     custom:[],
-    textures:{page:'flat', card:'flat', nav:'flat', pageOpacity:0.5, cardOpacity:0.35},
+    textures:{page:'flat', card:'flat', nav:'flat', pageOpacity:0.5, cardOpacity:0.35,
+      pageScale:1, cardScale:1, grain:0},
     type:{family:'rajdhani', head:'orbitron', size:1, weight:400, leading:1.5, tracking:0, heading:1},
     card:{preset:'glass', radius:18, padding:14, gap:10, shadow:1, border:1, blur:18, glass:false}
   };
@@ -213,6 +214,11 @@ function appearanceRgba(v){
 }
 function appearanceSlug(v){
   return String(v==null?'':v).toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,40);
+}
+function clampRange(v,min,max,dflt){
+  const n=Number(v);
+  if(!isFinite(n)) return dflt;
+  return Math.min(max, Math.max(min, Math.round(n*100)/100));
 }
 function appearanceText(v,max){ return String(v==null?'':v).replace(/[<>&"]/g,'').trim().slice(0, max||40); }
 
@@ -243,7 +249,10 @@ function normalizeAppearance(raw){
     const tk=(v,d)=>texIds.includes(v)?v:d;
     out.textures={
       page:tk(raw.textures.page,'flat'), card:tk(raw.textures.card,'flat'), nav:tk(raw.textures.nav,'flat'),
-      pageOpacity:clamp01(raw.textures.pageOpacity,0.5), cardOpacity:clamp01(raw.textures.cardOpacity,0.35)
+      pageOpacity:clamp01(raw.textures.pageOpacity,0.5), cardOpacity:clamp01(raw.textures.cardOpacity,0.35),
+      pageScale:clampRange(raw.textures.pageScale,0.5,3,1),
+      cardScale:clampRange(raw.textures.cardScale,0.5,3,1),
+      grain:clamp01(raw.textures.grain,0)
     };
   }
   if(raw.type&&typeof raw.type==='object'){
@@ -375,6 +384,9 @@ function applyAppearance(){
     '--app-heading-scale':String(s.type.heading),
     '--app-card-pad':s.card.padding+'px', '--app-card-gap':s.card.gap+'px',
     '--app-shadow-strength':String(s.card.shadow),
+    '--app-tex-page-size':String(s.textures.pageScale===1?'auto':Math.round(s.textures.pageScale*100)+'%'),
+    '--app-tex-card-size':String(s.textures.cardScale===1?'auto':Math.round(s.textures.cardScale*100)+'%'),
+    '--app-grain':String(s.textures.grain),
     '--app-tex-page-opacity':String(s.textures.pageOpacity),
     '--app-tex-card-opacity':String(s.textures.cardOpacity)
   };
@@ -590,6 +602,9 @@ function renderTexturesTab(){
     <div class="ap-row">
       <label>Page strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.pageOpacity}" oninput="setAppearanceTexture('pageOpacity',this.value)" aria-label="Page texture opacity"></label>
       <label>Card strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.cardOpacity}" oninput="setAppearanceTexture('cardOpacity',this.value)" aria-label="Card texture opacity"></label>
+      <label>Page scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.pageScale}" oninput="setAppearanceTexture('pageScale',this.value)" aria-label="Page texture scale"></label>
+      <label>Card scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.cardScale}" oninput="setAppearanceTexture('cardScale',this.value)" aria-label="Card texture scale"></label>
+      <label>Grain <input type="range" min="0" max="1" step="0.05" value="${s.textures.grain}" oninput="setAppearanceTexture('grain',this.value)" aria-label="Grain overlay"></label>
     </div>
     <div class="ap-tex-grid">${APPEARANCE_TEXTURES.map(([id,label])=>
       `<button class="ap-tex" type="button" data-tex-page="${id}" onclick="setAppearanceTexture('page',${JSON.stringify(id)})" aria-label="Use the ${label} page texture">
@@ -598,7 +613,8 @@ function renderTexturesTab(){
 function setAppearanceTexture(which,val){
   const s=appearanceState();
   const tex=Object.assign({}, s.textures);
-  if(which==='pageOpacity'||which==='cardOpacity') tex[which]=clamp01(val, tex[which]);
+  if(which==='pageOpacity'||which==='cardOpacity'||which==='grain') tex[which]=clamp01(val, tex[which]);
+  else if(which==='pageScale'||which==='cardScale') tex[which]=clampRange(val,0.5,3, tex[which]);
   else if(APPEARANCE_TEXTURES.some(t=>t[0]===val)) tex[which]=val;
   setAppearance({textures:tex});
   renderAppearanceStudio(which&&which.endsWith('Opacity'));

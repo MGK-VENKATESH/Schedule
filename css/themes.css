@@ -53,6 +53,20 @@
   --app-tex-nav: none;
 }
 
+/* ── grain overlay ────────────────────────────────────────────────────
+   One SVG noise layer, drawn only when the grain slider is above zero. It is
+   generated inline (no file, no request) and sits under the content. */
+body[data-appearance="themed"]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--app-grain, 0);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
 /* ── page ─────────────────────────────────────────────────────────────── */
 body[data-appearance="themed"] {
   background: var(--app-bg);
@@ -79,6 +93,21 @@ body[data-appearance="themed"]::before {
 }
 
 /* ── header / navigation ──────────────────────────────────────────────── */
+body[data-appearance="themed"] .ha-btn,
+body[data-appearance="themed"] .mini-tool,
+body[data-appearance="themed"] .tab,
+body[data-appearance="themed"] .chip,
+body[data-appearance="themed"] button {
+  transition: background-color var(--app-dur, 220ms) ease, border-color var(--app-dur, 220ms) ease,
+    color var(--app-dur, 220ms) ease, transform var(--app-dur-fast, 120ms) ease;
+}
+body[data-appearance="themed"] .glass,
+body[data-appearance="themed"] .bl,
+body[data-appearance="themed"] .stat,
+body[data-appearance="themed"] .insight-card {
+  transition: box-shadow var(--app-dur, 220ms) ease, border-color var(--app-dur, 220ms) ease;
+}
+
 body[data-appearance="themed"] .header {
   background: var(--app-surface-2) !important;
   border-bottom: var(--app-border-w) solid var(--app-border);
