@@ -2247,7 +2247,10 @@ function renderSettingsSection(){
   return `<div class="ed-edit-panel">
 
       <div class="ed-list-title" style="margin-bottom:6px;">Appearance</div>
-      <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available.</div>
+      <div class="ed-list-sub" style="margin-bottom:12px;">Saved on this device and synced to your account when cloud sync is available. The Appearance Studio holds the themes, textures, fonts and card styles; the accent and text size below are the quick controls.</div>
+      <div class="ed-backup-row" style="margin-bottom:12px;">
+        <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
+      </div>
       <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
       <div class="set-row"><label for="pref-font">Text size</label>
         <select id="pref-font" onchange="setPref({fontScale:Number(this.value)})">

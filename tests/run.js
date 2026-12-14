@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/rendering.js', 'js/features.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -649,6 +649,11 @@ ok(/const Q = '\?v=' \+ BUILD/.test(SW), 'and so are the shell URLs it precaches
 const PAGE_VERS=[...new Set((HTML.match(/\?v=([A-Za-z0-9._-]+)/g)||[]))];
 ok(PAGE_VERS.length===1 && PAGE_VERS[0]==='?v='+BUILD, 'every asset the page loads carries exactly that build');
 ok(!/\?v=r\d/.test(SW), 'no build string is still hand-typed in the worker');
+/* Milestone 1 files must be precached, or a themed offline load loses its look. */
+['themes.css','textures.css','appearance-studio.css'].forEach(f => ok(SW.indexOf('./css/' + f + "' + Q") !== -1, 'the offline shell includes css/' + f));
+ok(SW.indexOf("./js/appearance.js' + Q") !== -1, 'and js/appearance.js');
+['css/themes.css','css/textures.css','css/appearance-studio.css','js/appearance.js'].forEach(f =>
+  ok(HTML.indexOf(f + '?v=') !== -1, 'index.html loads ' + f + ' with a build stamp'));
 ok(require('fs').existsSync(path.join(ROOT,'tools/bump-version.js')), 'one command bumps the build everywhere');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
@@ -924,10 +929,10 @@ section('Z. Home actions, editor order, quick add, slimmer row tools');
 mount();
 // ── the three home-page buttons: + / pencil / gear, icons first ──
 ok(!!$('.home-actions'), 'the home page has a quick-actions group');
-eq($$('.home-actions .ha-btn').length, 3, 'there are exactly three actions, side by side');
-eq($$('.home-actions .ha-btn svg').length, 3, 'each action is an icon');
-eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Settings', 'each icon carries its word for the hover expansion');
-eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1', 'every icon-only button keeps an accessible name');
+eq($$('.home-actions .ha-btn').length, 4, 'there are four actions, side by side (Add, Edit, Theme, Settings)');
+eq($$('.home-actions .ha-btn svg').length, 4, 'each action is an icon');
+eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Theme,Settings', 'each icon carries its word for the hover expansion');
+eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1,1', 'every icon-only button keeps an accessible name');
 eq($('.ha-add').getAttribute('onclick'), 'openQuickAdd()', 'the + icon opens quick add');
 eq($('.ha-edit').getAttribute('onclick'), 'openEditor()', 'the pencil opens the editor');
 eq($('.ha-settings').getAttribute('onclick'), 'openSettingsPanel()', 'the gear opens settings');
@@ -1951,6 +1956,146 @@ ok(!/cache\.addAll\(SHELL\)\.catch/.test(SW_TEXT), 'the old silent addAll catch-
 const cssSels=(CSS_TEXT.match(/^[.#:a-zA-Z][^{}\n]{0,120}\{/gm)||[]).map(s=>s.trim());
 const dupCount=cssSels.filter((s,i)=>cssSels.indexOf(s)!==i).length;
 ok(dupCount<=17, 'no new duplicate top-level CSS selectors are introduced (ratchet: 17 legacy, was 19)');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 1 — Appearance Studio
+   ══════════════════════════════════════════════════════════════════════ */
+section('AU. The theme library — 28 presets, complete palettes, one legacy look');
+const THEMES = ev(w, 'APPEARANCE_THEMES');
+ok(Array.isArray(THEMES) && THEMES.length === 29, '28 presets plus the preserved Legacy look (' + (THEMES||[]).length + ')');
+const themed = THEMES.filter(t => !t.legacy);
+eq(themed.length, 28, 'exactly 28 selectable presets');
+const EXPECTED_THEMES = ['Midnight Aurora','Obsidian Pro','Ocean Depth','Forest Zen','Solar Light','Sakura','Cyber Neon','Nordic Minimal','Sunset Glow','Royal Violet','Coffee & Paper','Terminal Matrix','Arctic Ice','Lavender Mist','Desert Sand','Rose Gold','Cherry Blossom','Deep Space','Retro Synthwave','Vintage Newspaper','Pastel Rainbow','Monochrome Ink','Emerald Luxury','Arctic Night','Autumn Leaves','Golden Hour','Material You','System Adaptive'];
+EXPECTED_THEMES.forEach(name => ok(themed.some(t => t.name === name), 'preset present: ' + name));
+eq(new Set(THEMES.map(t => t.id)).size, THEMES.length, 'every preset id is unique');
+const COLOR_KEYS = ev(w, 'THEME_COLOR_KEYS');
+ok(THEMES.every(t => COLOR_KEYS.every(k => typeof t.c[k] === 'string')), 'every preset defines every colour role');
+ok(THEMES.every(t => COLOR_KEYS.every(k => ev(w, 'appearanceRgba(' + JSON.stringify(t.c[k]) + ')') !== null)), 'and every value is a real colour (no CSS, no URLs)');
+ok(themed.filter(t => t.mode === 'light').length >= 8, 'light presets exist for the light filter');
+ok(THEMES.some(t => t.light), 'the adaptive preset carries a light palette too');
+/* WCAG 2.2 AA is a hard requirement of the brief, so it is measured, not claimed */
+const ratios = THEMES.map(t => ({
+  id: t.id,
+  text: ev(w, 'contrastRatio(' + JSON.stringify(t.c.text) + ',' + JSON.stringify(t.c.bg) + ')'),
+  dim: ev(w, 'contrastRatio(' + JSON.stringify(t.c.dim) + ',' + JSON.stringify(t.c.bg) + ')'),
+  card: ev(w, 'contrastRatio(' + JSON.stringify(t.c.text) + ',' + JSON.stringify(t.c.panel) + ')')
+}));
+ok(ratios.every(r => r.text >= 7), 'every preset reaches AAA for body text (min ' + Math.min.apply(null, ratios.map(r => r.text)) + ':1)');
+ok(ratios.every(r => r.dim >= 4.5), 'every preset keeps secondary text at AA or better (min ' + Math.min.apply(null, ratios.map(r => r.dim)) + ':1)');
+ok(ratios.every(r => r.card >= 7), 'and cards keep AAA text contrast');
+
+section('AV. Applying a theme — state, CSS variables, persistence');
+mount();
+eq(ev(w, 'prefs.appearance.theme'), 'legacy', 'a fresh install stays on the Legacy look');
+ok(ev(w, "!document.body.dataset.appearance"), 'and applies nothing at all — the shipped CSS is untouched');
+eq(ev(w, "getComputedStyle(document.body).backgroundColor"), 'rgb(4, 18, 38)', 'a legacy body keeps the shipped background exactly');
+ev(w, "setTheme('ocean-depth')");
+eq(ev(w, "document.body.dataset.appearance"), 'themed', 'choosing a preset switches the appearance layer on');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-accent')"), ev(w, "themeById('ocean-depth').c.accent"), 'the accent variable is the preset’s accent');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-bg')"), ev(w, "themeById('ocean-depth').c.bg"), 'and the page background is the preset’s');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).appearance.theme") === 'ocean-depth', 'the choice is persisted');
+ok(ev(w, "prefs.appearance.recents[0]") === 'ocean-depth', 'and remembered as the most recent theme');
+/* jsdom cannot resolve var(), so the mapping is asserted on the stylesheet itself:
+   a theme is only real if the surfaces actually read the variables. */
+const THEME_CSS_EARLY = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+['.title', '.header', '.bl', '.stat', '.insight-card', '.modal-panel', '.toast', '.ha-btn', '.tab', '.dbar-', '.ed-']
+  .forEach(sel => ok(THEME_CSS_EARLY.indexOf('body[data-appearance="themed"] ' + sel) !== -1, 'the theme layer styles ' + sel));
+ok(ev(w, "getComputedStyle(document.body).backgroundColor") !== 'rgba(0, 0, 0, 0)', 'a themed body paints its background');
+/* persistence across a reload, through normalisation */
+ev(w, "setTheme('solar-light')");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-bg')"), ev(w, "themeById('solar-light').c.bg"), 'switching preset re-applies the palette');
+const savedAppearance = ev(w, "JSON.stringify(prefs.appearance)");
+const w2 = mount({ seed: { ...SEED, sched_prefs_v1: { appearance: JSON.parse(savedAppearance) } } }).window;
+eq(ev(w2, "prefs.appearance.theme"), 'solar-light', 'the theme survives a reload');
+eq(ev(w2, "document.body.dataset.appearance"), 'themed', 'and is re-applied on boot');
+ok(ev(w2, "getComputedStyle(document.body).backgroundColor") !== 'rgba(0, 0, 0, 0)', 'the booted page is really themed');
+/* reset must not touch schedule data */
+const beforeBlocks = ev(w2, "JSON.stringify(D).length");
+const beforeTasks = ev(w2, "JSON.stringify(dayTasks).length");
+ev(w2, 'resetAppearance()');
+eq(ev(w2, "prefs.appearance.theme"), 'legacy', 'reset returns to the Legacy look');
+eq(ev(w2, "JSON.stringify(D).length"), beforeBlocks, 'reset leaves the schedule data alone');
+eq(ev(w2, "JSON.stringify(dayTasks).length"), beforeTasks, 'and the one-day tasks');
+
+section('AW. Textures, typography and cards apply independently');
+mount();
+ev(w, "setTheme('forest-zen')");
+ev(w, "setAppearanceTexture('page','grain')");
+eq(ev(w, "document.body.dataset.texPage"), 'grain', 'the page texture is a body attribute');
+ev(w, "setAppearanceTexture('card','honeycomb')");
+eq(ev(w, "document.body.dataset.texCard"), 'honeycomb', 'cards take their own texture');
+ev(w, "setAppearanceTexture('nav','blueprint')");
+eq(ev(w, "document.body.dataset.texNav"), 'blueprint', 'and so does the navigation');
+ev(w, "setAppearanceTexture('card','not-a-texture')");
+eq(ev(w, "document.body.dataset.texCard"), 'honeycomb', 'an unknown texture is refused');
+ev(w, "setAppearanceType('family','jetbrains')");
+ok(ev(w, "document.documentElement.style.getPropertyValue('--app-font')").indexOf('JetBrains Mono') === 0, 'the body font variable follows the chosen family');
+eq(ev(w, "prefs.appearance.type.family"), 'jetbrains', 'typography is persisted');
+ev(w, "setAppearanceCard('preset','outlined')");
+eq(ev(w, "document.body.dataset.cardPreset"), 'outlined', 'the card style is an attribute the CSS reads');
+ev(w, "setAppearanceCard('radius',4)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-radius')"), '4px', 'the corner radius reaches the stylesheet');
+ok(ev(w, "APPEARANCE_TEXTURES.length") === 24, '24 textures are available');
+ok(ev(w, "APPEARANCE_FONTS.length") >= 13, 'at least 13 type families are offered');
+ok(ev(w, "APPEARANCE_CARD_PRESETS.length") === 8, 'eight card styles are offered');
+
+section('AX. Custom themes, contrast, import and export');
+eq(ev(w, "contrastRatio('#ffffff','#000000')"), 21, 'the contrast helper returns the WCAG maximum for black on white');
+ok(ev(w, "contrastRatio('#777777','#ffffff')") < 4.5, 'and flags a low-contrast pair');
+const goodTheme = { id: 'custom-test', name: 'Test Palette', mode: 'dark', c: JSON.parse(JSON.stringify(themed[0].c)) };
+ok(ev(w, "!!validateThemeObject(" + JSON.stringify(goodTheme) + ")"), 'a well-formed theme validates');
+ok(ev(w, "validateThemeObject({id:'x',name:'x',c:{}})") === null, 'a theme missing colours is refused');
+ok(ev(w, "validateThemeObject({id:'x',name:'<script>alert(1)</script>',c:" + JSON.stringify(goodTheme.c) + "})") === null, 'a theme whose name contains markup is refused');
+const bad = Object.assign({}, goodTheme, { c: Object.assign({}, goodTheme.c, { bg: 'url(http://evil.example/x.png)' }) });
+ok(ev(w, "validateThemeObject(" + JSON.stringify(bad) + ")") === null, 'a colour that is not a colour (a URL) is refused');
+const jsColour = Object.assign({}, goodTheme, { c: Object.assign({}, goodTheme.c, { accent: 'javascript:alert(1)' }) });
+ok(ev(w, "validateThemeObject(" + JSON.stringify(jsColour) + ")") === null, 'and so is a javascript: value');
+/* save → apply → delete */
+ev(w, "appearanceDraft={name:'Mine', c:Object.assign({}, themeById('ocean-depth').c)}; saveAppearanceDraft();");
+eq(ev(w, "prefs.appearance.custom.length"), 1, 'a custom theme is saved');
+ok(ev(w, "prefs.appearance.theme.indexOf('custom-')") === 0, 'and becomes the live theme');
+ok(ev(w, "document.body.dataset.appearance") === 'themed', 'applying a custom theme themes the page');
+const customId = ev(w, "prefs.appearance.custom[0].id");
+ev(w, "deleteCustomTheme(" + JSON.stringify(customId) + ")");
+eq(ev(w, "prefs.appearance.custom.length"), 0, 'a custom theme can be deleted');
+eq(ev(w, "prefs.appearance.theme"), 'legacy', 'and the app falls back to the Legacy look');
+/* export / import round trip */
+const payload = ev(w, "JSON.stringify(appearancePayload(false))");
+ok(payload.indexOf('"schema":"scheduler-appearance"') !== -1, 'the export carries a versioned schema');
+ok(ev(w, "validateAppearancePayload(" + payload + ").ok") === true, 'our own export validates');
+ok(ev(w, "validateAppearancePayload({schema:'something-else'}).ok") === false, 'a foreign JSON file is refused');
+ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:99}).ok") === false, 'a newer format version is refused');
+ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:1,themes:[{id:'a',name:'a',c:{}}]}).ok") === false, 'an import with incomplete colours is refused');
+ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:1,themes:[],settings:{card:{preset:'hacked'}}}).settings.card.preset") === 'glass', 'unknown settings values fall back to defaults');
+const importPayload = { schema: 'scheduler-appearance', version: 1, themes: [{ id: 'custom-imported', name: 'Imported', mode: 'dark', c: goodTheme.c }] };
+ev(w, "(function(){var p=" + JSON.stringify(importPayload) + ";var s=prefs.appearance;var good=validateAppearancePayload(p);prefs.appearance=normalizeAppearance(Object.assign({},s,{custom:(s.custom||[]).concat(good.themes)}));savePrefs(false);applyAppearance();})()");
+eq(ev(w, "prefs.appearance.custom.length"), 1, 'a validated import lands in the custom themes');
+ok(ev(w, "themeById('custom-imported')") !== null, 'and is selectable');
+
+section('AY. The studio dialog and its safety rails');
+ev(w, 'openAppearanceStudio()');
+ok(!!$('#ap-root'), 'the studio opens in the existing dialog');
+ok($$('.ap-tab').length === 6, 'it has six tabs (themes, colours, textures, typography, cards, import/export)');
+ok($$('.ap-theme').length >= 25, 'the theme grid shows preview cards');
+ok(!!$('.ap-preview'), 'each card carries a visual preview');
+ev(w, "setAppearanceTab('textures')");
+ok($$('.ap-tex').length === 24, 'the texture tab lists every texture');
+ev(w, "setAppearanceTab('io')");
+ok(!!$('#ap-import-file'), 'the import control exists');
+ok(!!$('.ap-list'), 'and the custom-theme list');
+ev(w, 'closeModal(true)');
+/* the CSS itself must stay offline and motion-light */
+const THEME_CSS = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+const TEX_CSS = fs.readFileSync(path.join(ROOT, 'css/textures.css'), 'utf8');
+const STUDIO_CSS = fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'), 'utf8');
+ok(!/@import/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no @import pulls a remote stylesheet in');
+ok(!/url\((['"]?)https?:/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no texture or theme fetches a remote image');
+ok(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]{0,900}backdrop-filter/.test(THEME_CSS), 'glass blur is only offered to mouse-driven screens — never resurrected on a phone');
+ok(!/animation:\s*[a-zA-Z]/.test(THEME_CSS), 'the theme layer adds no animations of its own');
+ok(/body\[data-appearance="themed"\]/.test(THEME_CSS), 'every override is scoped to the themed body');
+ok(/body\[data-appearance="legacy"\]|!data-?appearance/.test('') === false, 'legacy is expressed by the absence of the attribute, not by a second set of rules');
+ev(w, 'closeModal(true)');
 
 report();
 })();

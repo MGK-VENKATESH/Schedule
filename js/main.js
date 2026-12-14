@@ -107,6 +107,9 @@ function init(){
   }catch(e){}
   /* Round 30: the dialog is operable from the keyboard (Escape / Tab / focus). */
   document.addEventListener('keydown',modalKeydown);
+  /* Milestone 1: system and scheduled appearance modes re-resolve on a timer,
+     so a theme can change with the light without the user touching anything. */
+  try{ if(typeof appearanceAutoTick==='function') setInterval(appearanceAutoTick,60000); }catch(e){}
   setInterval(tick,1000);
   /* Round 30: no work at all while the tab is hidden — a phone in a pocket used
      to re-render the whole dashboard every 30 s, and render() itself now skips

@@ -1059,7 +1059,10 @@ const DEFAULT_PREFS={
   carryForward:'leave', gcalClientId:'', gcalOn:false,
   autoFreeze:false,
   /* round 17 — history thinning (A): on by default, three years of task detail. */
-  historyThin:true, historyWindow:'3y'
+  historyThin:true, historyWindow:'3y',
+  /* Milestone 1 — the whole appearance layer lives here. Defaults to the Legacy
+     preset, which applies nothing, so an existing install looks identical. */
+  appearance:(typeof appearanceDefaults==='function'?appearanceDefaults():null)
 };
 /* Cards that can be hidden individually from Settings → Home cards.
    The streak heatmap is deliberately not in this list. */
@@ -1111,6 +1114,9 @@ function normalizePrefs(raw){
   /* additive: absent means "thin after 3 years", which is the shipped default */
   out.historyThin=(raw.historyThin===undefined)?true:!!raw.historyThin;
   out.historyWindow=['6m','1y','3y','forever'].includes(raw.historyWindow)?raw.historyWindow:'3y';
+  /* additive + fully validated: unknown keys cannot reach the DOM, and an old
+     preference blob simply normalises to the Legacy preset */
+  if(typeof normalizeAppearance==='function') out.appearance=normalizeAppearance(raw.appearance);
   return out;
 }
 function loadPrefs(){
@@ -1303,6 +1309,9 @@ function applyPrefs(){
     const scale=(prefs.fontScale!==1&&!(phone&&prefs.fontScale<1))?String(prefs.fontScale):'';
     if(wrap) wrap.style.zoom=scale;
   }catch(e){/* browsers without zoom support keep the default size */}
+  /* Milestone 1: the appearance layer is applied from the same place as every
+     other preference, so a theme change and a text-size change cannot disagree. */
+  try{ if(typeof applyAppearance==='function') applyAppearance(); }catch(e){}
 }
 
 /* ── dashboard sections: reorder / hide, heatmap always visible ── */

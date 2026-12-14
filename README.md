@@ -8,11 +8,15 @@ optional and stay off until you configure them.
 | File | Purpose |
 | --- | --- |
 | `index.html` | markup + shell (loads the modules below in order) |
-| `css/styles.css` | all styling |
+| `css/styles.css` | the shipped look (the "Legacy" appearance preset) |
+| `css/themes.css` | the themed surface layer — `--app-*` variables, active only under `body[data-appearance="themed"]` |
+| `css/textures.css` | 24 CSS/SVG textures for the page, cards and navigation |
+| `css/appearance-studio.css` | the Appearance Studio dialog |
+| `js/appearance.js` | themes, textures, typography, card presets, the studio, and appearance import/export |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
-| `js/features.js` | theming, search, undo, templates, notes/links/checklists, reminders, focus, goals, ICS, Google Calendar, conflicts |
+| `js/features.js` | accent colour, search, undo, templates, notes/links/checklists, reminders, focus, goals, ICS, Google Calendar, conflicts |
 | `js/effects.js` | decorative rain background (optional) |
 | `js/main.js` | boot + tick (must load last) |
 | `manifest.webmanifest`, `icon.svg`, `icon-maskable.svg` | installable PWA metadata |
@@ -490,7 +494,72 @@ focus timer all work offline. Cloud data is never written into the shared cache.
   ratchets the number of duplicate top-level selectors so the file cannot keep
   growing by append.
 
-## 5. Tests
+## 5. Appearance Studio (Milestone 1)
+
+The whole appearance layer is **off until you choose a preset**. The shipped look
+is kept as the "Legacy" preset, and it is applied by *not* setting
+`data-appearance` on `<body>` — so an existing install, and every screenshot of
+it, is byte-for-byte unchanged until someone visits the studio.
+
+**Where it lives**
+
+| File | What it holds |
+| --- | --- |
+| `css/themes.css` | every `--app-*` custom property and the mapping from those variables to real surfaces (header, cards, dialogs, toasts, buttons, tabs, dashboard and editor rows). Every override is scoped to `body[data-appearance="themed"]`. |
+| `css/textures.css` | 24 CSS/SVG textures, each emitted for the page, the cards and the navigation. No image files, no network. |
+| `css/appearance-studio.css` | the studio dialog only, scoped to `.ap-*` so the studio keeps its own colours while you preview a theme. |
+| `js/appearance.js` | presets, validation, persistence, application, the studio UI, and import/export. One writer of `--app-*` values (`applyAppearance()`), called from `applyPrefs()` so a theme change and a text-size change cannot disagree. |
+
+**What you can change**
+
+* **28 presets** — Midnight Aurora, Obsidian Pro, Ocean Depth, Forest Zen, Solar
+  Light, Sakura, Cyber Neon, Nordic Minimal, Sunset Glow, Royal Violet, Coffee &
+  Paper, Terminal Matrix, Arctic Ice, Lavender Mist, Desert Sand, Rose Gold,
+  Cherry Blossom, Deep Space, Retro Synthwave, Vintage Newspaper, Pastel Rainbow,
+  Monochrome Ink, Emerald Luxury, Arctic Night, Autumn Leaves, Golden Hour,
+  Material You and System Adaptive — plus the Legacy look the app shipped with.
+  Favourites (★), most-recent list, search and light/dark filters are all on the
+  themes tab, and each card shows a real miniature of the palette.
+* **Free / light / dark / system / scheduled** — "system" follows
+  `prefers-color-scheme`; "scheduled" swaps to the preset's light palette at a
+  time you pick (default 07:00 → 19:00) and is re-checked every minute, so the
+  app can change with the light without a reload.
+* **Custom themes** — every colour role has a colour picker *and* a HEX field.
+  A live WCAG contrast ratio is shown against the page background, saving is
+  blocked below 4.5:1, and the twelve-plus controls cover background, surface,
+  panel, text, secondary text, border, accent, second accent, success, warning,
+  danger, shadow and scrim.
+* **24 textures**, chosen independently for the page, the cards and the
+  navigation, with opacity, scale and grain/blur controls.
+* **Typography** — 13 families, all with system fallbacks, plus separate
+  heading/body choice, size, weight, line height, letter spacing and heading
+  scale. Nothing is fetched from a font CDN, so it works offline.
+* **8 card presets** — Flat, Minimal, Outlined, Elevated, Neumorphic, Gradient,
+  Compact and Glass — plus radius, padding, gap, border width and shadow
+  strength. Glass blur is offered only to mouse-driven screens; it is never
+  resurrected on a phone.
+* **Import / export** — a versioned `scheduler-appearance` v1 document. The
+  importer validates the schema, the version, every colour (rejecting `url()`,
+  `javascript:` and anything that is not a plain colour), the theme count (40)
+  and the file size (256 KB), and clamps every setting to a known value. A
+  foreign or damaged file is refused with a readable message and nothing is
+  applied.
+
+The studio opens from the **Theme** button in the header actions and from
+Settings → Appearance. It uses the app's own dialog, so focus trapping, Escape
+and the mobile sheet behave exactly as elsewhere.
+
+**Accessibility and honesty**
+
+* Every preset is checked by the test suite: body text is measured at ≥ 7:1 and
+  secondary text at ≥ 4.5:1 against its own background, so no preset can ship a
+  theme that fails WCAG 2.2 AA.
+* The theme layer adds **no animation of its own** and honours
+  `prefers-reduced-motion`.
+* Reset returns to the Legacy look and touches **no schedule data** — the test
+  suite compares the stored schedule before and after.
+
+## 6. Tests
 
 The repository ships a jsdom test suite:
 
@@ -535,7 +604,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 6. Data safety
+## 7. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,
