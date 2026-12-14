@@ -17,6 +17,7 @@ optional and stay off until you configure them.
 | `js/workspace.js` | dashboard layouts, widgets, the navigation rail and the command palette |
 | `js/scheduling.js` | moving tasks (this/future/all), subtasks, dependencies, milestones |
 | `js/productivity.js` | the habit tracker page and the focus modes |
+| `js/reports.js` | the analytics page, the daily journal and CSV/print reports |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
@@ -561,7 +562,34 @@ ambiences (rain, brown noise, ocean, wind, fireplace, stream, chimes, low drone)
 are generated with WebAudio — no files, no network — and are off until you choose
 one; a browser without audio support simply stays silent.
 
-## 7. Appearance Studio (Milestone 1)
+## 7. Analytics, journal and reports (Milestone 4)
+
+**Analytics** (Settings → Analytics, the nav rail, or the palette) is a page over
+the same stores the dashboard reads — the completion map, the schedule and the
+focus log. Six headline metrics (completion, planned hours, completed hours,
+focus, active days, streak), a completion-over-time chart, planned hours by
+category, habit adherence and deep work, with a range filter (7/30/90 days or
+everything) and a category filter. Nothing is estimated: every figure is summed
+from real blocks and real ticks, and the test suite recomputes one of them
+independently to prove it.
+
+**Daily Journal** — one entry per date with mood (1–5), energy (1–5) and free
+text. It saves itself (600 ms after you stop typing, plus a Save now button),
+keeps recent entries one tap away, stores nothing but text, and renders through
+`textContent`-equivalent escaping, so an entry containing markup is shown as the
+text it is. Stored in `sched_journal_v1`, synced as the `journal` field.
+
+**Reports** — eight report types (daily plan, weekly and monthly review, category
+breakdown, deep work log, habit report, journal extract, full summary), each
+built from real data and printable. The PDF is produced by the browser's own
+print pipeline from a print stylesheet that hides the app: the app ships no PDF
+library and needs no build step, and the dialog says so. **CSV** exports exist for
+tasks, analytics, the journal and habits. Every CSV cell that begins with
+`=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with an apostrophe and
+quoted, so a task named `=HYPERLINK(...)` can never execute in a spreadsheet.
+
+## 8. Appearance Studio (Milestone 1)
+
 
 
 
@@ -628,7 +656,7 @@ and the mobile sheet behave exactly as elsewhere.
 * Reset returns to the Legacy look and touches **no schedule data** — the test
   suite compares the stored schedule before and after.
 
-## 8. Tests
+## 9. Tests
 
 The repository ships a jsdom test suite:
 
@@ -673,7 +701,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 9. Data safety
+## 10. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,

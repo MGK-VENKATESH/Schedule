@@ -2258,6 +2258,9 @@ function renderSettingsSection(){
         <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
         <button class="ed-mini-btn" type="button" onclick="openWorkspaceStudio()">Dashboard layouts &amp; widgets</button>
         <button class="ed-mini-btn" type="button" onclick="openHabitTracker()">Habit tracker</button>
+        <button class="ed-mini-btn" type="button" onclick="openAnalyticsPage()">Analytics</button>
+        <button class="ed-mini-btn" type="button" onclick="openJournalPage()">Daily journal</button>
+        <button class="ed-mini-btn" type="button" onclick="openReportPage()">Reports &amp; CSV</button>
       </div>
       <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
       <div class="set-row"><label for="pref-font">Text size</label>

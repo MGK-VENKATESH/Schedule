@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -2489,6 +2489,111 @@ ok(!/localStorage\.setItem\(['"]sched_tracker/.test(FOCUS_SRC), 'it never writes
 ok(!/localStorage\.setItem\(['"]sched_focus_log/.test(FOCUS_SRC), 'nor the focus log directly');
 ok(ev(w, "Object.keys(store).length") >= 1, 'the completion store is untouched by habits and focus modes');
 ok(ev(w, 'typeof habits') === 'object' && !Array.isArray(ev(w, 'store')), 'habits and tasks are separate stores');
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 4 — Analytics page, daily journal, CSV/PDF reports
+   ══════════════════════════════════════════════════════════════════════ */
+section('BM. Analytics is computed from the real stores');
+mount();
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Tracked',c:'study',id:'a1',from:todayK},{s:'11:00',e:'11:30',ti:'Break',c:'brk',id:'a2',from:todayK}];
+  store[todayK]={0:true}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
+})()`);
+eq(ev(w, 'ANALYTICS_RANGES.length'), 4, 'four ranges are offered');
+const sum30 = ev(w, "analyticsSummary('30d')");
+eq(sum30.dates.length, 30, 'the 30-day range really is 30 dates');
+ok(sum30.totalTasks >= 1, 'only tracked tasks are counted (' + sum30.totalTasks + ')');
+eq(sum30.doneTasks, 1, 'one of them is complete');
+eq(sum30.pct, Math.round(1 / sum30.totalTasks * 100), 'the completion percentage is done ÷ total, nothing else');
+ok(sum30.planned >= 60 && sum30.planned % 5 === 0, 'planned minutes are summed from real blocks (' + sum30.planned + ')');
+eq(ev(w, "analyticsSummary('30d').totalTasks"), ev(w, "(function(){let n=0;analyticsDates('30d').forEach(d=>{getDayItems(d,baseGroupForDate(d)).forEach(it=>{if(getTrackedCats().has(it.b.c))n++;});});return n;})()"), 'and every tracked task in the range is counted exactly once');
+eq(ev(w, "analyticsSummary('7d').dates[6]"), ev(w, 'todayK'), 'the range always ends today');
+ev(w, 'openAnalyticsPage()');
+ok(!!$('#an-root'), 'the analytics page opens');
+eq($$('.an-kpi').length, 6, 'six headline metrics are shown');
+ok($$('.an-kpi').some(el => /Completion/.test(el.textContent)), 'including completion');
+ok($$('.an-block').length >= 2, 'and at least two charts');
+ok($$('.an-bar').length > 0, 'the charts are drawn from real values');
+eq($$('.an-filters select').length, 2, 'with a range filter and a category filter');
+ev(w, "setAnalyticsCategory('brk')");
+eq(ev(w, 'analyticsCategory'), 'brk', 'the category filter applies');
+eq(ev(w, 'analyticsSummary(analyticsRange).totalTasks'), 0, 'an untracked category is never counted as work');
+ev(w, "setAnalyticsCategory('all')");
+ev(w, "setAnalyticsRange('7d')");
+eq(ev(w, 'analyticsRange'), '7d', 'the range filter applies');
+ev(w, "setAnalyticsRange('nonsense')");
+eq(ev(w, 'analyticsRange'), '30d', 'an unknown range falls back to 30 days');
+ev(w, 'closeModal(true)');
+
+section('BN. The journal autosaves, and renders as text only');
+eq(ev(w, 'Object.keys(journal).length'), 0, 'a fresh install has no entries');
+ev(w, "setJournalText('2024-05-01','A good day.')");
+eq(ev(w, "journal['2024-05-01'].text"), 'A good day.', 'text is stored per date');
+ok(ev(w, "journal['2024-05-01'].updatedAt") > 0, 'with a timestamp');
+ev(w, "setJournalScale('2024-05-01','mood',4)");
+eq(ev(w, "journal['2024-05-01'].mood"), 4, 'mood is stored');
+ev(w, "setJournalScale('2024-05-01','energy',9)");
+eq(ev(w, "journal['2024-05-01'].energy"), 5, 'energy is clamped to five');
+eq(ev(w, "setJournalScale('2024-05-01','nonsense',3)"), false, 'an unknown scale is refused');
+eq(ev(w, "setJournalText('not-a-date','x')"), false, 'an invalid date is refused');
+ev(w, "setJournalText('2024-05-02','<img src=x onerror=window.__xss=77>')");
+ev(w, 'openJournalPage("2024-05-02")');
+ok(!!$('#jr-text'), 'the journal page opens on the date');
+eq(ev(w, "document.querySelectorAll('#jr-root img').length"), 0, 'markup in an entry is never turned into DOM');
+ok($('#jr-text').value.indexOf('<img') !== -1, 'it is shown as the plain text it is');
+ok(!!$('#jr-saved'), 'the page reports whether it is saved');
+ev(w, "journalTyping('ignored until flushed')");
+eq(ev(w, "document.getElementById('jr-text').value"), '<img src=x onerror=window.__xss=77>', 'typing does not rewrite the field from a stale state');
+ev(w, "flushJournalText()");
+eq(ev(w, "journal['2024-05-02'].text"), '<img src=x onerror=window.__xss=77>', 'saving keeps exactly what was typed');
+ok(ev(w, 'document.querySelectorAll(".jr-chip").length') >= 2, 'recent entries are listed');
+ev(w, 'closeModal(true)');
+eq(ev(w, "normalizeJournal({'2024-05-01':{mood:99}})['2024-05-01'].mood"), 5, 'normalisation clamps the mood');
+eq(ev(w, "Object.keys(normalizeJournal({bad:'x'})).length"), 0, 'invalid dates are dropped');
+eq(ev(w, "Object.keys(normalizeJournal({})).length"), 0, 'an empty journal normalises to nothing');
+ev(w, "journalDate='2024-05-01'; deleteJournalEntry()");
+eq(ev(w, "journal['2024-05-01']"), undefined, 'an entry can be deleted');
+
+section('BO. Reports: CSV that cannot run a formula, and a real print path');
+eq(ev(w, 'REPORT_TYPES.length'), 8, 'eight report types');
+['Daily plan','Weekly review','Monthly review','Category breakdown','Deep work log','Habit report','Journal extract','Full summary']
+  .forEach(n => ok(ev(w, 'REPORT_TYPES').some(r => r.name === n), 'report present: ' + n));
+ok(ev(w, "REPORT_TYPES.every(r => typeof buildReport(r.id) === 'string' && buildReport(r.id).length > 40)"), 'every report builds real markup');
+eq(ev(w, "csvCell('=SUM(A1:A9)')"), "'=SUM(A1:A9)", 'a formula cell is defused with an apostrophe');
+eq(ev(w, "csvCell('+1')").charAt(0), "'", 'so is a leading plus');
+eq(ev(w, "csvCell('-1')").charAt(0), "'", 'and a leading minus');
+eq(ev(w, "csvCell('@cmd')").charAt(0), "'", 'and a leading at-sign');
+eq(ev(w, "csvCell('plain')"), 'plain', 'ordinary text is untouched');
+eq(ev(w, "csvCell('a,b')"), '"a,b"', 'commas are quoted');
+eq(ev(w, "csvCell('say \"hi\"')"), '"say ""hi"""', 'quotes are doubled');
+ok(ev(w, "csvText([['a','b'],['=1','c']])").indexOf("'=1") !== -1, 'a whole document is built with the guard applied');
+eq(ev(w, "tasksCSVRows('7d')[0].join(',')"), 'Date,Start,End,Task,Category,Status,Minutes', 'the task CSV has a header row');
+ok(ev(w, "tasksCSVRows('7d').length") > 1, 'and real rows');
+const csvOut = ev(w, "exportTasksCSV('7d')");
+ok(typeof csvOut === 'string' && csvOut.indexOf('\r\n') !== -1, 'the export returns the text it downloaded');
+ok(ev(w, "exportAnalyticsCSV()").indexOf('Completion %') !== -1, 'the analytics CSV describes itself');
+ok(ev(w, "exportJournalCSV()").indexOf('Text') !== -1, 'the journal CSV has a text column');
+ok(ev(w, "exportHabitsCSV()").indexOf('Streak') !== -1, 'the habits CSV has a streak column');
+ev(w, 'openReportPage()');
+ok(!!$('#rp-root'), 'the report page opens');
+eq($$('.rp-picker .ed-mini-btn').length, 8, 'with all eight reports to choose from');
+ok(!!$('.rp-doc .rp-table'), 'and a rendered report');
+ok($$('.rp-table th').length > 0, 'with a header');
+eq(ev(w, "document.querySelectorAll('.rp-doc').length"), 1, 'exactly one report at a time');
+ev(w, "renderReport('habits')");
+ok(ev(w, "document.querySelector('.rp-doc').textContent").indexOf('Habit report') !== -1, 'switching reports works');
+ok(!!$('.rp-actions button'), 'and there is a print button');
+ev(w, "printReport()");
+ok(ev(w, "document.body.classList.contains('printing-report')"), 'printing adds the print-only class');
+ev(w, "document.body.classList.remove('printing-report')");
+ev(w, 'closeModal(true)');
+const RP_CSS = fs.readFileSync(path.join(ROOT, 'css/reports.css'), 'utf8');
+ok(/@media print[\s\S]{0,800}printing-report/.test(RP_CSS), 'the print rules are scoped to the report class');
+ok(/printing-report #modal\s*\{[^}]*position: static/.test(RP_CSS), 'and take the dialog out of its fixed position so pages can break');
+ok(/\.rp-doc \{[^}]*background: #ffffff/.test(RP_CSS), 'the report prints on white, not on the dark theme');
+ok(/journal:\(typeof journal!==\'undefined\'/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'the journal is part of the cloud document');
+ok(/knownFields\(\)[\s\S]{0,900}'journal'/.test(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8')), 'and the rules allow it');
 
 report();
 })();

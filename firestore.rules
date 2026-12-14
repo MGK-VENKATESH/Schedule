@@ -34,7 +34,9 @@ service cloud.firestore {
         'ticksPacked', 'pins', 'reminders', 'checkStates', 'skipped',
         'lateMarks', 'templates', 'prefs', 'focusLog', 'syncMeta', 'updatedAt',
         // Milestone 3b — the habit tracker is its own store.
-        'habits'
+        'habits',
+        // Milestone 4 — the daily journal.
+        'journal'
       ];
     }
 
