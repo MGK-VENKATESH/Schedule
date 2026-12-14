@@ -3034,6 +3034,7 @@ ev(w, "stSearch('backup')");
 ok(/Export a backup/.test($('.st-root.open .st-hits').textContent), 'a category word finds the backup row');
 ev(w, "stSearch('streak')");
 ok($$('.st-root.open .st-hit').length >= 2, 'a domain word finds several rows');
+ok($('#st-shell').classList.contains('is-detail'), 'results take over the content column on a phone too');
 ev(w, "stSearch('qqqzzz')");
 eq($$('.st-root.open .st-hit').length, 0, 'nonsense finds nothing');
 ok(/No settings match/.test(($('.st-root.open .st-results') || { textContent: '' }).textContent), 'and says so plainly');

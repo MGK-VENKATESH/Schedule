@@ -205,6 +205,9 @@ function renderSettingsPage(opts){
   const oldContent = shell.querySelector('.st-content');
 
   if(stState.query.trim()){
+    /* results live in the content column, so a phone must be in the “detail”
+       state to see them — otherwise searching would appear to do nothing */
+    shell.className = 'st-shell is-detail';
     shell.innerHTML = stSearchResultsHTML();
     stBindSearch();
     return;
