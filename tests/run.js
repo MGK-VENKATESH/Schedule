@@ -2188,6 +2188,18 @@ eq(ev(w, "normalizeWorkspace({hidden:['<script>']}).hidden.length"), 0, 'unknown
 eq(ev(w, "normalizeWorkspace({span:{stats:99}}).span.stats"), 4, 'spans are clamped on load too');
 eq(ev(w, "normalizeWorkspace({nav:{position:'outside'}}).nav.position"), 'top', 'an unknown rail position falls back to the top');
 
+ev(w, 'openWorkspaceStudio()');
+ok(!!$('#ws-root'), 'the workspace studio opens in the app dialog');
+eq($$('.ws-layout').length, 8, 'it shows all eight layouts');
+eq($$('#ws-list .ws-row').length, 16, 'and all sixteen widgets, each with move and show controls');
+ok($$('#ws-list .ws-row input[type="checkbox"]').length === 16, 'every row can be shown or hidden');
+ok(!!$('.ws-nav-opts'), 'there is a sidebar section');
+ok(!!$('#ws-list').getAttribute('draggable') || $$('#ws-list .ws-row[draggable="true"]').length === 16, 'rows can be dragged');
+ev(w, "setWorkspaceLayout('compact')");
+eq(ev(w, 'document.body.dataset.wsCols'), '3', 'choosing a layout from the studio applies it immediately');
+ev(w, "resetWorkspace()");
+ev(w, 'closeModal(true)');
+
 section('BC. The sidebar is real navigation, off until asked for');
 ok(ev(w, '!document.getElementById("nav-rail")'), 'the rail is off by default');
 ok(ev(w, 'WORKSPACE_NAV.length') >= 10, 'the rail is built from the app’s real destinations');
