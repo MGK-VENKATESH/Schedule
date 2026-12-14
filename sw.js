@@ -21,7 +21,7 @@
        are gone.
      • notificationclick focuses the open app (or opens it) — reminders raised by
        the worker need somewhere to go. */
-const BUILD = 'r38';
+const BUILD = 'r40';
 const CACHE = 'scheduler-shell-' + BUILD;
 const Q = '?v=' + BUILD;
 const SHELL = [
@@ -32,9 +32,11 @@ const SHELL = [
      themed app still looks right offline. */
   './css/themes.css' + Q, './css/textures.css' + Q, './css/appearance-studio.css' + Q,
   './css/workspace.css' + Q, './css/scheduling.css' + Q, './css/productivity.css' + Q, './css/reports.css' + Q, './css/integrations.css' + Q, './css/ambience.css' + Q,
+  /* r40 — the Settings page is its own surface with its own stylesheet. */
+  './css/settings.css' + Q,
   './js/storage-sync.js' + Q, './js/schedule-logic.js' + Q, './js/appearance.js' + Q,
   './js/rendering.js' + Q, './js/features.js' + Q, './js/workspace.js' + Q, './js/scheduling.js' + Q, './js/productivity.js' + Q, './js/reports.js' + Q, './js/integrations.js' + Q, './js/ambience.js' + Q,
-  './js/effects.js' + Q, './js/main.js' + Q
+  './js/effects.js' + Q, './js/settings.js' + Q, './js/main.js' + Q
 ];
 const NETWORK_TIMEOUT = 5000;
 

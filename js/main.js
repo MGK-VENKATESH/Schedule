@@ -102,6 +102,14 @@ function init(){
   }catch(e){}
   refreshSyncChip();
   registerServiceWorker();
+  /* stored preferences are not announcements */
+  try{ if(typeof endBootQuiet==='function') endBootQuiet(); }catch(e){}
+  /* A Settings deep link (#settings/motion) is opened once the app has painted,
+     so the category lands on a real page rather than an empty shell. */
+  try{
+    const stHash = /^#settings\/([a-z]+)/.exec(location.hash || '');
+    if(stHash && typeof openSettingsPage === 'function') openSettingsPage(stHash[1]);
+  }catch(e){}
   scheduleQuoteCheck();
   /* Round 17: apply the account's history window once the app is on screen.
      Said out loud, never silent: the scores and the streak map are unchanged. */

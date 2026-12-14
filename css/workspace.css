@@ -107,6 +107,10 @@ body[data-nav-pos="right"] .wrap { padding-right: 82px; }
   }
   body[data-nav-pos="left"] .wrap,
   body[data-nav-pos="right"] .wrap { padding-left: 0; padding-right: 0; }
+  /* the rail keeps the same rule the rest of the app follows on a phone:
+     no backdrop blur, however it is docked */
+  body[data-nav-pos="left"] .nav-rail,
+  body[data-nav-pos="right"] .nav-rail { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 
 /* ── the studio ────────────────────────────────────────────────────────── */
@@ -176,3 +180,14 @@ body[data-appearance="themed"] .ws-layout { background: var(--app-surface, rgba(
 .cmd-foot { font-size: 10.5px; color: var(--app-dim, #8aa6c2); margin: 0; }
 .cmd-warn { font-size: 11.5px; line-height: 1.5; color: #ffd05f; margin: 0;
   border: 1px solid rgba(255,208,95,0.35); background: rgba(255,208,95,0.08); border-radius: 9px; padding: 8px 10px; }
+
+/* a hidden widget can be added back in one click, not only by finding its row */
+.ws-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 10px;
+  border: 1px dashed var(--app-border, rgba(255,255,255,0.14)); border-radius: 10px;
+  background: rgba(255,255,255,0.02); }
+.ws-add-l { font-size: 10px; letter-spacing: 1.1px; text-transform: uppercase; color: var(--app-dim, #8aa6c2); }
+.ws-add-btn { font: inherit; font-size: 11px; padding: 6px 9px; border-radius: 8px; cursor: pointer; min-height: 32px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); background: rgba(255,255,255,0.05);
+  color: var(--app-text, #dbeafe); }
+.ws-add-btn:hover { border-color: var(--app-accent, #5ce8ff); }
+.ws-add-btn:focus-visible { outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 2px; }

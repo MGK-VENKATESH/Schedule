@@ -207,6 +207,27 @@ function focusPrefs(){
     ambient: String(f.ambient || 'none').slice(0, 20)
   };
 }
+/* One setter for the focus preferences that are not a preset choice. Values are
+   clamped through focusPrefs(), so a hand-typed 0 cannot reach the timer. */
+function setFocusPref(key, value){
+  const f = focusPrefs();
+  if(key === 'sound') f.sound = !!value;
+  else if(key === 'ambient') f.ambient = String(value || 'none').slice(0, 20);
+  else if(['work','break','long','cycle'].includes(key)) f[key] = Math.max(1, Math.min(key === 'cycle' ? 8 : 180, Math.round(Number(value) || f[key])));
+  else return false;
+  prefs.focus = f;
+  savePrefs(false);
+  if(typeof toast === 'function'){
+    const msg = key === 'sound' ? ('Focus chime ' + (f.sound ? 'on' : 'off') + '.')
+      : key === 'ambient' ? ('Focus ambience: ' + ambientById(f.ambient).name + '.')
+      : ('Focus timer updated: ' + (key === 'work' ? 'work ' : key === 'break' ? 'break ' : key === 'long' ? 'long break ' : 'sessions ') + f[key] + (key === 'cycle' ? '' : ' min') + '.');
+    toast(msg, null, null, {type:'success'});
+  }
+  if(typeof renderFocusPanel === 'function'){ try{ renderFocusPanel(); }catch(e){} }
+  if(typeof notifySettings === 'function') notifySettings('focus');
+  return f;
+}
+
 function setFocusMode(id, work, breakLen, longLen, cycle){
   const f = focusPrefs();
   const preset = focusModeById(id);

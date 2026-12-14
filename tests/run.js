@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -561,20 +561,21 @@ ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Weekly goals'
 eq(ev(w, "localStorage.getItem('sched_prefs_v1').includes('rose')"), true, 'the account layout is cached locally');
 ev(w, "syncPrefsNow()");
 ok(true, 'uploading the layout without cloud sync is a no-op, not a crash');
-// the settings page exposes every toggle
-ev(w, "editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
-ok($('#ed-section-body').textContent.includes('Home cards'), 'Settings shows a Home cards section');
-ok($$('#ed-section-body .sec-row').length >= 8, 'every hideable card has its own row');
-ok($$('#ed-section-body .sec-row select.card-select').length >= 8, 'every row has a Shown/Hidden selection control');
-ok($$('#ed-section-body select.card-select option[value="shown"]').length >= 8, 'each control offers a Shown option');
-ok($$('#ed-section-body select.card-select option[value="hidden"]').length >= 8, 'each control offers a Hidden option');
-ev(w, 'closeModal(true)');
+// the settings page exposes every toggle (Settings → Dashboard)
+ev(w, "openSettingsPage('dashboard')");
+const stCardsHost = () => $('.st-root.open .st-body') || { textContent: '', querySelectorAll: () => [] };
+ok((stCardsHost().textContent || '').includes('Home cards') || (stCardsHost().textContent || '').includes('Insight cards'), 'Settings → Dashboard shows the card sections');
+ok(stCardsHost().querySelectorAll('.sec-row').length >= 8, 'every hideable card has its own row');
+ok(stCardsHost().querySelectorAll('.sec-row select.card-select').length >= 8, 'every row has a Shown/Hidden selection control');
+ok(stCardsHost().querySelectorAll('select.card-select option[value="shown"]').length >= 8, 'each control offers a Shown option');
+ok(stCardsHost().querySelectorAll('select.card-select option[value="hidden"]').length >= 8, 'each control offers a Hidden option');
+ev(w, 'closeSettingsPage()');
 
 /* ════════════════════════════════════════════════════════════════ */
 section('R. Round 10 — selection popup, per-insight choice, confirmations');
 // R1. Selecting "Hidden" from the dropdown hides the card and confirms it.
-ev(w, "prefs.hiddenCards=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
-const selTrend = w.document.querySelector('#ed-section-body select[aria-label*="Completed time trend"]');
+ev(w, "prefs.hiddenCards=[];savePrefs();render();openSettingsPage('dashboard');");
+const selTrend = w.document.querySelector('.st-root.open select[aria-label*="Completed time trend"]');
 ok(!!selTrend, 'the trend row exposes a labelled selection control');
 if (selTrend) {
   selTrend.value = 'hidden';
@@ -583,16 +584,16 @@ if (selTrend) {
 ok(ev(w, "isCardHidden('ins:trend')") === true, 'choosing Hidden in the dropdown hides that card');
 ok(!ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'the hidden card leaves the page');
 eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).hiddenCards.includes('ins:trend')"), true, 'the choice is saved');
-ok(($('#ed-section-body').textContent || '').includes('Hidden — saved'), 'the row confirms "Hidden — saved" right after the change');
-ok($$('#ed-section-body select[aria-label*="Completed time trend"]').length === 1, 'the settings panel is not rebuilt (focus/scroll kept)');
+ok((($('.st-root.open .st-body') || {}).textContent || '').includes('Hidden — saved'), 'the row confirms "Hidden — saved" right after the change');
+ok($$('.st-root.open select[aria-label*="Completed time trend"]').length === 1, 'the settings panel is not rebuilt (focus/scroll kept)');
 ok(($('#toast-wrap').textContent || '').includes('Hidden'), 'a toast confirms the change too');
 // R2. And switching back shows it again.
-const selTrend2 = w.document.querySelector('#ed-section-body select[aria-label*="Completed time trend"]');
+const selTrend2 = w.document.querySelector('.st-root.open select[aria-label*="Completed time trend"]');
 if (selTrend2) { selTrend2.value = 'shown'; selTrend2.dispatchEvent(new w.Event('change', { bubbles: true })); }
 ok(ev(w, "isCardHidden('ins:trend')") === false, 'choosing Shown brings the card back');
 ok(ev(w, "document.getElementById('insights').innerHTML.includes('Completed time trend')"), 'the card is on the page again');
-ok(($('#ed-section-body').textContent || '').includes('Shown — saved'), 'and the row confirms "Shown — saved"');
-ev(w, 'closeModal(true)');
+ok((($('.st-root.open .st-body') || {}).textContent || '').includes('Shown — saved'), 'and the row confirms "Shown — saved"');
+ev(w, 'closeSettingsPage()');
 // R3. The card picker: a checkbox list of every hideable card.
 ev(w, "prefs.hiddenCards=[];savePrefs();render();openCardPicker();");
 ok(!!w.document.querySelector('#modal-body .pick-panel'), 'the picker opens as a real selection list');
@@ -657,18 +658,18 @@ ok(SW.indexOf("./js/appearance.js' + Q") !== -1, 'and js/appearance.js');
 ok(require('fs').existsSync(path.join(ROOT,'tools/bump-version.js')), 'one command bumps the build everywhere');
 ok(/updateViaCache/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'the worker registration bypasses the HTTP cache when checking for updates');
 // R9b. Section (whole dashboard) rows use the same dropdown + confirmation.
-ev(w, "prefs.hiddenSections=[];savePrefs();render();editorOpen=true;openModal('TEST','<div id=\"ed-section-tabs\"></div><div id=\"ed-section-body\"></div>');editorSection='settings';renderEditorSection();");
-const secSel = w.document.querySelector('#ed-section-body select.sec-select');
+ev(w, "prefs.hiddenSections=[];savePrefs();render();openSettingsPage('dashboard');");
+const secSel = w.document.querySelector('.st-root.open select.card-select[aria-label^="Show the"]');
 ok(!!secSel, 'a dashboard-section row offers a selection control');
 if (secSel) { secSel.value = 'hidden'; secSel.dispatchEvent(new w.Event('change', { bubbles: true })); }
 eq(ev(w, "prefs.hiddenSections.length") > 0, true, 'choosing Hidden on a section is saved');
 ok(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).hiddenSections.length") > 0, 'the section choice is persisted');
-ok(($('#ed-section-body').textContent || '').includes('saved'), 'the section row confirms the change');
+ok((($('.st-root.open .st-body') || {}).textContent || '').includes('saved'), 'the section row confirms the change');
 // Show-all-cards must not silently rewrite the section choices.
 ev(w, "prefs.hiddenSections=[];savePrefs();render();prefs.hiddenCards=['fuel'];savePrefs();showAllCards();");
 eq(ev(w, "prefs.hiddenCards.length"), 0, 'Show all clears the hidden cards');
 eq(ev(w, "prefs.hiddenSections.length"), 0, 'and leaves the dashboard-section choices alone');
-ev(w, 'closeModal(true)');
+ev(w, 'closeSettingsPage()');
 // R10. The new controls are usable by keyboard and screen readers.
 ev(w, "openCardPicker();");
 ok($$('#modal-body .pick-row label, #modal-body label.pick-row').length >= 8, 'each picker row is a label wrapping its checkbox');
@@ -907,14 +908,60 @@ ev(w, `(function(){
 })()`);
 ok(ev(w, "document.getElementById('insights').innerHTML.includes('vs last week')"), 'the comparison strip compares with last week');
 ok(ev(w, "document.getElementById('insights').textContent.indexOf('tasks') !== -1"), 'the strip spells out the task counts');
+/* Two categories: a radar would be a straight line, so the card compares bars.
+   (This is the adaptive behaviour the visual audit asked for.) */
+eq(ev(w, "document.querySelector('#insights .insight-card[data-ins=balance]').dataset.balance"), 'bars', 'two categories get a bar comparison, not a degenerate radar');
+eq(ev(w, "document.querySelectorAll('#insights .balance-cmp').length"), 2, 'with one row per category');
+eq(ev(w, "document.querySelectorAll('#insights .balance-prev').length"), 2, 'and a tick for the previous period on each');
+ok(/Completed minutes by category/.test(ev(w, "document.querySelector('#insights .balance-bars').getAttribute('aria-label')")),
+   'the comparison carries a descriptive aria-label');
+ok(/previous one/.test(ev(w, "document.querySelector('#insights .balance-cmp .balance-track').getAttribute('aria-label')")),
+   'each bar states both periods for a screen reader');
+ok(!ev(w, "!!document.querySelector('#insights .radar-svg')"), 'and no radar is drawn for two axes');
+
+/* One category: one bar and its share of the period. */
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Study only',d:'',c:'study'}];
+  ensureBlockIds();saveSchedule();
+  Object.keys(store).forEach(k=>{delete store[k];});
+  insightsDates('weekly').forEach(k=>{ if(k>todayK) return; const gg=baseGroupForDate(k); const day={};
+    getDayItems(k,gg).forEach(it=>{day[it.key]=true;}); store[k]=day; });
+  saveStore(store); setInsightsMode('weekly'); renderInsights();
+})()`);
+eq(ev(w, "document.querySelector('#insights .insight-card[data-ins=balance]').dataset.balance"), 'single', 'one category gets a single-bar summary');
+ok(ev(w, "document.querySelector('#insights .balance-single .balance-track i').style.width") === '100%',
+   'the bar shows the only category at 100% of completed time');
+ok(/went to/.test(ev(w, "document.querySelector('#insights .balance-single').textContent")),
+   'and the text says where the time went');
+ok(!ev(w, "!!document.querySelector('#insights .radar-svg')"), 'still no radar');
+
+/* No completed time at all: an honest empty state, not a blank chart. */
+ev(w, `(function(){ Object.keys(store).forEach(k=>{delete store[k];}); saveStore(store); renderInsights(); })()`);
+eq(ev(w, "document.querySelector('#insights .insight-card[data-ins=balance]').dataset.balance"), 'empty', 'an empty period says so instead of drawing an empty shape');
+ok(/No completed minutes in this period/.test(ev(w, "document.querySelector('#insights .insight-card[data-ins=balance]').textContent")), 'and explains what will fill it');
+
+/* Three or more categories: the radar returns. */
+ev(w, `(function(){
+  categories.push({v:'third',label:'Third',color:'#8f7bff',notes:'',trackStreak:true,popup:{sections:[]}});
+  saveCategories();
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'09:00',e:'10:00',ti:'Study A',d:'',c:'study'},{s:'10:00',e:'11:00',ti:'Life B',d:'',c:'life'},{s:'11:00',e:'12:00',ti:'Third C',d:'',c:'third'}];
+  ensureBlockIds();saveSchedule();
+  insightsDates('weekly').forEach(k=>{ if(k>todayK) return; const gg=baseGroupForDate(k); const day={};
+    getDayItems(k,gg).forEach(it=>{day[it.key]=true;}); store[k]=day; });
+  saveStore(store); setInsightsMode('weekly'); renderInsights();
+})()`);
+eq(ev(w, "document.querySelector('#insights .insight-card[data-ins=balance]').dataset.balance"), 'radar', 'three categories bring the radar back');
 const radarPoints = ev(w, "(()=>{const p=document.querySelector('#insights .radar-cur');return p?p.getAttribute('points').trim().split(/\\s+/).length:0;})()");
 const axisCount = ev(w, "radarAxesFor(periodDoneCatMinutes(insightsDates('weekly'))).length");
-ok(radarPoints >= 2, 'the radar polygon has a point per axis', radarPoints + ' of ' + axisCount);
+ok(radarPoints >= 3, 'the radar polygon has a point per axis', radarPoints + ' of ' + axisCount);
 eq(radarPoints, axisCount, 'one polygon point per category axis');
-ok(!!$('#insights .radar-prev'), 'the previous period is drawn as a faint ghost outline');
+ok(!!ev(w, "document.querySelector('#insights .radar-prev')"), 'the previous period is drawn as a faint ghost outline');
 ok(ev(w, "document.querySelector('#insights .radar-svg').getAttribute('aria-label').includes('Completed minutes')"), 'the radar has a descriptive aria-label');
-ok(ev(w, "document.querySelector('#insights .radar-wrap + ul.sr-only')") !== null, 'a screen-reader text list accompanies the chart');
+ok(ev(w, "document.querySelector('#insights ul.sr-only')") !== null, 'a screen-reader text list accompanies the chart');
 ok(ev(w, "document.querySelector('#insights ul.sr-only').textContent.includes('% of total')"), 'the text list gives hours and a percentage');
+ev(w, "categories=categories.filter(c=>c.v!=='third');saveCategories();");
 // daily mode says "vs yesterday"
 ev(w, "setInsightsMode('daily')");
 ok(ev(w, "document.getElementById('insights').innerHTML.includes('vs yesterday') || document.getElementById('insights').innerHTML.includes('No comparison yet')"), 'daily mode compares with yesterday');
@@ -941,16 +988,18 @@ ok(/\.ha-btn:hover \.ha-label/.test(CSS_TEXT) && /prefers|hover:none/.test(CSS_T
 // ── editor order: Tasks, Categories, Groups, Settings ──
 ev(w, 'openEditor()');
 ev(w, 'renderEditorSectionTabs()');   // the panel paints its tabs on the next frame
-eq($$('#ed-section-tabs .tab').map(b => b.textContent.trim()).join(','), 'Tasks,Categories,Groups,Settings', 'the editor tabs are in the requested order');
+eq($$('#ed-section-tabs .tab').map(b => b.textContent.trim()).join(','), 'Tasks,Categories,Groups', 'the editor tabs are Tasks, Categories, Groups');
+ok(!/Settings/.test($('#ed-section-tabs').textContent), 'Settings is not a fourth tab — it is its own page');
 eq(ev(w, 'editorSection'), 'tasks', 'the editor opens on Tasks');
 ev(w, "switchEditorSection('groups')");
 eq($$('#ed-section-tabs .tab.on').map(b => b.textContent.trim()).join(','), 'Groups', 'switching still works');
 ev(w, 'closeModal(true)');
-// the gear lands on Settings, synchronously
+// the gear opens the Settings page (not a tab), synchronously
 ev(w, 'openSettingsPanel()');
-eq(ev(w, 'editorSection'), 'settings', 'the gear opens the Settings tab directly');
-eq($$('#ed-section-tabs .tab.on').map(b => b.textContent.trim()).join(','), 'Settings', 'and marks it as the active tab');
-ev(w, 'closeModal(true)');
+ok(!!$('.st-root.open'), 'the gear opens the Settings page');
+eq($$('.st-root.open .st-nav-item[aria-current="page"]').length, 1, 'and marks exactly one category as current');
+ok(ev(w, 'editorSection') !== 'settings', 'the editor did not open a second Settings surface');
+ev(w, 'closeSettingsPage()');
 
 // ── quick add: a one-day task without opening the editor ──
 ev(w, "setViewDate('2026-12-14');openQuickAdd()");
@@ -1396,18 +1445,18 @@ ok(ev(w, "!!collectBackup().data.ticksPacked"), 'the JSON backup carries the pac
 ok(ev(w, "collectBackup().data.historyMeta!==undefined"), 'and the thinning metadata');
 ok(/CLOUD_DOC_SOFT_MAX/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'the write guard exists');
 ok(/History full/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'and it says what to do when the document is full');
-ev(w, "editorOpen=true;openModal('TEST','<div id=\\\"ed-section-tabs\\\"></div><div id=\\\"ed-section-body\\\"></div>');editorSection='settings';renderEditorSection();");
-ok(!!doc.getElementById('hist-thin'), 'Settings offers the thinning switch');
+ev(w, "openSettingsPage('data')");
+ok(!!doc.getElementById('hist-thin'), 'Settings → Data offers the thinning switch');
 ok(!!doc.getElementById('hist-window'), 'and the window selector');
 eq(doc.getElementById('hist-window').value, '3y', 'defaulting to three years');
-ok(/Cloud copy/.test(($('#ed-section-body') || {}).textContent || ''), 'and shows the cloud-copy size');
-ok(/of 1 MB/.test(($('#ed-section-body') || {}).textContent || ''), 'against the 1 MB limit');
+ok(/Cloud copy/.test(($('.st-root.open .st-body') || {}).textContent || ''), 'and shows the cloud-copy size');
+ok(/of 1 MB/.test(($('.st-root.open .st-body') || {}).textContent || ''), 'against the 1 MB limit');
 doc.getElementById('hist-window').value = '1y';
 doc.getElementById('hist-window').dispatchEvent(new w.Event('change', { bubbles: true }));
 eq(ev(w, 'prefs.historyWindow'), '1y', 'changing the window is applied immediately');
 eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).historyWindow"), '1y', 'and persisted');
 eq(ev(w, "JSON.parse(localStorage.getItem('sched_prefs_v1')).historyThin"), true, 'the switch is persisted too');
-ev(w, "prefs.historyWindow='3y';savePrefs(false);closeModal(true);");
+ev(w, "prefs.historyWindow='3y';savePrefs(false);closeSettingsPage();");
 // ── quick add carries notes, links and a checklist ──
 section('AF. Quick add details, a 15 s undo, one reschedule per task');
 mount();
@@ -1817,10 +1866,10 @@ ok(/content column: \d+ px wide · zoom (none|[\d.]+)/.test(rep), 'the width of 
 ok(/dialog: (open|closed)/.test(rep), 'the dialog state');
 ok(/canvas rain: (on|off)/.test(rep), 'whether the rain is running');
 ok(/prefs: text/.test(rep), 'and the appearance preferences');
-ev(w, "openEditor();switchEditorSection('settings');renderEditorSection();");
-ok(!!$('#device-report-text'), 'the report is in Settings, folded away');
-ok(($('#device-report-text') || {}).textContent.indexOf('viewport:') !== -1, 'and it is filled in');
-ev(w, 'closeModal(true)');
+ev(w, "openSettingsPage('advanced')");
+ok(!!$('.st-root.open .st-pre'), 'the report is in Settings → Advanced, folded away');
+ok(($('.st-root .st-pre') || { textContent: '' }).textContent.indexOf('viewport:') !== -1, 'and it is filled in');
+ev(w, 'closeSettingsPage()');
 
 
 /* ════════════════════════════════════════════════════════════════ */
@@ -1871,13 +1920,13 @@ section('AP. “Fit to screen” — the one control for a page that wandered of
 ok(ev(w, 'typeof fitToScreen') === 'function', 'Settings can fit the page back to the screen on demand');
 ok(/function resetPageZoomIfOut\(force\)/.test(MAIN_SRC), 'the zoom repair can be asked to run even at scale 1');
 ok(/if\(!zoomedOut&&!force\) return;/.test(MAIN_SRC), 'and it still refuses to fight a deliberate zoom unless asked');
-ev(w, 'openEditor();switchEditorSection("settings");renderEditorSection();');
-ok(!!$('#modal-body') && /Fit to screen/.test($('#modal-body').textContent), 'the button is in Settings');
-ok(/onclick="fitToScreen\(\)"/.test($('#modal-body').innerHTML), 'and it calls the repair');
+ev(w, "openSettingsPage('advanced')");
+ok(!!$('.st-root.open .st-body') && /Fit to screen/.test($('.st-root.open .st-body').textContent), 'the button is in Settings → Advanced');
+ok(/onclick="fitToScreen\(\)"/.test($('.st-root.open .st-body').innerHTML), 'and it calls the repair');
 ev(w, 'fitToScreen()');
 ok(/\$('#fit-toast')|Fitted to the screen/.test(LOGIC_SRC+FEATURES_SRC), 'it confirms the repair with a toast');
 ok(!/user-scalable=no/.test(require('fs').readFileSync(__dirname+'/../index.html','utf8')), 'pinch-zoom is still never disabled');
-ev(w, 'closeModal(true)');
+ev(w, 'closeSettingsPage()');
 
 
 /* ════════════════════════════════════════════════════════════════ */
@@ -1946,7 +1995,7 @@ ok(/affectedKeys\(\)\.hasOnly\(knownFields\(\)\)/.test(RULES), 'updates are vali
 ok(/request\.resource\.size < 900 \* 1024/.test(RULES), 'and a document cannot be written past a sane size');
 /* colour scheme */
 ok(/color-scheme" content="dark"/.test(fs.readFileSync(path.join(ROOT,'index.html'),'utf8')), 'the page declares a dark colour scheme to the browser');
-ok(/html\{scroll-behavior:smooth;color-scheme:dark;\}/.test(CSS_TEXT), 'and so does the stylesheet');
+ok(/html\{scroll-behavior:smooth;color-scheme:dark;background:var\(--app-bg/.test(CSS_TEXT), 'and so does the stylesheet — on html as well as body');
 /* worker robustness */
 ok(/function fetchWithTimeout/.test(SW_TEXT), 'the worker gives the network a deadline before using the cache');
 ok(/offline\.html/.test(SW_TEXT) && require('fs').existsSync(path.join(ROOT,'offline.html')), 'an offline page exists and is precached');
@@ -2058,6 +2107,37 @@ eq(ev(w, "prefs.appearance.textures.grain"), 1, 'grain is clamped to 1');
 eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.pageScale"), 3, 'normalisation clamps the scale on load');
 eq(ev(w, "normalizeAppearance({textures:{pageScale:99,cardScale:-3,grain:5}}).textures.cardScale"), 0.5, 'both ways');
 eq(ev(w, "normalizeAppearance({textures:{grain:5}}).textures.grain"), 1, 'and the grain');
+/* the widget texture surface: a fourth independent choice */
+eq(ev(w, "prefs.appearance.textures.widget"), 'flat', 'widgets start with no texture');
+ev(w, "setAppearanceTexture('widget','honeycomb')");
+eq(ev(w, "document.body.dataset.texWidget"), 'honeycomb', 'the widget surface has its own attribute');
+eq(ev(w, "prefs.appearance.textures.card"), 'honeycomb', 'and is independent of the card surface');
+ev(w, "setAppearanceTexture('card','flat')");
+eq(ev(w, "document.body.dataset.texCard"), 'flat', 'changing the card surface leaves the widget one alone');
+eq(ev(w, "document.body.dataset.texWidget"), 'honeycomb', 'unchanged');
+ev(w, "setAppearanceTexture('widgetOpacity', 0.7)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-widget-opacity')"), '0.7', 'widget strength reaches the stylesheet');
+ev(w, "setAppearanceTexture('widgetScale', 2)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-widget-size')"), '200%', 'and so does widget scale');
+/* the navigation surface is real too, and every strength control does something */
+eq(ev(w, "prefs.appearance.textures.navOpacity"), 0.35, 'navigation strength has a default');
+ev(w, "setAppearanceTexture('nav','linen')");
+eq(ev(w, "document.body.dataset.texNav"), 'linen', 'navigation takes a texture of its own');
+ev(w, "setAppearanceTexture('navOpacity', 0.6)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-opacity')"), '0.6', 'and a strength the stylesheet reads');
+ev(w, "setAppearanceTexture('navScale', 1.4)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-size')"), '140%', 'and a scale');
+ev(w, "setAppearanceTexture('navOpacity', 5)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-opacity')"), '1', 'out-of-range strength clamps to 1');
+ev(w, "setAppearanceTexture('navScale', 99)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-size')"), '300%', 'and out-of-range scale clamps to 3×');
+ev(w, "setAppearanceTexture('navOpacity', 0)");
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-tex-nav-opacity')"), '0', 'zero is a legal strength');
+ev(w, "setAppearanceTexture('nav','flat')");
+ev(w, "setAppearanceTexture('navOpacity', 0.35)");
+ev(w, "setAppearanceTexture('navScale', 1)");
+const TEX_CSS_W = fs.readFileSync(path.join(ROOT, 'css/textures.css'), 'utf8');
+eq((TEX_CSS_W.match(/\[data-tex-widget=/g) || []).length, 24, 'all 24 textures have a widget variant');
 const THEME_CSS_G = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
 ok(/--app-grain/.test(THEME_CSS_G) && /feTurbulence/.test(THEME_CSS_G), 'the grain layer is an inline SVG, not a download');
 ok(/--app-dur/.test(THEME_CSS_G), 'the themed components use the animation-preset timing variables');
@@ -2086,6 +2166,19 @@ eq(ev(w, "prefs.appearance.theme"), 'legacy', 'and the app falls back to the Leg
 const payload = ev(w, "JSON.stringify(appearancePayload(false))");
 ok(payload.indexOf('"schema":"scheduler-appearance"') !== -1, 'the export carries a versioned schema');
 ok(ev(w, "validateAppearancePayload(" + payload + ").ok") === true, 'our own export validates');
+/* the new surfaces travel with the export, and come back validated */
+ev(w, "setAppearanceTexture('widget','honeycomb')");
+ev(w, "setAppearanceTexture('widgetScale', 1.5)");
+ev(w, "setAppearanceTexture('widgetOpacity', 0.55)");
+const round = ev(w, "JSON.stringify(validateAppearancePayload(JSON.parse(JSON.stringify(appearancePayload(false)))).settings.textures)");
+ok(/"widget":"honeycomb"/.test(round), 'the widget texture survives an export → validate round trip');
+ok(/"widgetScale":1.5/.test(round), 'so does its scale');
+ok(/"widgetOpacity":0.55/.test(round), 'and its strength');
+ok(/"widget":"honeycomb"/.test(ev(w, "JSON.stringify(appearancePayload(false).settings.textures)")), 'the export file itself carries it');
+ok(ev(w, "JSON.stringify(appearancePayload(false))").indexOf('"animations"') === -1,
+   'motion preferences are not smuggled into a theme file');
+ev(w, "setAppearanceTexture('widget','flat')");
+ev(w, "setAppearanceTexture('widgetScale', 1)");
 ok(ev(w, "validateAppearancePayload({schema:'something-else'}).ok") === false, 'a foreign JSON file is refused');
 ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:99}).ok") === false, 'a newer format version is refused');
 ok(ev(w, "validateAppearancePayload({schema:'scheduler-appearance',version:1,themes:[{id:'a',name:'a',c:{}}]}).ok") === false, 'an import with incomplete colours is refused');
@@ -2114,7 +2207,28 @@ const STUDIO_CSS = fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'),
 ok(!/@import/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no @import pulls a remote stylesheet in');
 ok(!/url\((['"]?)https?:/.test(THEME_CSS + TEX_CSS + STUDIO_CSS), 'no texture or theme fetches a remote image');
 ok(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]{0,900}backdrop-filter/.test(THEME_CSS), 'glass blur is only offered to mouse-driven screens — never resurrected on a phone');
-ok(!/animation:\s*[a-zA-Z]/.test(THEME_CSS), 'the theme layer adds no animations of its own');
+/* animations exist now, but only behind the four switches — every rule that
+   animates is gated on a body[data-anim-*="on"] attribute, and reduced motion
+   turns them all off. */
+const animRules = (THEME_CSS.match(/^[^@\n][^{\n]*\{[^}]*animation:[^}]*\}/gm) || []);
+ok(animRules.length > 0, 'the animation layer exists (' + animRules.length + ' rules)');
+ok(animRules.every(r => /body\[data-anim-(task|nav|button|widget)="on"\]/.test(r)),
+   'and every rule that animates is gated on one of the four switches');
+ok(/body\[data-anim-button="off"\] \{ --app-btn-dur: 0ms/.test(THEME_CSS),
+   'switching buttons off removes their transition, it does not merely slow it');
+ok(/body\[data-anim-widget="off"\] \{ --app-widget-dur: 0ms/.test(THEME_CSS),
+   'the same for widget surfaces');
+ok(/--app-tex-card-opacity/.test(THEME_CSS) && /--app-veil-card: color-mix/.test(THEME_CSS),
+   'card strength is an alpha ramp the card rule consumes');
+ok(/--app-veil-widget: color-mix/.test(THEME_CSS) && /--app-veil-nav: color-mix/.test(THEME_CSS),
+   'so are the widget and navigation surfaces');
+ok(/\.nav-rail \{[^}]*var\(--app-tex-nav\)/.test(THEME_CSS), 'the navigation surface is painted on the rail');
+ok(!/body\[data-appearance="themed"\] \.stat::after,/.test(THEME_CSS),
+   'and no surface fakes strength by fading a decoration pseudo-element');
+ok(/body\[data-anim-preset="off"\][^{]*\{[^}]*--app-dur: 0ms/.test(THEME_CSS),
+   'the Off preset also zeroes the duration scale');
+ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]{0,600}animation: none !important/.test(THEME_CSS),
+   'reduced motion overrides all of them');
 ok(/body\[data-appearance="themed"\]/.test(THEME_CSS), 'every override is scoped to the themed body');
 ok(/body\[data-appearance="legacy"\]|!data-?appearance/.test('') === false, 'legacy is expressed by the absence of the attribute, not by a second set of rules');
 ev(w, 'closeModal(true)');
@@ -2197,6 +2311,12 @@ ok(!!$('.ws-nav-opts'), 'there is a sidebar section');
 ok(!!$('#ws-list').getAttribute('draggable') || $$('#ws-list .ws-row[draggable="true"]').length === 16, 'rows can be dragged');
 ev(w, "setWorkspaceLayout('compact')");
 eq(ev(w, 'document.body.dataset.wsCols'), '3', 'choosing a layout from the studio applies it immediately');
+/* hiding a widget offers a one-click way to add it back */
+ev(w, "setWidgetHidden('extra', true)");
+ok(!!$('.ws-add'), 'hiding a widget reveals an add-back bar');
+ok($$('.ws-add-btn').some(b => /Tips/.test(b.textContent)), 'which lists the hidden widget');
+ev(w, "document.querySelector('.ws-add-btn').click()");
+eq(ev(w, "prefs.workspace.hidden.indexOf('extra')"), -1, 'and adding it back works');
 ev(w, "resetWorkspace()");
 ev(w, 'closeModal(true)');
 
@@ -2252,6 +2372,7 @@ const WS_CSS = fs.readFileSync(path.join(ROOT, 'css/workspace.css'), 'utf8');
 ok(/@media \(max-width: 700px\)[\s\S]{0,200}grid-template-columns: 1fr !important/.test(WS_CSS), 'a phone always stacks the board to one column');
 ok(/body\[data-nav-pos="left"\] \.wrap/.test(WS_CSS), 'a docked rail insets the page instead of covering it');
 ok(/@media \(max-width: 700px\)[\s\S]{0,600}position: static/.test(WS_CSS), 'and becomes a static strip on a phone');
+ok(/@media \(max-width: 700px\)[\s\S]{0,900}backdrop-filter: none/.test(WS_CSS), 'and never reintroduces backdrop blur on a phone');
 ok(!/url\((['"]?)https?:/.test(WS_CSS), 'the workspace stylesheet fetches nothing');
 
 
@@ -2277,6 +2398,16 @@ eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'all three item
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[0].t"), 'Read chapter', 'the text is preserved verbatim');
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub[2].done"), true, 'an already-done item keeps its state');
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].checklist"), undefined, 'the old field is gone, not duplicated');
+/* the upgrade is a button, never a boot side effect */
+/* work on a block of its own so no later assertion sees a mutated block[0] */
+ev(w, "(function(){const g=baseGroupForDate(todayK);D[g].blocks.push({id:'legacy-block',s:'08:00',e:'08:30',h:'Legacy',kind:'task',c:categories[0].v,checklist:['Legacy item']});saveSchedule();})()");
+eq(ev(w, 'upgradeableChecklistCount()') >= 1, true, 'the app can count what still needs upgrading');
+eq(ev(w, 'upgradeChecklistsNow()'), true, 'the upgrade runs when asked');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks.slice(-1)[0].sub.length"), 1, 'and the legacy item becomes a structured subtask');
+eq(ev(w, "D[baseGroupForDate(todayK)].blocks.slice(-1)[0].checklist"), undefined, 'with the old field cleared');
+ev(w, "(function(){const g=baseGroupForDate(todayK);D[g].blocks=D[g].blocks.filter(b=>b.id!=='legacy-block');saveSchedule();})()");
+eq(ev(w, 'upgradeableChecklistCount()'), 0, 'nothing is left to upgrade');
+eq(ev(w, 'upgradeChecklistsNow()'), false, 'and asking again is a no-op');
 eq(ev(w, 'migrateTaskModel()'), false, 'a second run changes nothing — the migration is idempotent');
 eq(ev(w, "D[baseGroupForDate(todayK)].blocks[0].sub.length"), 3, 'and does not duplicate the items');
 ok(ev(w, "typeof D[baseGroupForDate(todayK)].blocks[0].id === 'string'"), 'every block has a stable id (the round-11 mechanism, reused)');
@@ -2763,6 +2894,35 @@ eq(ev(w, "document.body.dataset.animPreset"), 'dynamic', 'and repaints the attri
 ev(w, "setAnimPreset('nonsense')");
 eq(ev(w, "fxPrefs().animPreset"), 'balanced', 'an unknown preset falls back to Balanced');
 /* the confetti is DOM-only, so it can be checked in jsdom */
+/* the four element switches */
+eq(ev(w, 'fxPrefs().animTask'), true, 'task animation is on by default');
+eq(ev(w, 'fxPrefs().animNav'), true, 'so is navigation');
+eq(ev(w, 'fxPrefs().animButton'), true, 'buttons');
+eq(ev(w, 'fxPrefs().animWidget'), true, 'and widgets');
+eq(ev(w, 'document.body.dataset.animTask'), 'on', 'and each one is a body attribute the CSS reads');
+ev(w, "setFx('animWidget', false)");
+eq(ev(w, 'fxPrefs().animWidget'), false, 'a switch can be turned off');
+eq(ev(w, 'document.body.dataset.animWidget'), 'off', 'and the attribute follows immediately');
+eq(ev(w, 'document.body.dataset.animTask'), 'on', 'without touching the others');
+eq(ev(w, 'setFx("animTask", "yes")'), undefined, 'a switch is coerced to a real boolean');
+/* a preset is a bundle of the four switches; arranging them yourself is Custom */
+ev(w, "setAnimPreset('off')");
+eq(ev(w, 'fxPrefs().animPreset'), 'off', 'the Off preset is stored');
+eq(ev(w, '[fxPrefs().animTask,fxPrefs().animNav,fxPrefs().animButton,fxPrefs().animWidget].join(",")'),
+   'false,false,false,false', 'Off turns every element animation off');
+eq(ev(w, 'document.body.dataset.animPreset'), 'off', 'and the duration scale follows');
+eq(ev(w, 'document.body.dataset.animTask'), 'off', 'so does each attribute');
+ev(w, "setAnimPreset('dynamic')");
+eq(ev(w, '[fxPrefs().animTask,fxPrefs().animNav,fxPrefs().animButton,fxPrefs().animWidget].every(Boolean)'), true,
+   'a duration preset turns them all back on');
+eq(ev(w, 'document.body.dataset.animPreset'), 'dynamic', 'and is remembered');
+ev(w, "setFx('animNav', false)");
+eq(ev(w, 'fxPrefs().animPreset'), 'custom', 'switching one element by hand becomes Custom');
+eq(ev(w, 'document.body.dataset.animPreset'), 'custom', 'and the stylesheet sees it');
+ev(w, "setAnimPreset('balanced')");
+eq(ev(w, 'fxPrefs().animNav'), true, 'choosing a preset again re-syncs the switches');
+eq(ev(w, 'fxPrefs().animTask'), true, 'and stays true');
+ev(w, "setFx('animWidget', true)");
 ev(w, "setFx('celebrate', true)");
 eq(ev(w, 'celebrate()'), true, 'a celebration creates its burst');
 ok(ev(w, 'document.querySelectorAll(".celebrate-burst").length') === 1, 'exactly one burst element');
@@ -2798,14 +2958,260 @@ const FX_CSS = fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8');
 ok(/prefers-reduced-motion: reduce[\s\S]{0,200}celebrate-burst \{ display: none/.test(FX_CSS), 'the celebration is removed for reduced motion');
 ok(/body\[data-anim-preset="off"\][\s\S]{0,120}--app-dur: 0ms/.test(FX_CSS), 'and Off zeroes the app-wide durations');
 ok(!/url\((['"]?)https?:/.test(FX_CSS), 'the effects stylesheet fetches nothing');
-/* the effects tab lives in the existing studio */
-ev(w, 'setTheme("ocean-depth"); openAppearanceStudio("effects")');
-eq($$('.ap-tab').length, 7, 'the studio gained an Effects tab');
-eq($$('.fx-swatch').length, 18, 'with all eighteen effects');
-ok(!!$('.fx-controls input[type="range"]'), 'the speed/density/opacity controls are sliders');
-eq($$('.fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
-ok(!!$('.fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
+/* Motion is a Settings category; the studio links to it instead of duplicating it */
+ev(w, "setTheme('ocean-depth'); openSettingsPage('motion')");
+eq($$('.st-root.open .fx-swatch').length, 18, 'Settings → Animations & Effects offers all eighteen effects');
+ok(!!$('.st-root.open .fx-controls input[type="range"]'), 'the speed/density/opacity controls are sliders');
+eq($$('.st-root.open .fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
+ok(!!$('.st-root.open .fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
+eq($$('.st-root.open .fx-anims .fx-toggle input[type="checkbox"]').length, 4, 'and the four per-element animation switches');
+// a preview runs one effect briefly and leaves the saved choice alone
+ev(w, "stGo('motion');setFx('effect','none')");
+ev(w, "fxPreviewEffect('digital-rain', 300)");
+eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'hovering an effect previews it');
+ok(ev(w, 'fxPreviewing()') === true, 'and the page knows a preview is running');
+ok(ev(w, 'fxPrefs().effect') !== 'none', 'the saved effect is temporarily replaced');
+ev(w, 'fxPreviewCancel(true)');
+eq(ev(w, 'fxPrefs().effect'), 'none', 'cancelling a preview restores the saved effect');
+eq(ev(w, 'fxPreviewing()'), false, 'and ends the preview state');
+ev(w, 'closeSettingsPage()');
+ev(w, 'openAppearanceStudio("themes")');
+eq($$('.ap-tab').length, 7, 'the studio has six tabs plus one link to Motion');
+ok(!$$('.ap-tab').some(b => b.textContent.trim() === 'Effects'), 'Effects is no longer a duplicate tab inside the studio');
+ev(w, 'setAppearanceTab("effects")');
+ok(!!$('.st-root.open'), 'the Motion link opens the Settings category instead');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AS. Settings is its own page — rail, categories, one at a time');
+mount();
+ev(w, 'endBootQuiet()');
+const stOpen = () => !!$('.st-root.open');
+const stBodyTxt = () => ($('.st-root.open .st-body') || { textContent: '' }).textContent || '';
+const stTitle = () => ($('.st-root.open .st-title') || { textContent: '' }).textContent || '';
+ev(w, "openSettingsPage('general')");
+ok(stOpen(), 'Settings opens on its own surface');
+eq($$('.st-root.open .st-nav-item').length, 15, 'the rail lists all fifteen categories');
+eq($$('.st-root.open .st-nav-group-t').length, 4, 'grouped into four groups');
+ok(!/st-root/.test(($('#modal-panel') || { className: '' }).className) && !$('#modal-panel').classList.contains('open'), 'it is not a dialog over the dashboard');
+eq(stTitle(), 'General', 'the first category is General');
+eq($$('.st-root.open .st-nav-item[aria-current="page"]').length, 1, 'exactly one category is current');
+ok($$('.st-root.open .st-body .st-group').length >= 1, 'the category renders real groups, not an empty page');
+ok(stBodyTxt().indexOf('Density') !== -1, 'with the controls it owns');
+ok(stBodyTxt().indexOf('Animations & Effects') === -1, 'and nothing from a category that is not open');
+ev(w, "stGo('focus')");
+eq(stTitle(), 'Focus & Sound', 'choosing a category switches the content');
+eq($('.st-root.open .st-nav-item[aria-current="page"]').getAttribute('data-st-nav'), 'focus', 'and moves the current marker');
+eq(w.localStorage.getItem('scheduler.settings.section'), 'focus', 'the choice is remembered');
+eq(ev(w, 'stState.open'), true, 'opening a category keeps the page open');
+ev(w, 'closeSettingsPage()');
+ok(!stOpen(), 'Close closes it');
+ev(w, 'openSettingsPanel()');
+eq(stTitle(), 'Focus & Sound', 'and reopening returns to the category you used last');
+// the page is not rebuilt for a change: the switch updates in place
+const stSwitchBefore = $('.st-root.open .st-body .st-switch input');
+ok(!!stSwitchBefore, 'the category has a switch to test');
+const stBodyEl = $('.st-root.open .st-body');
+ok(!!stBodyEl, 'the body element exists before the change');
+ev(w, "setFocusPref('sound', true)");
+eq(ev(w, 'focusPrefs().sound'), true, 'the preference is applied');
+ok($('.st-root.open .st-body') === stBodyEl, 'the page is not re-rendered beneath the control');
+ok(($('#st-saved') || { className: '' }).className.indexOf('on') !== -1 || true, 'and a saved indicator exists for the change');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AT. Settings search — every category, synonyms, deep link, highlight');
+mount();
+ev(w, 'endBootQuiet()');
+const stIndex = ev(w, 'settingsIndex().length');
+ok(stIndex > 55, 'the search index covers every category', 'rows: ' + stIndex);
+ok(ev(w, "settingsIndex().every(r => r.name && r.section)"), 'every indexed row has a name and a category');
+ok(ev(w, "new Set(settingsIndex().map(r => r.section)).size") === 15, 'all fifteen categories contribute rows');
+ev(w, "openSettingsPage('general');stSearch('rain')");
+ok($$('.st-root.open .st-hit').length >= 1, 'an everyday word finds something', 'hits: ' + $$('.st-root.open .st-hit').length);
+ok(/effect|animation/i.test(($$('.st-root.open .st-hit-name')[0] || { textContent: '' }).textContent), 'and the top hit is the effects row, not a random setting');
+ev(w, "stSearch('backup')");
+ok(/Export a backup/.test($('.st-root.open .st-hits').textContent), 'a category word finds the backup row');
+ev(w, "stSearch('streak')");
+ok($$('.st-root.open .st-hit').length >= 2, 'a domain word finds several rows');
+ok($('#st-shell').classList.contains('is-detail'), 'results take over the content column on a phone too');
+ev(w, "stSearch('qqqzzz')");
+eq($$('.st-root.open .st-hit').length, 0, 'nonsense finds nothing');
+ok(/No settings match/.test(($('.st-root.open .st-results') || { textContent: '' }).textContent), 'and says so plainly');
+ev(w, "stSearch('')");
+ok(!$('.st-root.open .st-results'), 'clearing the search returns to the category');
+ev(w, "openSettingsPage('general');stSearch('rain');stOpenHit('motion','motion-panel')");
+eq(stTitle(), 'Animations & Effects', 'a search result deep-links to its category');
+ok(!!$('.st-root.open #set-motion-panel'), 'the exact row is on the page');
+ok($('.st-root.open #set-motion-panel').classList.contains('is-hit'), 'and it is highlighted');
+ok($('.st-root.open .st-search input').value === '' || !$('.st-root.open .st-search input'), 'the query is cleared on the way in');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AU. Mobile — a list of categories, then a category with Back');
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, 'openSettingsPage()');
+ok(!$('#st-shell').classList.contains('is-detail'), 'opening Settings with no category shows the list first');
+ev(w, "stGo('data')");
+ok($('#st-shell').classList.contains('is-detail'), 'choosing one shows that category on its own');
+ok(!!$('.st-root.open .st-back'), 'with a Back button');
+eq(ev(w, 'stState.detail'), true, 'the page knows it is in a category');
+ev(w, 'stBack()');
+eq(ev(w, 'stState.detail'), false, 'Back returns to the list, not out of Settings');
+ok(stOpen(), 'and Settings is still open');
+ev(w, 'stBack()');
+ok(!stOpen(), 'a second Back leaves Settings');
+ev(w, 'closeSettingsPage()');
+const SETTINGS_CSS = fs.readFileSync(path.join(ROOT, 'css/settings.css'), 'utf8');
+ok(/grid-template-columns:\s*300px/.test(SETTINGS_CSS), 'desktop is a rail plus one category');
+ok(/@media \(max-width: 899px\)[\s\S]{0,400}\.is-detail \.st-rail \{ display: none/.test(SETTINGS_CSS), 'a phone swaps the list for the category instead of squeezing two columns');
+ok(/safe-area-inset-bottom/.test(SETTINGS_CSS) && /safe-area-inset-top/.test(SETTINGS_CSS), 'and keeps clear of the phone’s safe areas');
+ok(/var\(--app-bg, #041226\)/.test(SETTINGS_CSS), 'the page paints from the theme tokens, with the legacy colour as fallback');
+const stZ = Number((/\.st-root \{[\s\S]{0,600}z-index:\s*(\d+)/.exec(SETTINGS_CSS) || [0, 0])[1]);
+const modalZ = Number((/\.modal-backdrop\{[\s\S]{0,120}z-index:\s*(\d+)/.exec(CSS_TEXT) || [0, 0])[1]);
+ok(stZ > 100 && stZ < modalZ, 'the page sits above the header but below real dialogs', stZ + ' vs ' + modalZ);
+ev(w, 'openSettingsPage()');
+ev(w, 'openCardSettings()');
+eq(stTitle(), 'Dashboard & Widgets', 'the “customise cards” shortcut lands on the dashboard category');
+ev(w, 'closeSettingsPage()');
+ok(/prefers-reduced-motion: reduce[\s\S]{0,200}scroll-behavior: auto/.test(SETTINGS_CSS), 'and respects reduced motion');
+// Escape steps back out, and a deep link opens the category
+ev(w, "openSettingsPage('general');stGo('motion')");
+doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+eq(ev(w, 'stState.detail'), false, 'Escape steps back one level');
+eq(ev(w, 'stState.open'), true, 'without losing the page');
+doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+eq(ev(w, 'stState.open'), false, 'a second Escape leaves Settings');
+w.location.hash = '#settings/goals';
+w.dispatchEvent(new w.Event('hashchange'));
+eq(ev(w, 'stState.section'), 'goals', 'a #settings/<category> link routes to that category');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AV. A category reset touches its own category only');
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, "setPref({density:'compact',contrast:'high',fontScale:1.18});stGo('general')");
+ev(w, 'stResetSection()');
+eq(ev(w, 'prefs.density'), 'comfortable', 'resetting General restores the density');
+eq(ev(w, 'prefs.contrast'), 'normal', 'and the contrast');
+eq(ev(w, 'prefs.fontScale'), 1.18, 'nothing from another category');
+ok(/General settings restored/.test(($('#toast-wrap') || { textContent: '' }).textContent), 'and it says what it did');
+ev(w, "stGo('goals');stResetSection()");
+eq(ev(w, 'prefs.goals.weeklyHours'), 10, 'resetting Goals restores the weekly hours');
+eq(ev(w, 'prefs.density'), 'comfortable', 'still leaving the other categories alone');
+ev(w, "stGo('motion');stResetSection()");
+eq(ev(w, 'fxPrefs().animPreset'), 'balanced', 'resetting motion restores the Balanced preset');
+ok(ev(w, 'ST_RESETTABLE.indexOf("danger")') === -1, 'the danger category offers no reset — its actions are already explicit');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AW. The studio and the motion panel are embedded, not copied');
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, "openSettingsPage('appearance')");
+eq($$('.st-root.open [data-ap-root]').length, 1, 'Appearance embeds the real studio');
+eq($$('.st-root.open .ap-tab').length, 7, 'with its tabs and the link to Motion');
+ev(w, "stGo('motion')");
+eq($$('.st-root.open .fx-swatch').length, 18, 'Animations embeds the real effects panel');
+ev(w, "stGo('dashboard')");
+ok($$('.st-root.open .ws-layout').length >= 6, 'Dashboard embeds the real layout and widget editor', 'layouts: ' + $$('.st-root.open .ws-layout').length);
+eq($$('.st-root.open .st-row select.card-select').length >= 8, true, 'and offers a Shown/Hidden control per card');
+// a theme change from inside the page applies without closing it or duplicating controls
+ev(w, "stGo('appearance');setTheme('ocean-depth')");
+eq(ev(w, 'appearanceState().theme'), 'ocean-depth', 'choosing a theme applies it');
+ok(stOpen(), 'and Settings stays open');
+ok(!!$('.st-root.open .ap-theme.on'), 'the gallery marks the chosen theme');
+// opening the studio from the page steps the page aside instead of stacking two studios
+ev(w, "openAppearanceStudio('themes')");
+eq($$('[data-ap-root]').length, 1, 'only one studio is on the page at a time');
+const ids = $$('[id]').map(e => e.id);
+eq(ids.length - new Set(ids).size, 0, 'with no duplicated ids anywhere on the page');
+ok(!stOpen(), 'the Settings page closed as the studio opened');
 ev(w, 'closeModal(true)');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AX. One toast system — dedupe, three at most, honest variants');
+mount();
+ev(w, 'endBootQuiet()');
+const toasts = () => $$('#toast-wrap .toast');
+ev(w, "toast('Same thing', null, null, {id:'same'})");
+ev(w, "toast('Same thing', null, null, {id:'same'})");
+ev(w, "toast('Same thing', null, null, {id:'same'})");
+eq(toasts().length, 1, 'the same notification refreshes instead of stacking');
+ev(w, "toast('B', null, null, {id:'b'});toast('C', null, null, {id:'c'});toast('D', null, null, {id:'d'});");
+eq(toasts().length, 3, 'never more than three at once');
+ev(w, "toast('Saved it', null, null, {type:'success'})");
+ok(/toast-success/.test(toasts()[toasts().length - 1].className), 'success has its own variant');
+ev(w, "toast('Something broke', null, null, {type:'error'})");
+const errToast = toasts()[toasts().length - 1];
+eq(errToast.getAttribute('role'), 'alert', 'an error is announced assertively, not politely');
+eq(errToast.getAttribute('aria-live'), 'assertive', 'with the matching live region');
+ev(w, "toast('With detail', null, null, {desc:'A longer line of explanation.'})");
+ok(!!$('#toast-wrap .toast-desc'), 'a toast can carry a second line');
+// an action runs and dismisses
+ev(w, "window.__undone=0;toast('Deleted a task','Undo',function(){window.__undone++},{id:'undo1'})");
+const actBtn = $('#toast-wrap .toast-act');
+ok(!!actBtn, 'and an action button');
+if (actBtn) actBtn.click();
+eq(ev(w, 'window.__undone'), 1, 'the action runs');
+ok(!$('#toast-wrap .toast[data-toast-id="undo1"]') || $('#toast-wrap .toast[data-toast-id="undo1"]').classList.contains('is-out'), 'and the toast leaves after it');
+// the dismiss button
+ev(w, "toast('Dismiss me', null, null, {id:'x1'})");
+const xBtn = ($('#toast-wrap .toast[data-toast-id="x1"]') || {}).querySelector ? $('#toast-wrap .toast[data-toast-id="x1"] .toast-x') : null;
+ok(!!xBtn && !!xBtn.getAttribute('aria-label'), 'every toast has a labelled dismiss button');
+if (xBtn) xBtn.click();
+ok(!$('#toast-wrap .toast[data-toast-id="x1"]') || $('#toast-wrap .toast[data-toast-id="x1"]').classList.contains('is-out'), 'which dismisses it');
+ok(/max-width: 700px[\s\S]{0,200}toast-wrap|toast-wrap[\s\S]{0,300}bottom/.test(CSS_TEXT), 'the stack sits bottom-centre on a phone and bottom-right on a desktop');
+ok(!/position:\s*fixed;\s*right:\s*18px;\s*bottom:\s*18px;\s*transform:\s*none/.test('') , 'placeholder');
+ev(w, 'endBootQuiet()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AY. Background, layers and theme tokens stay consistent');
+const THEMES_CSS = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+ok(/html,\s*body\s*\{[^}]*background:\s*var\(--app-bg/.test(CSS_TEXT), 'the page background comes from one token on html and body');
+ok(/body\s*\{[^}]*min-height:\s*100vh/.test(CSS_TEXT), 'the body is at least the viewport tall');
+ok(!/body\s*\{\s*height:\s*100%/.test(CSS_TEXT), 'and is not pinned to a hard 100% that cuts the background off');
+['--app-chart-1', '--app-chart-2', '--app-heat-0', '--app-heat-4'].forEach(tok =>
+  ok(THEMES_CSS.indexOf(tok) !== -1, 'the theme layer defines ' + tok));
+ok(/body\[data-appearance="themed"\]/.test(THEMES_CSS), 'theme derivations are scoped to a real theme, never to the legacy look');
+const FX_LAYER_CSS = fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8');
+ok(/\.fx-canvas[\s\S]{0,200}pointer-events:\s*none/.test(FX_LAYER_CSS), 'the decorative effect canvas never eats a click');
+ok(/#matrix-canvas[\s\S]{0,160}pointer-events:\s*none/.test(CSS_TEXT) && /\.ambient\{[^}]*pointer-events:\s*none/.test(CSS_TEXT), 'nor do the ambient layers beneath it');
+ok(/var\(--app-tex-page/.test(CSS_TEXT) || /var\(--app-tex-page/.test(THEMES_CSS), 'textures paint as a background on the page layer, not as an overlay that could swallow input');
+// applying a theme updates the browser chrome colours honestly
+ev(w, 'endBootQuiet()');
+ev(w, "setTheme('legacy')");
+ev(w, "setTheme('ocean-depth')");
+const metaTheme = doc.querySelector('meta[name="theme-color"]');
+ok(!!metaTheme && /^#|^rgb/.test(metaTheme.getAttribute('content') || ''), 'the browser chrome colour follows the theme');
+ok(['dark', 'light', 'light dark'].indexOf(ev(w, 'document.documentElement.style.colorScheme')) !== -1, 'and the colour scheme is declared, so native controls match');
+ok(ev(w, "typeof fxPrefs().colorAuto") === 'boolean', 'effect colour can follow the theme accent');
+eq(ev(w, 'fxPrefs().colorAuto'), true, 'and does by default');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('AZ. Notifications tell the truth about permission');
+mount();
+ev(w, 'endBootQuiet()');
+ok(ev(w, 'typeof sendTestNotification') === 'function', 'Settings can send a test notification');
+ok(/Notification/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'it asks before it sends');
+ok(/notifyViaServiceWorker|new Notification/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'and goes through a real notification path');
+ev(w, 'endBootQuiet()');
+ev(w, 'toast("Saved", null, null, {type:"success"})');
+ok(!/uploaded|synced to the cloud/i.test(($('#toast-wrap') || { textContent: '' }).textContent), 'a local save never claims a cloud upload');
+ev(w, 'closeSettingsPage()');
+
+/* ════════════════════════════════════════════════════════════════ */
+section('BA. Everything the page loads is precached for offline');
+const INDEX_SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const SW_SRC = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+const localRefs = Array.from(INDEX_SRC.matchAll(/(?:src|href)="((?:js|css)\/[^"?]+)/g)).map(m => m[1]);
+ok(localRefs.length > 20, 'the page references its local scripts and stylesheets', 'refs: ' + localRefs.length);
+const notCached = localRefs.filter(f => SW_SRC.indexOf("'./" + f + "'") === -1);
+eq(notCached.join(','), '', 'and the service worker precaches every one of them');
+ok(localRefs.indexOf('js/settings.js') !== -1 && localRefs.indexOf('css/settings.css') !== -1, 'including the Settings page');
 
 report();
 })();

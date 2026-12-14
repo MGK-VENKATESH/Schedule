@@ -22,6 +22,15 @@
    Every preset fills all of these, so a themed surface never has to guess. */
 const THEME_COLOR_KEYS = ['bg','bg2','surface','surface2','panel','text','dim','border','accent','accent2','ok','warn','bad','shadow','scrim'];
 
+/* Optional visualisation colours on a custom theme. A theme that has none gets
+   the automatic palette derived from its accent (see themes.css), so an older
+   saved theme keeps working unchanged. */
+const THEME_VIZ_KEYS = ['chart1','chart2','heat','heatEmpty'];
+const APPEARANCE_VIZ_LABELS = {
+  chart1:'Chart series 1', chart2:'Chart series 2',
+  heat:'Heatmap peak', heatEmpty:'Heatmap empty cell'
+};
+
 const APPEARANCE_COLOR_LABELS = {
   bg:'Page background', bg2:'Page gradient end', surface:'Cards', surface2:'Navigation and controls',
   panel:'Dialogs', text:'Text', dim:'Secondary text', border:'Borders', accent:'Accent',
@@ -197,8 +206,9 @@ function appearanceDefaults(){
     favorites:[],
     recents:[],
     custom:[],
-    textures:{page:'flat', card:'flat', nav:'flat', pageOpacity:0.5, cardOpacity:0.35,
-      pageScale:1, cardScale:1, grain:0},
+    textures:{page:'flat', card:'flat', nav:'flat', widget:'flat',
+      pageOpacity:0.5, cardOpacity:0.35, widgetOpacity:0.4, navOpacity:0.35,
+      pageScale:1, cardScale:1, widgetScale:1, navScale:1, grain:0},
     type:{family:'rajdhani', head:'orbitron', size:1, weight:400, leading:1.5, tracking:0, heading:1},
     card:{preset:'glass', radius:18, padding:14, gap:10, shadow:1, border:1, blur:18, glass:false}
   };
@@ -249,9 +259,14 @@ function normalizeAppearance(raw){
     const tk=(v,d)=>texIds.includes(v)?v:d;
     out.textures={
       page:tk(raw.textures.page,'flat'), card:tk(raw.textures.card,'flat'), nav:tk(raw.textures.nav,'flat'),
+      widget:tk(raw.textures.widget,'flat'),
       pageOpacity:clamp01(raw.textures.pageOpacity,0.5), cardOpacity:clamp01(raw.textures.cardOpacity,0.35),
+      widgetOpacity:clamp01(raw.textures.widgetOpacity,0.4),
+      navOpacity:clamp01(raw.textures.navOpacity,0.35),
       pageScale:clampRange(raw.textures.pageScale,0.5,3,1),
       cardScale:clampRange(raw.textures.cardScale,0.5,3,1),
+      widgetScale:clampRange(raw.textures.widgetScale,0.5,3,1),
+      navScale:clampRange(raw.textures.navScale,0.5,3,1),
       grain:clamp01(raw.textures.grain,0)
     };
   }
@@ -302,6 +317,11 @@ function validateThemeObject(t){
   }
   const mode=['dark','light','auto'].includes(t.mode)?t.mode:'dark';
   const out={id:id, name:name, mode:mode, c:c, custom:true};
+  if(t.viz&&typeof t.viz==='object'){
+    const viz={};
+    for(const k of THEME_VIZ_KEYS){ const v=appearanceRgba(t.viz[k]); if(v) viz[k]=v; }
+    if(Object.keys(viz).length) out.viz=viz;
+  }
   if(t.light&&typeof t.light==='object'){
     const lc={};
     let ok=true;
@@ -363,6 +383,34 @@ function contrastRatio(a,b){
   return Math.round(((hi+0.05)/(lo+0.05))*100)/100;
 }
 
+/* ── feedback ─────────────────────────────────────────────────────────────
+   One place that turns an appearance change into a sentence. Sliders are
+   debounced, so dragging one strength slider says one thing when you stop, not
+   forty things while you drag. Nothing is announced during boot. */
+let _appAnnounceTimer=null;
+function announceAppearance(msg, opts){
+  if(typeof toast!=='function') return;
+  if(typeof bootingQuietly==='function' && bootingQuietly()) return;
+  const o=Object.assign({type:'success'}, opts||{});
+  try{ toast(msg, o.actionLabel, o.action, o); }catch(e){}
+}
+function announceAppearanceDebounced(key, msg, opts){
+  if(typeof bootingQuietly==='function' && bootingQuietly()) return;
+  if(_appAnnounceTimer) clearTimeout(_appAnnounceTimer);
+  _appAnnounceTimer=setTimeout(function(){ _appAnnounceTimer=null; announceAppearance(msg, Object.assign({id:key}, opts||{})); }, 650);
+}
+
+/* Charts and the heatmap are CSS-token driven, so they need nothing at runtime.
+   The effects canvas is the exception: its colours are resolved in JS, so it is
+   restarted once per theme change when it is following the accent. */
+document.addEventListener('appearancechange', function(){
+  try{
+    if(typeof fxPrefs!=='function' || typeof restartAmbientEffect!=='function') return;
+    const f=fxPrefs();
+    if(f.effect!=='none' && f.colorAuto) restartAmbientEffect();
+  }catch(e){}
+});
+
 function applyAppearance(){
   if(typeof document==='undefined'||!document.body) return;
   const s=appearanceState();
@@ -386,12 +434,36 @@ function applyAppearance(){
     '--app-shadow-strength':String(s.card.shadow),
     '--app-tex-page-size':String(s.textures.pageScale===1?'auto':Math.round(s.textures.pageScale*100)+'%'),
     '--app-tex-card-size':String(s.textures.cardScale===1?'auto':Math.round(s.textures.cardScale*100)+'%'),
+    '--app-tex-widget-opacity':String(s.textures.widgetOpacity),
+    '--app-tex-nav-opacity':String(s.textures.navOpacity),
+    '--app-tex-nav-size':String(s.textures.navScale===1?'auto':Math.round(s.textures.navScale*100)+'%'),
+    '--app-tex-widget-size':String(s.textures.widgetScale===1?'auto':Math.round(s.textures.widgetScale*100)+'%'),
     '--app-grain':String(s.textures.grain),
     '--app-tex-page-opacity':String(s.textures.pageOpacity),
     '--app-tex-card-opacity':String(s.textures.cardOpacity)
   };
   Object.keys(varMap).forEach(k=>root.style.setProperty(k,varMap[k]));
 
+  /* A custom theme may pin its own chart and heatmap colours. They are set on
+     body, not html, because the themed block also declares them there and an
+     inline value on the same element is what wins. Removing them hands the
+     palette back to the automatic accent derivation. */
+  const vizKeys=['--app-chart-1','--app-chart-2','--app-heat-4','--app-heat-0','--app-heat-3','--app-heat-2','--app-heat-1'];
+  vizKeys.forEach(function(k){ body.style.removeProperty(k); });
+  const viz=(palette&&palette.viz)||null;
+  if(viz && !theme.legacy){
+    if(viz.chart1) body.style.setProperty('--app-chart-1', viz.chart1);
+    if(viz.chart2) body.style.setProperty('--app-chart-2', viz.chart2);
+    if(viz.heat){
+      body.style.setProperty('--app-heat-4', viz.heat);
+      body.style.setProperty('--app-heat-3', 'color-mix(in srgb, '+viz.heat+' 72%, var(--app-surface))');
+      body.style.setProperty('--app-heat-2', 'color-mix(in srgb, '+viz.heat+' 46%, var(--app-surface))');
+      body.style.setProperty('--app-heat-1', 'color-mix(in srgb, '+viz.heat+' 22%, var(--app-surface))');
+    }
+    if(viz.heatEmpty) body.style.setProperty('--app-heat-0', viz.heatEmpty);
+  }
+
+  body.dataset.texWidget=s.textures.widget;
   body.dataset.texPage=s.textures.page;
   body.dataset.texCard=s.textures.card;
   body.dataset.texNav=s.textures.nav;
@@ -406,6 +478,22 @@ function applyAppearance(){
     body.dataset.appearance='themed';
   }
   /* old switch kept working: the Animation setting also drives data-anim */
+
+  /* ── the one place a theme change is finished ──────────────────────────
+     Everything that is NOT pure CSS hangs off this: the browser chrome colour,
+     the light/dark declaration, the effects canvas (which resolves colours in
+     JS and therefore cannot follow a variable on its own) and any listener that
+     needs to recolour a canvas. Charts and the heatmap need nothing — they read
+     the same tokens in CSS, so they repaint with the theme, instantly. */
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta && palette.bg) meta.setAttribute('content', palette.bg);
+  try{
+    const m=String(s.mode||'dark');
+    const modeDark = m==='light' ? false : (m==='dark' ? true : null);
+    if(modeDark!==null) root.style.colorScheme = modeDark ? 'dark' : 'light';
+    else root.style.colorScheme = 'light dark';
+  }catch(e){}
+  try{ document.dispatchEvent(new CustomEvent('appearancechange',{detail:{theme:theme.id, legacy:!!theme.legacy}})); }catch(e){}
 }
 
 function setAppearance(patch, opts){
@@ -422,8 +510,9 @@ function setTheme(id){
   const s=appearanceState();
   const recents=[id].concat((s.recents||[]).filter(x=>x!==id)).slice(0,8);
   setAppearance({theme:id, recents:recents, mode:(t.mode==='auto'?'system':(t.legacy?s.mode:s.mode))});
-  try{ toast(t.legacy?'Legacy appearance restored.':('Theme: '+t.name)); }catch(e){}
+  try{ toast(t.legacy?'Legacy appearance restored.':('Theme applied: '+t.name), null, null, {type:'success', id:'theme'}); }catch(e){}
   if(typeof renderAppearanceStudio==='function') renderAppearanceStudio();
+  if(typeof notifySettings==='function') notifySettings('appearance');
   return true;
 }
 function toggleThemeFavorite(id){
@@ -450,19 +539,30 @@ let appearanceFilter='all';
 let appearanceDraft=null;
 
 function openAppearanceStudio(tab){
+  /* Settings already renders this exact studio inline. Opening the dialog on top
+     of it would put two copies of the same controls — and two sets of ids — on
+     one page, so the page steps aside first. */
+  if(typeof stState === 'object' && stState.open && typeof closeSettingsPage === 'function') closeSettingsPage();
   appearanceTab=tab||appearanceTab||'themes';
   appearanceQuery='';
   appearanceFilter='all';
   appearanceDraft=null;
-  openModal('APPEARANCE STUDIO', '<div id="ap-root"></div>', 'var(--app-accent,#5ce8ff)');
+  openModal('APPEARANCE STUDIO', '<div id="ap-root" data-ap-root="1"></div>', 'var(--app-accent,#5ce8ff)');
   renderAppearanceStudio();
 }
-function setAppearanceTab(t){ appearanceTab=t; renderAppearanceStudio(); }
+function setAppearanceTab(t){
+  /* Effects is not a tab any more: animation and background effects have their
+     own category in Settings, and this link is the only way there from here. */
+  if(t==='effects'){ try{ closeModal(true); }catch(e){} openSettingsPage('motion'); return; }
+  appearanceTab=t; renderAppearanceStudio();
+}
 
 function appearanceTabsHTML(){
-  const tabs=[['themes','Themes'],['colours','Colours'],['textures','Textures'],['type','Typography'],['cards','Cards'],['effects','Effects'],['io','Import / export']];
+  const tabs=[['themes','Themes'],['colours','Colours'],['textures','Textures'],['type','Typography'],['cards','Cards'],['io','Import / export']];
   return '<div class="ap-tabs" role="tablist">'+tabs.map(([id,label])=>
-    `<button class="ap-tab${appearanceTab===id?' on':''}" role="tab" aria-selected="${appearanceTab===id?'true':'false'}" onclick="setAppearanceTab('${id}')">${label}</button>`).join('')+'</div>';
+    `<button class="ap-tab${appearanceTab===id?' on':''}" role="tab" aria-selected="${appearanceTab===id?'true':'false'}" onclick="setAppearanceTab('${id}')">${label}</button>`).join('')
+    + `<button class="ap-tab ap-tab-link" type="button" onclick="setAppearanceTab('effects')" title="Animations and background effects live in Settings">Motion &#8599;</button>`
+    +'</div>';
 }
 
 function themeCardHTML(t){
@@ -472,14 +572,35 @@ function themeCardHTML(t){
   const active=s.theme===t.id;
   return `<div class="ap-theme${active?' on':''}" data-theme-id="${escapeAttr(t.id)}">
     <button class="ap-theme-main" type="button" onclick="setTheme('${escapeAttr(t.id)}')" aria-pressed="${active?'true':'false'}" aria-label="Use the ${escapeAttr(t.name)} theme">
-      <span class="ap-preview" style="background:${escapeAttr(p.bg)};border-color:${escapeAttr(p.border)}">
-        <span class="ap-preview-bar" style="background:${escapeAttr(p.surface2)}"></span>
-        <span class="ap-preview-card" style="background:${escapeAttr(p.surface)};border-color:${escapeAttr(p.border)}">
-          <span class="ap-preview-dot" style="background:${escapeAttr(p.accent)}"></span>
-          <span class="ap-preview-line" style="background:${escapeAttr(p.text)}"></span>
-          <span class="ap-preview-line short" style="background:${escapeAttr(p.dim)}"></span>
+      <span class="ap-preview" data-preview="mini" style="background:linear-gradient(160deg,${escapeAttr(p.bg)},${escapeAttr(p.bg2||p.bg)});border-color:${escapeAttr(p.border)}">
+        <span class="ap-pv-side" style="background:${escapeAttr(p.surface2)}">
+          <i style="background:${escapeAttr(p.accent)}"></i><i style="background:${escapeAttr(p.dim)}"></i><i style="background:${escapeAttr(p.dim)}"></i>
         </span>
-        <span class="ap-preview-pill" style="background:${escapeAttr(p.accent2)}"></span>
+        <span class="ap-pv-main">
+          <span class="ap-pv-head" style="background:${escapeAttr(p.surface2)};border-color:${escapeAttr(p.border)}">
+            <b style="background:${escapeAttr(p.text)}"></b>
+            <u style="background:${escapeAttr(p.accent)}"></u>
+          </span>
+          <span class="ap-pv-row" style="background:${escapeAttr(p.surface)};border-color:${escapeAttr(p.border)}">
+            <em style="border-color:${escapeAttr(p.accent)}"></em>
+            <b style="background:${escapeAttr(p.text)}"></b>
+            <u style="background:${escapeAttr(p.accent2)}"></u>
+          </span>
+          <span class="ap-pv-row" style="background:${escapeAttr(p.surface)};border-color:${escapeAttr(p.border)}">
+            <em style="border-color:${escapeAttr(p.dim)}"></em>
+            <b style="background:${escapeAttr(p.dim)}"></b>
+          </span>
+          <span class="ap-pv-charts">
+            <span class="ap-pv-bars"><i style="background:${escapeAttr(p.accent)};height:60%"></i><i style="background:${escapeAttr(p.accent2)};height:85%"></i><i style="background:${escapeAttr(p.dim)};height:35%"></i></span>
+            <span class="ap-pv-heat">
+              <i style="background:color-mix(in srgb, ${escapeAttr(p.accent)} 20%, ${escapeAttr(p.surface)})"></i>
+              <i style="background:color-mix(in srgb, ${escapeAttr(p.accent)} 45%, ${escapeAttr(p.surface)})"></i>
+              <i style="background:color-mix(in srgb, ${escapeAttr(p.accent)} 70%, ${escapeAttr(p.surface)})"></i>
+              <i style="background:${escapeAttr(p.accent)}"></i>
+              <i style="background:color-mix(in srgb, ${escapeAttr(p.text)} 12%, ${escapeAttr(p.surface)})"></i>
+            </span>
+          </span>
+        </span>
       </span>
       <span class="ap-theme-name">${escapeHtml(t.name)}</span>
       <span class="ap-theme-meta">${t.custom?'Custom':(t.mode==='light'?'Light':t.mode==='auto'?'System':'Dark')}${active?' · in use':''}</span>
@@ -520,7 +641,12 @@ function renderThemeTab(){
 }
 function appearanceSearch(v){ appearanceQuery=String(v||'').slice(0,40); renderAppearanceStudio(true); }
 function appearanceSetFilter(v){ appearanceFilter=['all','fav','dark','light'].includes(v)?v:'all'; renderAppearanceStudio(); }
-function setAppearanceMode(mode){ setAppearance({mode:['dark','light','system','scheduled'].includes(mode)?mode:'dark'}); renderAppearanceStudio(); }
+function setAppearanceMode(mode){
+  const m=['dark','light','system','scheduled'].includes(mode)?mode:'dark';
+  setAppearance({mode:m});
+  announceAppearance('Colour mode: '+({dark:'Dark',light:'Light',system:'Follow the system',scheduled:'Scheduled'})[m]);
+  renderAppearanceStudio();
+}
 function setAppearanceSchedule(which,val){
   const s=appearanceState();
   if(!/^\d{2}:\d{2}$/.test(String(val||''))) return;
@@ -534,6 +660,16 @@ function renderColoursTab(){
     const src=resolveAppearanceTheme();
     appearanceDraft={name:src.theme.name+' (copy)', c:Object.assign({}, src.palette)};
   }
+  const vizRows=THEME_VIZ_KEYS.map(k=>{
+    const cur=(appearanceDraft.viz&&appearanceDraft.viz[k])||(k==='chart1'?appearanceDraft.c.accent:(k==='chart2'?appearanceDraft.c.accent2:(k==='heat'?appearanceDraft.c.accent:appearanceDraft.c.surface)));
+    const hex=appearanceHex(cur)||'#000000';
+    return `<div class="ap-colour-row">
+      <label for="ap-v-${k}">${APPEARANCE_VIZ_LABELS[k]}</label>
+      <input type="color" id="ap-v-${k}" value="${escapeAttr(hex)}" oninput="appearanceDraftViz('${k}', this.value)">
+      <input type="text" class="ap-hex" value="${escapeAttr((appearanceDraft.viz&&appearanceDraft.viz[k])||'auto')}" aria-label="${APPEARANCE_VIZ_LABELS[k]} value" onchange="appearanceDraftViz('${k}', this.value)">
+      <span class="ap-contrast">${(appearanceDraft.viz&&appearanceDraft.viz[k])?'pinned':'auto'}</span>
+    </div>`;
+  }).join('');
   const rows=THEME_COLOR_KEYS.map(k=>{
     const v=appearanceDraft.c[k];
     const hex=appearanceHex(v)||'#000000';
@@ -548,6 +684,12 @@ function renderColoursTab(){
     <p class="ap-hint">Start from the live palette, change what you like, then save it as your own theme. Colour pickers and HEX values are both accepted; invalid values are refused rather than applied.</p>
     <div class="ap-draft-name"><label>Name <input type="text" id="ap-draft-name" maxlength="40" value="${escapeAttr(appearanceDraft.name)}" oninput="appearanceDraft.name=this.value"></label></div>
     <div class="ap-colours">${rows}</div>
+    <details class="ap-advanced">
+      <summary>Charts &amp; heatmap colours (optional)</summary>
+      <p class="ap-hint">Left on <b>auto</b>, charts and the heatmap use the accent and background of your theme, which is right for almost every palette. Pin a colour here only if you want the visualisations to differ from the accents.</p>
+      <div class="ap-colours">${vizRows}</div>
+      <div class="ap-row"><button class="ed-mini-btn" type="button" onclick="appearanceDraftViz(null, null)">Use the automatic palette</button></div>
+    </details>
     <div class="ap-row">
       <button class="ed-mini-btn" type="button" onclick="appearanceDraft=null;renderAppearanceStudio()">Reset draft</button>
       <button class="ed-mini-btn" type="button" onclick="saveAppearanceDraft()">Save as my theme</button>
@@ -568,18 +710,27 @@ function appearanceDraftColour(key,val){
   const badge=document.getElementById('ap-cc-'+key);
   if(badge) badge.innerHTML=colourBadge(c, appearanceDraft.c.text);
 }
+function appearanceDraftViz(key, val){
+  if(!appearanceDraft) return;
+  if(key===null){ delete appearanceDraft.viz; renderAppearanceStudio(); return; }
+  const c=appearanceRgba(val);
+  if(!c){ try{ toast('That is not a colour — use a HEX value like #1b2b3c.', null, null, {type:'error'}); }catch(e){} return; }
+  appearanceDraft.viz=Object.assign({}, appearanceDraft.viz||{});
+  appearanceDraft.viz[key]=c;
+  renderAppearanceStudio(true);
+}
 function saveAppearanceDraft(){
   if(!appearanceDraft) return;
   const name=appearanceText(appearanceDraft.name,40)||'My theme';
   const id='custom-'+appearanceSlug(name)+'-'+Date.now().toString(36).slice(-4);
-  const themeObj=validateThemeObject({id:id, name:name, mode:appearanceState().mode==='light'?'light':'dark', c:appearanceDraft.c});
+  const themeObj=validateThemeObject({id:id, name:name, mode:appearanceState().mode==='light'?'light':'dark', c:appearanceDraft.c, viz:appearanceDraft.viz});
   if(!themeObj){ try{ toast('That palette could not be saved — every colour must be a valid HEX or rgba value.'); }catch(e){} return; }
   const s=appearanceState();
   const custom=(s.custom||[]).concat([themeObj]).slice(-APPEARANCE_MAX_THEMES);
   setAppearance({custom:custom, theme:themeObj.id});
   appearanceDraft=null;
   appearanceTab='themes';
-  try{ toast('Saved “'+name+'” and applied it.'); }catch(e){}
+  try{ toast('Custom theme saved: “'+name+'”.', null, null, {type:'success'}); }catch(e){}
   renderAppearanceStudio();
 }
 function deleteCustomTheme(id){
@@ -593,10 +744,11 @@ function renderTexturesTab(){
   const s=appearanceState();
   const opts=(sel)=>APPEARANCE_TEXTURES.map(([id,label])=>`<option value="${id}"${sel===id?' selected':''}>${label}</option>`).join('');
   return `
-    <p class="ap-hint">Textures are pure CSS or inline SVG — nothing is downloaded, and they work offline. Page, cards and navigation are chosen separately.</p>
+    <p class="ap-hint">Textures are pure CSS or inline SVG — nothing is downloaded, and they work offline. Page, cards, widgets and navigation are chosen separately.</p>
     <div class="ap-row">
       <label>Page background<select aria-label="Page texture" onchange="setAppearanceTexture('page',this.value)">${opts(s.textures.page)}</select></label>
       <label>Cards<select aria-label="Card texture" onchange="setAppearanceTexture('card',this.value)">${opts(s.textures.card)}</select></label>
+      <label>Widgets<select aria-label="Widget texture" onchange="setAppearanceTexture('widget',this.value)">${opts(s.textures.widget)}</select></label>
       <label>Navigation<select aria-label="Navigation texture" onchange="setAppearanceTexture('nav',this.value)">${opts(s.textures.nav)}</select></label>
     </div>
     <div class="ap-row">
@@ -604,6 +756,10 @@ function renderTexturesTab(){
       <label>Card strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.cardOpacity}" oninput="setAppearanceTexture('cardOpacity',this.value)" aria-label="Card texture opacity"></label>
       <label>Page scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.pageScale}" oninput="setAppearanceTexture('pageScale',this.value)" aria-label="Page texture scale"></label>
       <label>Card scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.cardScale}" oninput="setAppearanceTexture('cardScale',this.value)" aria-label="Card texture scale"></label>
+      <label>Widget strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.widgetOpacity}" oninput="setAppearanceTexture('widgetOpacity',this.value)" aria-label="Widget texture opacity"></label>
+      <label>Widget scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.widgetScale}" oninput="setAppearanceTexture('widgetScale',this.value)" aria-label="Widget texture scale"></label>
+      <label>Navigation strength <input type="range" min="0" max="1" step="0.05" value="${s.textures.navOpacity}" oninput="setAppearanceTexture('navOpacity',this.value)" aria-label="Navigation texture opacity"></label>
+      <label>Navigation scale <input type="range" min="0.5" max="3" step="0.1" value="${s.textures.navScale}" oninput="setAppearanceTexture('navScale',this.value)" aria-label="Navigation texture scale"></label>
       <label>Grain <input type="range" min="0" max="1" step="0.05" value="${s.textures.grain}" oninput="setAppearanceTexture('grain',this.value)" aria-label="Grain overlay"></label>
     </div>
     <div class="ap-tex-grid">${APPEARANCE_TEXTURES.map(([id,label])=>
@@ -613,11 +769,22 @@ function renderTexturesTab(){
 function setAppearanceTexture(which,val){
   const s=appearanceState();
   const tex=Object.assign({}, s.textures);
-  if(which==='pageOpacity'||which==='cardOpacity'||which==='grain') tex[which]=clamp01(val, tex[which]);
-  else if(which==='pageScale'||which==='cardScale') tex[which]=clampRange(val,0.5,3, tex[which]);
+  if(which==='pageOpacity'||which==='cardOpacity'||which==='widgetOpacity'||which==='navOpacity'||which==='grain') tex[which]=clamp01(val, tex[which]);
+  else if(which==='pageScale'||which==='cardScale'||which==='widgetScale'||which==='navScale') tex[which]=clampRange(val,0.5,3, tex[which]);
   else if(APPEARANCE_TEXTURES.some(t=>t[0]===val)) tex[which]=val;
   setAppearance({textures:tex});
-  renderAppearanceStudio(which&&which.endsWith('Opacity'));
+  const labelOf=(id)=>{const f=APPEARANCE_TEXTURES.find(t=>t[0]===id);return f?f[1]:id;};
+  const surfaceNames={page:'Background',card:'Card',widget:'Widget',nav:'Navigation'};
+  if(surfaceNames[which]){
+    announceAppearance(surfaceNames[which]+' texture applied: '+labelOf(val), {id:'tex-'+which});
+  }else if(which==='grain'){
+    announceAppearanceDebounced('tex-grain','Grain overlay: '+Math.round(tex.grain*100)+'%');
+  }else if(which.endsWith('Opacity')||which.endsWith('Scale')){
+    const surface=which.replace(/Opacity|Scale$/,'');
+    const pretty={page:'Background',card:'Card',widget:'Widget',nav:'Navigation'}[surface]||'Texture';
+    announceAppearanceDebounced('tex-'+surface+'-'+which, pretty+' texture '+(which.endsWith('Scale')?'scale':'strength')+': '+Math.round(Number(tex[which])*100)+'%');
+  }
+  renderAppearanceStudio(which&&(which.endsWith('Opacity')||which.endsWith('Scale')||which==='grain'));
 }
 
 function renderTypeTab(){
@@ -644,6 +811,11 @@ function setAppearanceType(key,val){
   else if(key==='weight') type.weight=[300,400,500,600,700].includes(Number(val))?Number(val):400;
   else if(['size','leading','tracking','heading'].includes(key)) type[key]=Number(val);
   setAppearance({type:type});
+  const fontLabel=(list,id)=>{const f=list.find(x=>x[0]===id);return f?f[1]:id;};
+  if(key==='family') announceAppearance('Typography updated: '+fontLabel(APPEARANCE_FONTS,type.family));
+  else if(key==='head') announceAppearance('Heading font updated: '+fontLabel(APPEARANCE_HEAD_FONTS,type.head));
+  else if(key==='weight') announceAppearance('Font weight updated: '+type.weight);
+  else announceAppearanceDebounced('type-'+key, 'Typography updated: '+(key==='size'?'text size ':key==='leading'?'line height ':key==='tracking'?'letter spacing ':'heading scale ')+type[key]);
   renderAppearanceStudio(key!=='family'&&key!=='head'&&key!=='weight');
 }
 
@@ -673,6 +845,9 @@ function setAppearanceCard(key,val){
   else if(key==='glass') card.glass=!!val;
   else if(['radius','padding','gap','shadow','border','blur'].includes(key)) card[key]=Number(val);
   setAppearance({card:card});
+  if(key==='preset'){const p=APPEARANCE_CARD_PRESETS.find(x=>x[0]===card.preset); announceAppearance('Card style applied: '+(p?p[1]:card.preset));}
+  else if(key==='glass') announceAppearance('Glass blur '+(card.glass?'on':'off')+'.');
+  else announceAppearanceDebounced('card-'+key, 'Card '+(key==='radius'?'corner radius':key==='padding'?'padding':key==='gap'?'spacing':key==='shadow'?'shadow':key==='border'?'border':'blur')+' updated.');
   renderAppearanceStudio(key==='preset'||key==='glass');
 }
 
@@ -695,17 +870,18 @@ function renderIOTab(){
 }
 
 function renderAppearanceStudio(keepFocus){
-  const host=document.getElementById('ap-root');
-  if(!host) return;
+  /* the studio can be rendered in its dialog AND inside Settings — one renderer,
+     every host with data-ap-root, so the two can never disagree */
+  const hosts=[].slice.call(document.querySelectorAll('[data-ap-root]'));
+  if(!hosts.length) return;
   const body = appearanceTab==='themes'?renderThemeTab()
     : appearanceTab==='colours'?renderColoursTab()
     : appearanceTab==='textures'?renderTexturesTab()
     : appearanceTab==='type'?renderTypeTab()
     : appearanceTab==='cards'?renderCardsTab()
-    : appearanceTab==='effects'?renderEffectsTab()
     : renderIOTab();
   const focusId=keepFocus?(document.activeElement&&document.activeElement.id)||'': '';
-  setHTML(host, appearanceTabsHTML()+`<div class="ap-body">${body}</div>`);
+  hosts.forEach(function(host){ setHTML(host, appearanceTabsHTML()+`<div class="ap-body">${body}</div>`); });
   if(focusId){ const el=document.getElementById(focusId); if(el&&el.focus) el.focus(); }
 }
 
@@ -718,7 +894,8 @@ function renderEffectsTab(){
 /* ── import / export ────────────────────────────────────────────────────── */
 function appearancePayload(themesOnly){
   const s=appearanceState();
-  const custom=(s.custom||[]).map(t=>({id:t.id, name:t.name, mode:t.mode, c:t.c, ...(t.light?{light:t.light}:{})}));
+  const custom=(s.custom||[]).map(t=>({id:t.id, name:t.name, mode:t.mode, c:t.c,
+    ...(t.light?{light:t.light}:{}), ...(t.viz?{viz:t.viz}:{})}));
   if(themesOnly) return {schema:APPEARANCE_SCHEMA, version:APPEARANCE_VERSION, themes:custom};
   return {schema:APPEARANCE_SCHEMA, version:APPEARANCE_VERSION, themes:custom,
     settings:{theme:s.theme, mode:s.mode, schedule:s.schedule, textures:s.textures, type:s.type, card:s.card, favorites:s.favorites}};

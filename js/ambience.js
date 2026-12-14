@@ -48,12 +48,67 @@ function fxPrefs(){
     speed:Math.min(2, Math.max(0.25, Number(f.speed) || 1)),
     density:Math.min(200, Math.max(10, Math.round(Number(f.density) || 100))),
     opacity:Math.min(1, Math.max(0.05, Number(f.opacity) || 0.6)),
-    color:/^#[0-9a-fA-F]{6}$/.test(String(f.color || '')) ? String(f.color) : '#5ce8ff',
+    /* The effect follows the theme accent unless you pick a colour yourself. */
+    colorAuto:f.colorAuto !== false,
+    color:f.colorAuto === false && /^#[0-9a-fA-F]{6}$/.test(String(f.color || '')) ? String(f.color) : fxAccentColor(),
     fps:[30, 60].includes(Number(f.fps)) ? Number(f.fps) : 30,
     celebrate:f.celebrate !== false,
+    /* per-element motion switches: task / nav / button / widget */
+    animTask:f.animTask !== false,
+    animNav:f.animNav !== false,
+    animButton:f.animButton !== false,
+    animWidget:f.animWidget !== false,
     animPreset:['off','subtle','balanced','dynamic','custom'].includes(f.animPreset) ? f.animPreset : 'balanced'
   };
 }
+/* The accent of whatever theme is active, read from the CSS variable the theme
+   layer already sets. Canvas pixels cannot inherit a variable, so this is the
+   one place JS has to resolve a colour — and it re-reads on every theme change. */
+function fxAccentColor(){
+  try{
+    if(typeof getComputedStyle === 'function' && document.documentElement){
+      const v=String(getComputedStyle(document.documentElement).getPropertyValue('--app-accent')||'').trim();
+      if(/^#[0-9a-fA-F]{6}$/.test(v)) return v;
+    }
+  }catch(e){}
+  return '#5ce8ff';
+}
+/* ── a one-at-a-time preview ────────────────────────────────────────────────
+   Hovering or focusing an effect swatch runs it for a couple of seconds and then
+   puts your saved choice back. Nothing is written to preferences, only one
+   preview can exist, and the canvas is the same renderer the real setting uses —
+   so what you see is what you would get. */
+let fxPreview = null;
+let fxQuiet = false;
+function fxPreviewEffect(id, ms){
+  const target = ambientEffectById(id);
+  if(!target) return;
+  if(fxPreview) fxPreviewCancel(true);
+  const prev = fxPrefs().effect;
+  if(prev === target.id) return;
+  fxQuiet = true;
+  setFx('effect', target.id);
+  fxQuiet = false;
+  fxPreview = {
+    prev: prev,
+    timer: setTimeout(function(){
+      if(!fxPreview) return;
+      const back = fxPreview;
+      fxPreview = null;
+      fxQuiet = true; setFx('effect', back.prev); fxQuiet = false;
+    }, Math.min(6000, Math.max(800, Number(ms) || 2200)))
+  };
+}
+function fxPreviewCancel(silent){
+  if(!fxPreview) return;
+  clearTimeout(fxPreview.timer);
+  const back = fxPreview;
+  fxPreview = null;
+  fxQuiet = true; setFx('effect', back.prev); fxQuiet = false;
+  if(!silent && typeof toast === 'function') toast('Preview stopped — your saved effect is back.', null, null, {type:'info'});
+}
+function fxPreviewing(){ return !!fxPreview; }
+
 function setFx(key, value){
   const f = fxPrefs();
   if(key === 'effect') f.effect = ambientEffectById(value).id;
@@ -61,22 +116,69 @@ function setFx(key, value){
   else if(key === 'density') f.density = Math.min(200, Math.max(10, Math.round(Number(value) || 100)));
   else if(key === 'opacity') f.opacity = Math.min(1, Math.max(0.05, Number(value) || 0.6));
   else if(key === 'fps') f.fps = Number(value) === 60 ? 60 : 30;
-  else if(key === 'color' && /^#[0-9a-fA-F]{6}$/.test(String(value))) f.color = String(value);
+  else if(key === 'color' && /^#[0-9a-fA-F]{6}$/.test(String(value))){ f.color = String(value); f.colorAuto = false; }
+  else if(key === 'colorAuto'){ f.colorAuto = !!value; }
   else if(key === 'celebrate') f.celebrate = !!value;
+  else if(key === 'animTask' || key === 'animNav' || key === 'animButton' || key === 'animWidget'){
+    f[key] = !!value;
+    const all = [f.animTask, f.animNav, f.animButton, f.animWidget];
+    f.animPreset = all.every(Boolean) ? 'custom' : (all.every(v => !v) ? 'off' : 'custom');
+  }
   prefs.fx = f;
   savePrefs(false);
+  applyAnimAttributes();
+  applyPrefs();
   restartAmbientEffect();
-  if(document.getElementById('fx-root')) renderFxStudio();
+  /* one sentence per decision, and sliders speak once when you let go */
+  const announce=(msg,opts)=>{ if(!fxQuiet && typeof announceAppearance==='function') announceAppearance(msg,opts); };
+  if(key==='effect'){
+    const e=ambientEffectById(f.effect);
+    announce(e.id==='none' ? 'Background effect: None.' : ('Background effect applied: '+e.name), {id:'fx-effect'});
+  }else if(key==='color'){
+    announce('Effect colour set to '+f.color+' (stops following the theme).', {id:'fx-color'});
+  }else if(key==='colorAuto'){
+    announce(f.colorAuto ? 'Effect colour follows the theme accent.' : 'Effect colour is yours to choose.', {id:'fx-colorauto'});
+  }else if(key==='celebrate'){
+    announce(f.celebrate ? 'Completion celebrations on.' : 'Completion celebrations off.', {id:'fx-celebrate'});
+  }else if(['animTask','animNav','animButton','animWidget'].includes(key)){
+    const names={animTask:'Task',animNav:'Navigation',animButton:'Button',animWidget:'Widget'};
+    announce(names[key]+' animation '+(f[key]?'on':'off')+'.', {id:'fx-'+key});
+  }else{
+    if(typeof announceAppearanceDebounced==='function'){
+      announceAppearanceDebounced('fx-'+key, 'Background effect '+(key==='speed'?'speed':key==='density'?'density':key==='opacity'?'opacity':'frame rate')+' updated.');
+    }
+  }
+  if(document.querySelector('[data-fx-root]')) renderFxStudio();
+}
+/* The four switches are body attributes, so the CSS can answer without any JS
+   running during a hover or a completion. */
+function applyAnimAttributes(){
+  if(typeof document === 'undefined' || !document.body) return;
+  const f = fxPrefs();
+  const b = document.body;
+  b.dataset.animTask = f.animTask ? 'on' : 'off';
+  b.dataset.animButton = f.animButton ? 'on' : 'off';
+  b.dataset.animWidget = f.animWidget ? 'on' : 'off';
+  b.dataset.animNav = f.animNav ? 'on' : 'off';
+  b.dataset.animPreset = f.animPreset;
 }
 function setAnimPreset(id){
   const f = fxPrefs();
   f.animPreset = ['off','subtle','balanced','dynamic','custom'].includes(id) ? id : 'balanced';
+  /* a preset is a bundle of the four switches; Custom is what you get when you
+     arrange them yourself, so it is never chosen here — only reached. */
+  if(f.animPreset === 'off'){ f.animTask = f.animNav = f.animButton = f.animWidget = false; }
+  else if(f.animPreset !== 'custom'){ f.animTask = f.animNav = f.animButton = f.animWidget = true; }
   prefs.fx = f;
   /* the presets drive the switch that already existed, so nothing else has to know */
   prefs.animations = f.animPreset === 'off' ? 'off' : 'full';
+  if(typeof announceAppearance==='function'){
+    const label=f.animPreset.charAt(0).toUpperCase()+f.animPreset.slice(1);
+    announceAppearance('Animation preset applied: '+label+'.', {id:'fx-preset'});
+  }
   savePrefs(false);
   applyPrefs();
-  if(document.getElementById('fx-root')) renderFxStudio();
+  if(document.querySelector('[data-fx-root]')) renderFxStudio();
 }
 
 /* ── the renderer ───────────────────────────────────────────────────────── */
@@ -339,7 +441,10 @@ function fxPanelHTML(){
   return '<div class="fx-panel">' +
     '<div class="fx-grid">' +
       AMBIENT_EFFECTS.map(e => '<button class="fx-swatch' + (e.id === f.effect ? ' on' : '') + '" type="button"' +
-        ' onclick="setFx(\'effect\',' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '">' +
+        ' onclick="setFx(\'effect\',' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '"' +
+        ' onmouseenter="fxPreviewEffect(' + jsArg(e.id) + ')" onmouseleave="fxPreviewCancel(true)"' +
+        ' onfocus="fxPreviewEffect(' + jsArg(e.id) + ')" onblur="fxPreviewCancel(true)"' +
+        ' title="Preview: ' + escapeAttr(e.name) + '">' +
         '<span class="fx-swatch-dot fx-' + escapeAttr(e.kind) + '"></span>' +
         '<span class="fx-swatch-l">' + escapeHtml(e.name) + '</span></button>').join('') +
     '</div>' +
@@ -351,18 +456,25 @@ function fxPanelHTML(){
         '<option value="30"' + (f.fps === 30 ? ' selected' : '') + '>30 fps</option>' +
         '<option value="60"' + (f.fps === 60 ? ' selected' : '') + '>60 fps</option></select></label>' +
       '<label class="fx-field"><span>Colour</span><input type="color" value="' + escapeAttr(f.color) + '" oninput="setFx(\'color\',this.value)" aria-label="Effect colour"></label>' +
+      '<label class="fx-toggle"><input type="checkbox" ' + (f.colorAuto ? 'checked' : '') + ' onchange="setFx(\'colorAuto\',this.checked)"> <span>Follow the theme accent</span></label>' +
     '</div>' +
     '<div class="fx-presets" role="group" aria-label="Animation preset">' +
       ['off','subtle','balanced','dynamic','custom'].map(p =>
         '<button class="fx-preset' + (p === f.animPreset ? ' on' : '') + '" type="button" onclick="setAnimPreset(' + jsArg(p) + ')" aria-pressed="' + (p === f.animPreset) + '">' +
         escapeHtml(p.charAt(0).toUpperCase() + p.slice(1)) + '</button>').join('') +
     '</div>' +
+    '<div class="fx-anims" role="group" aria-label="Element animations">' +
+      [['animTask','Tasks'],['animButton','Buttons'],['animWidget','Widgets'],['animNav','Navigation']].map(([key,label]) =>
+        '<label class="fx-toggle"><input type="checkbox" ' + (f[key] ? 'checked' : '') + ' onchange="setFx(' + jsArg(key) + ',this.checked)"> <span>' + escapeHtml(label) + '</span></label>').join('') +
+    '</div>' +
     '<label class="fx-toggle"><input type="checkbox" ' + (f.celebrate ? 'checked' : '') + ' onchange="setFx(\'celebrate\',this.checked)"> <span>Confetti when a task is completed</span></label>' +
     '<p class="fx-note">The effect is decoration: it never runs on a phone, in a background tab, when Animations is Off, or under reduced-motion. Switching it off releases the canvas and the animation frame.</p>' +
   '</div>';
 }
 function renderFxStudio(){
-  const host = document.getElementById('fx-root');
-  if(!host) return;
-  setHTML(host, fxPanelHTML());
+  /* same idea as the appearance studio: any host marked data-fx-root, so the
+     panel can live in the Effects tab and in Settings at the same time */
+  const hosts = [].slice.call(document.querySelectorAll('[data-fx-root]'));
+  if(!hosts.length) return;
+  hosts.forEach(function(h){ setHTML(h, fxPanelHTML()); });
 }
