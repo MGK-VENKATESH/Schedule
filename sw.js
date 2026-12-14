@@ -21,7 +21,7 @@
        are gone.
      • notificationclick focuses the open app (or opens it) — reminders raised by
        the worker need somewhere to go. */
-const BUILD = 'r40';
+const BUILD = 'r41';
 const CACHE = 'scheduler-shell-' + BUILD;
 const Q = '?v=' + BUILD;
 const SHELL = [

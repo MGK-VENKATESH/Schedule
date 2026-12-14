@@ -79,7 +79,11 @@ function inQuietHours(){
   return a<=b?(n>=a&&n<b):(n>=a||n<b);
 }
 function reminderSupport(){
-  if(!('Notification' in window)) return {state:'unsupported',text:'This browser does not support notifications.'};
+  /* `'Notification' in window` is true in some webviews that define it as
+     undefined, which then threw here — and because the whole Settings page (and
+     its search index) renders every category, that one throw could empty the
+     page. Test the value, not the key. */
+  if(typeof Notification==='undefined' || !Notification) return {state:'unsupported',text:'This browser does not support notifications.'};
   if(Notification.permission==='granted') return {state:'granted',text:'Allowed'};
   if(Notification.permission==='denied') return {state:'denied',text:'Blocked — enable notifications for this site in browser settings'};
   return {state:'ask',text:'Not requested yet — turning on a reminder asks for permission'};
@@ -1118,6 +1122,16 @@ const ACCENT_THEMES={
   rose:{n:'Rose',    a:'#ff9bb5', b:'#c9556f'},
   mint:{n:'Mint',    a:'#8ff0c8', b:'#2aaa8e'}
 };
+/* Motion (fx) and the focus timer (focus) are stored inside the same prefs blob
+   as everything else. They used to be written by their own setters and then
+   dropped by normalizePrefs(), which runs on every load, every other preference
+   change and every cloud copy — so an effect or a focus length survived exactly
+   until the next reload. They are part of the shape now. */
+const DEFAULT_FX={effect:'none', speed:1, density:100, opacity:0.6, fps:30, color:'',
+  colorAuto:true, celebrate:true, animTask:true, animNav:true, animButton:true, animWidget:true,
+  animPreset:'balanced'};
+const DEFAULT_FOCUS={mode:'pomodoro', work:25, break:5, long:15, cycle:4, sound:false, ambient:'none'};
+
 const DEFAULT_PREFS={
   accent:'azure', fontScale:1, density:'comfortable', animations:'full', contrast:'normal',
   sections:['stats','insights','extra'], hiddenSections:[], hiddenCards:[],
@@ -1132,13 +1146,51 @@ const DEFAULT_PREFS={
   appearance:(typeof appearanceDefaults==='function'?appearanceDefaults():null),
   /* Milestone 2 — dashboard layout, widgets and the navigation rail. Defaults to
      "Balanced": the dashboard the app has always shown. */
-  workspace:(typeof workspaceDefaults==='function'?workspaceDefaults():null)
+  workspace:(typeof workspaceDefaults==='function'?workspaceDefaults():null),
+  fx:JSON.parse(JSON.stringify(DEFAULT_FX)),
+  focus:JSON.parse(JSON.stringify(DEFAULT_FOCUS))
 };
 /* Cards that can be hidden individually from Settings → Home cards.
    The streak heatmap is deliberately not in this list. */
 const INSIGHT_CARD_LABELS=[['kpi','Completion'],['tasks','Tasks today'],['time','Planned vs completed time'],
   ['cats','Scheduled hours by category'],['balance','Category balance'],['weekday','Weekday pattern'],
   ['goals','Weekly goals'],['trend','Completed time trend'],['deep','Deep work']];
+/* Both blocks are additive and fully validated: an unknown effect id, a colour
+   that is not a hex value or a timer length out of range simply falls back, and a
+   stored blob from before r41 keeps working because absent means default. */
+function normalizeFxPrefs(raw){
+  const out=JSON.parse(JSON.stringify(DEFAULT_FX));
+  if(!raw||typeof raw!=='object') return out;
+  const slug=v=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,23}$/.test(v)?v:null;
+  const eff=slug(raw.effect); if(eff) out.effect=eff;
+  const num=(v,min,max,d)=>{const n=Number(v); return isFinite(n)?Math.min(max,Math.max(min,n)):d;};
+  out.speed=Math.round(num(raw.speed,0.25,2,out.speed)*100)/100;
+  out.density=Math.round(num(raw.density,10,200,out.density));
+  out.opacity=Math.round(num(raw.opacity,0.05,1,out.opacity)*100)/100;
+  out.fps=[30,60].includes(Number(raw.fps))?Number(raw.fps):out.fps;
+  if(/^#[0-9a-fA-F]{6}$/.test(String(raw.color||''))) out.color=String(raw.color).toLowerCase();
+  out.colorAuto=raw.colorAuto!==false;
+  out.celebrate=raw.celebrate!==false;
+  ['animTask','animNav','animButton','animWidget'].forEach(k=>{ out[k]=raw[k]!==false; });
+  const preset=slug(raw.animPreset);
+  if(preset&&['off','subtle','balanced','dynamic','custom'].includes(preset)) out.animPreset=preset;
+  return out;
+}
+function normalizeFocusPrefs(raw){
+  const out=JSON.parse(JSON.stringify(DEFAULT_FOCUS));
+  if(!raw||typeof raw!=='object') return out;
+  /* the id is not checked against FOCUS_MODES here: productivity.js loads after
+     this file, and its own focusPrefs() maps an unknown id to the first preset */
+  if(typeof raw.mode==='string'&&/^[a-z][a-z0-9-]{0,19}$/.test(raw.mode)) out.mode=raw.mode;
+  const num=(v,min,max,d)=>{const n=Number(v); return isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):d;};
+  out.work=num(raw.work,1,180,out.work);
+  out.break=num(raw.break,1,60,out.break);
+  out.long=num(raw.long,1,60,out.long);
+  out.cycle=num(raw.cycle,2,8,out.cycle);
+  out.sound=raw.sound===true;
+  if(typeof raw.ambient==='string'&&/^[a-z][a-z0-9-]{0,19}$/.test(raw.ambient)) out.ambient=raw.ambient;
+  return out;
+}
 function normalizeHiddenCards(raw){
   const out=[];
   if(!Array.isArray(raw)) return out;
@@ -1186,9 +1238,35 @@ function normalizePrefs(raw){
   out.historyWindow=['6m','1y','3y','forever'].includes(raw.historyWindow)?raw.historyWindow:'3y';
   /* additive + fully validated: unknown keys cannot reach the DOM, and an old
      preference blob simply normalises to the Legacy preset */
-  if(typeof normalizeAppearance==='function') out.appearance=normalizeAppearance(raw.appearance);
-  if(typeof normalizeWorkspace==='function') out.workspace=normalizeWorkspace(raw.workspace);
+  const keepObject=v=>JSON.parse(JSON.stringify(v));
+  /* appearance.js and workspace.js are loaded AFTER this file, so at the first
+     load their normalisers do not exist yet. Dropping the raw object there is what
+     used to reset every dashboard layout to "Balanced" on every reload; it is
+     carried as-is instead, and completePrefsOnBoot() validates it once the whole
+     app has parsed. */
+  out.appearance=(typeof normalizeAppearance==='function')
+    ? normalizeAppearance(raw.appearance)
+    : ((raw.appearance&&typeof raw.appearance==='object')?keepObject(raw.appearance):out.appearance);
+  out.workspace=(typeof normalizeWorkspace==='function')
+    ? normalizeWorkspace(raw.workspace)
+    : ((raw.workspace&&typeof raw.workspace==='object')?keepObject(raw.workspace):out.workspace);
+  out.fx=normalizeFxPrefs(raw.fx);
+  out.focus=normalizeFocusPrefs(raw.focus);
   return out;
+}
+/* Called once from init(): every module exists now, so the appearance and
+   workspace blocks carried through the first load can be validated properly and
+   the completed shape can be written back. Nothing is invented — a preference that
+   was never set stays at its default. */
+function completePrefsOnBoot(){
+  try{
+    const before=JSON.stringify(prefs);
+    prefs=normalizePrefs(prefs);
+    if(JSON.stringify(prefs)!==before){
+      try{lsSet(PREFS_KEY,JSON.stringify(prefs));}catch(e){}
+    }
+  }catch(e){}
+  return prefs;
 }
 function loadPrefs(){
   try{const r=localStorage.getItem(PREFS_KEY);if(r) return normalizePrefs(JSON.parse(r));}catch(e){}

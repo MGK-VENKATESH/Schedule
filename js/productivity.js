@@ -216,7 +216,7 @@ function setFocusPref(key, value){
   else if(['work','break','long','cycle'].includes(key)) f[key] = Math.max(1, Math.min(key === 'cycle' ? 8 : 180, Math.round(Number(value) || f[key])));
   else return false;
   prefs.focus = f;
-  savePrefs(false);
+  savePrefs();   // focus lives in prefs: local + the same debounced cloud write
   if(typeof toast === 'function'){
     const msg = key === 'sound' ? ('Focus chime ' + (f.sound ? 'on' : 'off') + '.')
       : key === 'ambient' ? ('Focus ambience: ' + ambientById(f.ambient).name + '.')
@@ -242,7 +242,7 @@ function setFocusMode(id, work, breakLen, longLen, cycle){
   f.long = Math.max(1, Math.min(60, Math.round(Number(longLen !== undefined ? longLen : base.long))));
   f.cycle = Math.max(2, Math.min(8, Math.round(Number(cycle !== undefined ? cycle : base.cycle))));
   prefs.focus = f;
-  savePrefs(false);
+  savePrefs();   // focus lives in prefs: local + the same debounced cloud write
   toast('Focus mode: ' + focusModeById(f.mode).name + '.');
 }
 
@@ -399,7 +399,7 @@ function setAmbient(id){
   const f = focusPrefs();
   f.ambient = s.id;
   prefs.focus = f;
-  savePrefs(false);
+  savePrefs();   // focus lives in prefs: local + the same debounced cloud write
   if(s.id === 'none') stopAmbient(); else startAmbient(s.id);
   toast(s.id === 'none' ? 'Ambience off.' : 'Ambience: ' + s.name + (ambient ? '' : ' (this browser has no audio).'));
 }

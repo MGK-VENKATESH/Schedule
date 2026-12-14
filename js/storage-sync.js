@@ -680,6 +680,14 @@ async function startAppForUser(user){
       }
     }else{
       const remote=snap.data()||{};
+      /* A local edit that has not reached the cloud yet must win on this device.
+         Otherwise reloading inside the 700 ms write debounce (or while offline)
+         applies the older document first and the change — a theme, an effect, a
+         focus length — appears to have been reverted until the flush lands. */
+      try{
+        const queued=loadPendingWrites();
+        if(queued && queued.prefs) remote.prefs=queued.prefs;
+      }catch(e){}
       applyCloudData(remote);
       // Older accounts have no settings yet: publish this device's layout so the
       // next device to sign in gets it too.
