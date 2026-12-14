@@ -2257,6 +2257,7 @@ function renderSettingsSection(){
       <div class="ed-backup-row" style="margin-bottom:12px;">
         <button class="ed-mini-btn" type="button" onclick="openAppearanceStudio()">Open Appearance Studio — themes, textures, fonts, cards</button>
         <button class="ed-mini-btn" type="button" onclick="openWorkspaceStudio()">Dashboard layouts &amp; widgets</button>
+        <button class="ed-mini-btn" type="button" onclick="openHabitTracker()">Habit tracker</button>
       </div>
       <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
       <div class="set-row"><label for="pref-font">Text size</label>

@@ -171,7 +171,10 @@ function openFocus(key){
   const endM=(typeof endMomentFor==='function')?endMomentFor(viewK,it.b):null;
   focusState={key:String(it.key),dateKey:viewK,title:it.b.ti,startSec:startSec,endSec:endSec,
     plannedStart:startM?startM.getTime():0,plannedEnd:endM?endM.getTime():0,
-    startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0};
+    startedAt:Date.now(),pausedMs:0,pausedAt:0,mode:'work',breakUntil:0,
+    /* Milestone 3b: the work/break cycle, measured from timestamps */
+    phase:'work',phaseStartedAt:Date.now(),breakPausedMs:0,completedIntervals:0,
+    distractions:[]};
   const ov=document.getElementById('focus-overlay');
   if(ov){ov.style.display='flex';const b=document.getElementById('focus-pause');if(b) b.textContent='Pause';}
   document.getElementById('focus-task').textContent=it.b.ti;
@@ -250,6 +253,12 @@ function focusComplete(){
 }
 function updateFocusUI(){
   if(!focusState) return;
+  /* the interval tick drives the work/break cycle; it never closes the session */
+  if(typeof focusIntervalTick==='function'){ try{ focusIntervalTick(); }catch(e){} }
+  const bar=document.getElementById('focus-mode-bar');
+  if(bar&&typeof focusModeBarHTML==='function') setHTML(bar,focusModeBarHTML());
+  const state=document.getElementById('focus-interval');
+  if(state&&typeof focusDistractionHTML==='function') setHTML(state,focusDistractionHTML());
   const el=document.getElementById('focus-timer');
   const sub=document.getElementById('focus-sub');
   if(!el) return;

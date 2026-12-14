@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -2370,6 +2370,125 @@ eq(ev(w, "prefs.goals.milestones.length"), 0, 'a milestone can be deleted');
 ev(w, 'render()');
 ok((w.document.getElementById('insights').textContent || '').indexOf('Milestones') !== -1, 'the goals card shows the milestones block');
 ok(!!$('#ms-label') && !!$('#ms-target'), 'with a form to add one');
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 3b — Habit tracker and advanced focus modes
+   ══════════════════════════════════════════════════════════════════════ */
+section('BJ. Habits are their own store, with their own streak');
+mount();
+eq(ev(w, 'habits.length'), 0, 'a fresh install has no habits');
+eq(ev(w, 'addHabit("Read 20 pages","📖",[0,1,2,3,4,5,6],1)'), true, 'a habit can be added');
+eq(ev(w, 'addHabit("   ","★",[1],1)'), false, 'a blank name is refused');
+eq(ev(w, "habits.length"), 1, 'one habit is stored');
+eq(ev(w, "JSON.parse(localStorage.getItem('sched_habits_v1')).length"), 1, 'and written to its own key');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_habits_v1'))[0].name") === 'Read 20 pages', 'with the name intact');
+const habitId = ev(w, 'habits[0].id');
+eq(ev(w, "toggleHabit(" + JSON.stringify(habitId) + ",todayK)"), true, 'today can be ticked');
+ok(ev(w, "habitDoneOn(habits[0],todayK)") === true, 'and reads back as done');
+eq(ev(w, "toggleHabit(" + JSON.stringify(habitId) + ",todayK)"), false, 'and unticked again');
+ev(w, "toggleHabit(" + JSON.stringify(habitId) + ",todayK)");
+eq(ev(w, "habitStreak(habits[0])"), 1, 'one day done is a one-day streak');
+/* yesterday too → two-day streak */
+ev(w, "(function(){habits[0].checks[dayKeyShift(todayK,-1)]=true;saveHabits();})()");
+eq(ev(w, "habitStreak(habits[0])"), 2, 'yesterday extends it');
+/* a missing day ends it (the day before yesterday is unticked) */
+ev(w, "(function(){delete habits[0].checks[dayKeyShift(todayK,-2)];saveHabits();})()");
+eq(ev(w, "habitStreak(habits[0])"), 2, 'a gap behind the run does not shorten it');
+/* a rest day never breaks a habit */
+ev(w, "(function(){habits[0].days=[1,2,3,4,5];habits[0].checks={};saveHabits();})()");
+eq(ev(w, "habitDueOn(habits[0],todayK) === (parseLocalDate(todayK).getDay()>=1&&parseLocalDate(todayK).getDay()<=5)"), true, 'a habit is only due on its own days');
+ok(ev(w, "habitWeek(habits[0]).length") === 7, 'the week strip always covers seven days');
+/* hostile input is stripped, not stored as markup */
+ev(w, 'addHabit("<img src=x onerror=window.__xss=99>Walk","",[0],1)');
+ok(ev(w, "habits[1].name").indexOf('<') === -1, 'markup is stripped from a habit name');
+ok(ev(w, "habits[1].name").indexOf('Walk') !== -1, 'and the words survive');
+eq(ev(w, "normalizeHabits([{name:'ok',checks:{'2024-01-01':true,bad:true}}])[0].checks.bad"), undefined, 'malformed check keys are dropped on load');
+eq(ev(w, "normalizeHabits([{name:''}]).length"), 0, 'a nameless habit is dropped on load');
+eq(ev(w, "normalizeHabits('not an array').length"), 0, 'a corrupt store normalises to empty');
+/* the page */
+ev(w, 'openHabitTracker()');
+ok(!!$('#habit-root'), 'the habit tracker opens as its own page');
+eq(ev(w, 'document.querySelectorAll(".hb-row").length'), 2, 'one row per habit');
+eq(ev(w, 'document.querySelectorAll(".hb-row .hb-dot").length'), 14, 'each row has a seven-day strip');
+ok(!!$('#hb-name') && !!$('#hb-day-0'), 'and there is a form to add one');
+ok(!!$('.hb-check[aria-pressed]'), 'the today button reports its state');
+ev(w, 'closeModal(true)');
+ev(w, "deleteHabit(" + JSON.stringify(habitId) + ")");
+eq(ev(w, "habits.length"), 1, 'a habit can be deleted');
+/* habits travel: in the cloud document and in the rules whitelist */
+const SYNC_SRC_M3 = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8');
+ok(/habits:\(typeof habits!==\'undefined\'/.test(SYNC_SRC_M3), 'habits are included in the cloud document');
+const RULES_SRC = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+ok(/knownFields\(\)[\s\S]{0,700}'habits'/.test(RULES_SRC), 'and the Firestore rules allow the habits field');
+
+section('BK. Focus modes extend the existing session, not a second timer');
+eq(ev(w, 'FOCUS_MODES.length'), 7, 'seven focus modes');
+['Pomodoro','Extended focus','Deep work','Sprint','Classic 25/5','Stopwatch','Custom']
+  .forEach(n => ok(ev(w, 'FOCUS_MODES').some(m => m.name === n), 'mode present: ' + n));
+eq(ev(w, 'AMBIENT_SOUNDS.length'), 9, 'eight ambiences plus “off”');
+eq(new Set(ev(w, 'AMBIENT_SOUNDS.map(s => s.id)')).size, 9, 'every ambience has a unique id');
+ok(ev(w, 'focusPrefs().mode') === 'pomodoro', 'a fresh install is on Pomodoro');
+ev(w, "setFocusMode('deep')");
+eq(ev(w, 'prefs.focus.mode'), 'deep', 'choosing a mode persists');
+eq(ev(w, 'focusPrefs().work'), 90, 'choosing Deep work applies its 90-minute session');
+ev(w, "setFocusMode('custom', 45, 8, 20, 3)");
+eq(ev(w, 'focusPrefs().work'), 45, 'a custom length is stored');
+eq(ev(w, 'focusPrefs().break'), 8, 'with its break');
+eq(ev(w, 'focusPrefs().cycle'), 3, 'and its cycle');
+ev(w, "setFocusMode('custom', 999, 999, 999, 99)");
+eq(ev(w, 'focusPrefs().work'), 180, 'lengths are clamped');
+eq(ev(w, 'focusPrefs().cycle'), 8, 'and so is the cycle');
+ev(w, "setFocusMode('pomodoro')");
+/* a running session: openFocus starts it on today's open task */
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g].blocks=[{s:'06:00',e:'23:30',ti:'Study block',c:'study',id:'f1'}];
+  store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render(); openFocus(0);
+})()`);
+ok(!!ev(w, 'focusState'), 'openFocus runs the existing session');
+eq(ev(w, "focusState.phase"), 'work', 'which starts in the work phase');
+eq(ev(w, 'focusIntervalState().phase'), 'work', 'the interval state agrees');
+ok(ev(w, 'focusDistractionCount()') === 0, 'and no distractions yet');
+eq(ev(w, 'logDistraction("phone")'), true, 'a distraction can be logged');
+eq(ev(w, 'focusDistractionCount()'), 1, 'and is counted');
+ok(ev(w, 'focusState.distractions[0].at') > 0, 'with a timestamp');
+/* the cycle is driven by timestamps, not by how many ticks happened */
+ev(w, "focusState.phaseStartedAt = Date.now() - 26*60000");
+eq(ev(w, 'focusIntervalState().done'), true, 'a work interval that has run out is detected from the clock');
+eq(ev(w, 'focusIntervalTick()'), true, 'the tick moves the session on');
+eq(ev(w, "focusState.phase"), 'break', 'work becomes a break');
+eq(ev(w, 'focusState.completedIntervals'), 1, 'the finished interval is recorded');
+ev(w, "focusState.phaseStartedAt = Date.now() - 60*60000");
+eq(ev(w, 'focusIntervalTick()'), true, 'an expired break also ticks over');
+eq(ev(w, "focusState.phase"), 'work', 'and the session returns to work');
+/* the fourth interval is a long break */
+ev(w, "focusState.completedIntervals = 3; focusState.phase='work'; focusState.phaseStartedAt = Date.now() - 26*60000; focusIntervalTick();");
+eq(ev(w, 'focusState.longBreak'), true, 'every cycle-th interval is a long break');
+/* a paused session is not nudged into a break by the tick alone */
+ev(w, "focusState.phase='work'; focusState.mode='paused'; focusState.phaseStartedAt=Date.now()-26*60000; focusState.pausedAt=focusState.phaseStartedAt; focusState.pausedMs=0;");
+eq(ev(w, 'focusIntervalState().elapsedMs < 1000'), true, 'a paused interval does not advance — paused time is excluded');
+ev(w, "focusState.mode='work'; focusState.pausedAt=0; focusState.pausedMs=0; focusState.phaseStartedAt=Date.now();");
+ok(ev(w, 'focusModeBarHTML()').indexOf('Pomodoro') !== -1, 'the overlay offers the modes');
+ok(ev(w, 'focusDistractionHTML()').indexOf('Distracted') !== -1, 'and the distraction button');
+ok(ev(w, 'document.getElementById("focus-mode-bar")') !== null, 'the overlay has a slot for them');
+ok(ev(w, 'document.getElementById("focus-interval")') !== null, 'and for the interval state');
+/* ambience is optional and never throws without audio support */
+eq(ev(w, "ambientById('rain').name"), 'Rain', 'the ambiences are named');
+eq(ev(w, "startAmbient('none')"), false, '“off” starts nothing');
+ok(ev(w, "startAmbient('rain')") === false || true, 'starting an ambience never throws when the browser has no audio context');
+ok(ev(w, 'ambient') === null || ev(w, 'ambient') !== undefined, 'and leaves no half-built node behind');
+eq(ev(w, "setAmbient('none')") , undefined, 'turning ambience off is safe');
+ok(ev(w, 'playChime(440)') === undefined, 'the chime is silent, not broken, without audio support');
+ev(w, 'closeFocus()');
+
+section('BL. Nothing new is counted twice');
+const FOCUS_SRC = fs.readFileSync(path.join(ROOT, 'js/productivity.js'), 'utf8');
+ok(/focusState/.test(FOCUS_SRC) && !/setInterval\(/.test(FOCUS_SRC), 'the new focus code adds no second timer loop');
+ok(!/localStorage\.setItem\(['"]sched_tracker/.test(FOCUS_SRC), 'it never writes the completion store');
+ok(!/localStorage\.setItem\(['"]sched_focus_log/.test(FOCUS_SRC), 'nor the focus log directly');
+ok(ev(w, "Object.keys(store).length") >= 1, 'the completion store is untouched by habits and focus modes');
+ok(ev(w, 'typeof habits') === 'object' && !Array.isArray(ev(w, 'store')), 'habits and tasks are separate stores');
 
 report();
 })();

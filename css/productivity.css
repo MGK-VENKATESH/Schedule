@@ -1,0 +1,53 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   productivity.css — Milestone 3b: the habit tracker page and focus modes
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── habit tracker page ────────────────────────────────────────────────── */
+.hb-body { display: flex; flex-direction: column; gap: 14px; }
+.hb-lead { font-size: 11.5px; line-height: 1.55; color: var(--app-dim, #8aa6c2); margin: 0; }
+.hb-list { display: flex; flex-direction: column; gap: 8px; }
+.hb-row { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 11px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.10)); background: rgba(255,255,255,0.03); }
+.hb-row.rest { opacity: 0.62; }
+.hb-icon { width: 26px; text-align: center; font-size: 15px; flex: none; }
+.hb-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.hb-name small { font-size: 10px; color: var(--app-dim, #8aa6c2); letter-spacing: 0.3px; }
+.hb-week { display: inline-flex; gap: 3px; flex: none; }
+.hb-dot { width: 26px; height: 30px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 10px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); background: rgba(255,255,255,0.04);
+  color: var(--app-dim, #8aa6c2); padding: 0; }
+.hb-dot.on { background: rgba(42,220,158,0.18); border-color: rgba(42,220,158,0.55); color: #2adc9e; }
+.hb-dot.off { opacity: 0.4; }
+.hb-check { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 15px; flex: none;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.16)); background: rgba(255,255,255,0.04);
+  color: var(--app-text, #dbeafe); }
+.hb-check.on { background: rgba(42,220,158,0.20); border-color: rgba(42,220,158,0.6); color: #2adc9e; }
+.hb-empty { font-size: 12px; line-height: 1.6; color: var(--app-dim, #8aa6c2); margin: 0; }
+.hb-add { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.hb-add input { min-height: 36px; }
+.hb-add input[type="text"] { flex: 1 1 150px; min-width: 0; }
+.hb-add input[type="number"] { flex: 0 0 74px; }
+.hb-days { display: flex; gap: 10px; flex-wrap: wrap; }
+.hb-day { display: inline-flex; gap: 5px; align-items: center; font-size: 11px; color: var(--app-dim, #8aa6c2); }
+.hb-day input { width: 18px; height: 18px; }
+
+@media (max-width: 560px) {
+  .hb-row { flex-wrap: wrap; }
+  .hb-week { order: 3; width: 100%; justify-content: space-between; }
+  .hb-dot { flex: 1 1 auto; }
+}
+
+/* ── focus modes inside the existing overlay ───────────────────────────── */
+.focus-interval { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: center; margin-top: 6px; }
+.fm-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.fm-phase { font-family: 'Orbitron', sans-serif; font-size: 10px; letter-spacing: 1.2px; color: var(--app-dim, #8aa6c2); }
+.focus-mode-bar { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.fm-btn { font-size: 10px; padding: 6px 9px; border-radius: 8px; cursor: pointer; font-family: inherit; min-height: 32px;
+  border: 1px solid var(--app-border, rgba(255,255,255,0.14)); background: rgba(255,255,255,0.04);
+  color: var(--app-dim, #8aa6c2); }
+.fm-btn.on { border-color: var(--app-accent, #5ce8ff); color: var(--app-accent, #5ce8ff); }
+.fm-btn:focus-visible { outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 2px; }
+
+@media (max-width: 520px) {
+  .focus-mode-bar { max-height: 92px; overflow-y: auto; overscroll-behavior: contain; }
+}

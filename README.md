@@ -15,6 +15,8 @@ optional and stay off until you configure them.
 | `css/workspace.css` | the dashboard grid, the navigation rail and the command palette |
 | `js/appearance.js` | themes, textures, typography, card presets, the studio, and appearance import/export |
 | `js/workspace.js` | dashboard layouts, widgets, the navigation rail and the command palette |
+| `js/scheduling.js` | moving tasks (this/future/all), subtasks, dependencies, milestones |
+| `js/productivity.js` | the habit tracker page and the focus modes |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
@@ -531,7 +533,36 @@ falls back to Balanced, unknown widget ids are dropped, a partial order is
 completed, and spans are clamped. Changing any of it touches no schedule data —
 the test suite compares the stored schedule before and after a layout switch.
 
-## 6. Appearance Studio (Milestone 1)
+## 6. Habits and focus modes (Milestone 3)
+
+**Habit Tracker** — its own page (Settings → Habit tracker, the nav rail, or the
+command palette), its own store (`sched_habits_v1`, synced as the `habits` field)
+and its own streak. A habit has days of the week, an icon and a per-day target,
+plus a seven-day strip and a today button. A habit is *not* a task: it has no
+time slot and never counts toward the task streak, so nothing is counted twice.
+
+**Focus modes** extend the focus session the app already had — same overlay, same
+`focusLog`, same timestamp maths:
+
+| Mode | Work | Break | Long break |
+| --- | --- | --- | --- |
+| Pomodoro | 25 | 5 | 15 |
+| Extended focus | 50 | 10 | 25 |
+| Deep work | 90 | 20 | 30 |
+| Sprint | 15 | 3 | 10 |
+| Classic 25/5 | 25 | 5 | 20 |
+| Stopwatch | counts up | — | — |
+| Custom | your own | your own | your own |
+
+The work/break cycle is derived from wall-clock timestamps, so a suspended or
+throttled tab cannot drift; paused time is excluded. Distractions are logged with
+one tap (timestamp and phase) and stay in that session. Eight procedural
+ambiences (rain, brown noise, ocean, wind, fireplace, stream, chimes, low drone)
+are generated with WebAudio — no files, no network — and are off until you choose
+one; a browser without audio support simply stays silent.
+
+## 7. Appearance Studio (Milestone 1)
+
 
 
 The whole appearance layer is **off until you choose a preset**. The shipped look
@@ -597,7 +628,7 @@ and the mobile sheet behave exactly as elsewhere.
 * Reset returns to the Legacy look and touches **no schedule data** — the test
   suite compares the stored schedule before and after.
 
-## 7. Tests
+## 8. Tests
 
 The repository ships a jsdom test suite:
 
@@ -642,7 +673,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 8. Data safety
+## 9. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,
