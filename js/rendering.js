@@ -2261,6 +2261,7 @@ function renderSettingsSection(){
         <button class="ed-mini-btn" type="button" onclick="openAnalyticsPage()">Analytics</button>
         <button class="ed-mini-btn" type="button" onclick="openJournalPage()">Daily journal</button>
         <button class="ed-mini-btn" type="button" onclick="openReportPage()">Reports &amp; CSV</button>
+        <button class="ed-mini-btn" type="button" onclick="openCalendarSync()">Calendar two-way sync</button>
       </div>
       <div class="set-row"><label>Accent</label><div class="swatches">${swatches}</div></div>
       <div class="set-row"><label for="pref-font">Text size</label>

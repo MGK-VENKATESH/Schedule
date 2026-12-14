@@ -21,5 +21,31 @@
       "type": "image/svg+xml",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Quick add a task",
+      "short_name": "Add",
+      "url": "./index.html?action=add",
+      "description": "Open the quick-add sheet"
+    },
+    {
+      "name": "Start a focus session",
+      "short_name": "Focus",
+      "url": "./index.html?action=focus",
+      "description": "Open the focus overlay"
+    },
+    {
+      "name": "Daily journal",
+      "short_name": "Journal",
+      "url": "./index.html?action=journal",
+      "description": "Write today’s journal entry"
+    },
+    {
+      "name": "Habit tracker",
+      "short_name": "Habits",
+      "url": "./index.html?action=habits",
+      "description": "Tick today’s habits"
+    }
   ]
 }

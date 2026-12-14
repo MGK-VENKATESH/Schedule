@@ -90,6 +90,14 @@ function init(){
   applyDashboardLayout();
   try{ if(typeof initBlockDrag==='function') initBlockDrag(); }catch(e){}
   try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
+  /* Milestone 5: a manifest shortcut arrives as ?action=… and opens exactly one
+     sheet, then the parameter is removed so a refresh does not repeat it. */
+  try{
+    if(typeof pwaActionFromUrl==='function'){
+      const act=pwaActionFromUrl();
+      if(act) setTimeout(()=>{ if(!runPwaAction(act)) {} },120);
+    }
+  }catch(e){}
   refreshSyncChip();
   registerServiceWorker();
   scheduleQuoteCheck();

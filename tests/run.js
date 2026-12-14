@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/effects.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/effects.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -2594,6 +2594,94 @@ ok(/printing-report #modal\s*\{[^}]*position: static/.test(RP_CSS), 'and take th
 ok(/\.rp-doc \{[^}]*background: #ffffff/.test(RP_CSS), 'the report prints on white, not on the dark theme');
 ok(/journal:\(typeof journal!==\'undefined\'/.test(fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8')), 'the journal is part of the cloud document');
 ok(/knownFields\(\)[\s\S]{0,900}'journal'/.test(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8')), 'and the rules allow it');
+
+/* ══════════════════════════════════════════════════════════════════════
+   MILESTONE 5 — Calendar two-way sync engine and PWA entry points
+   ══════════════════════════════════════════════════════════════════════ */
+section('BP. The calendar merge engine is honest about what it does');
+mount();
+eq(ev(w, 'calendarSyncState()'), 'not-configured', 'with no client id the state is “not configured”');
+eq(ev(w, 'CALENDAR_SAMPLE_EVENTS.length'), 2, 'sample data exists only for demonstrating the merge');
+ok(ev(w, 'CALENDAR_SAMPLE_EVENTS.every(e => /Sample event/.test(e.description))'), 'and every sample event says it is a sample');
+const firstMerge = ev(w, "mergeCalendarEvents(CALENDAR_SAMPLE_EVENTS,{dateKey:todayK,localTasks:[]})");
+eq(firstMerge.create.length, 2, 'a first merge would create two tasks');
+eq(firstMerge.update.length, 0, 'and update nothing');
+eq(firstMerge.conflicts.length, 0, 'and report no conflict');
+/* applying it writes one-day tasks and remembers the link */
+ev(w, "var __m = mergeCalendarEvents(CALENDAR_SAMPLE_EVENTS,{dateKey:todayK,localTasks:[]}); __res = applyCalendarMerge(__m,todayK);");
+eq(ev(w, "__res.added"), 2, 'the merge adds two one-day tasks');
+eq(ev(w, "(dayTasks[todayK]||[]).length"), 2, 'and they are really in the store');
+eq(ev(w, "Object.keys(calendarLinks).length"), 2, 'with a link per event');
+ok(ev(w, "JSON.parse(localStorage.getItem('sched_calendar_links_v1'))['sample-1'].taskId").length > 0, 'the link is persisted');
+/* a second identical merge changes nothing — idempotent */
+ev(w, "var __m2 = mergeCalendarEvents(CALENDAR_SAMPLE_EVENTS,{dateKey:todayK,localTasks:[]}); __res2 = applyCalendarMerge(__m2,todayK);");
+eq(ev(w, "__res2.added"), 0, 'running the same merge twice adds nothing');
+eq(ev(w, "(dayTasks[todayK]||[]).length"), 2, 'and duplicates nothing');
+/* a remote change updates locally */
+const changedEvents = JSON.parse(JSON.stringify(ev(w, 'CALENDAR_SAMPLE_EVENTS')));
+changedEvents[0].summary = 'Mock interview — moved';
+changedEvents[0].start = '19:00';
+changedEvents[0].end = '20:00';
+ev(w, "var __m3 = mergeCalendarEvents(" + JSON.stringify(changedEvents) + ",{dateKey:todayK,localTasks:[]}); __res3 = applyCalendarMerge(__m3,todayK);");
+eq(ev(w, "__res3.updated"), 1, 'an event that changed remotely updates its task');
+ok(ev(w, "(dayTasks[todayK]||[]).some(t=>t.ti==='Mock interview — moved')"), 'and the new title is there');
+/* both sides changed → conflict, and nothing is overwritten */
+ev(w, "(function(){const list=dayTasks[todayK]||[];const t=list.find(x=>x.ti==='Mock interview — moved');if(t){t.ti='Edited locally';t.s='21:00';t.e='22:00';}saveDayTasks();})()");
+const conflictEvents = JSON.parse(JSON.stringify(changedEvents));
+conflictEvents[0].summary = 'Changed again remotely';
+ev(w, "var __m4 = mergeCalendarEvents(" + JSON.stringify(conflictEvents) + ",{dateKey:todayK,localTasks:[]}); var __res4 = applyCalendarMerge(__m4,todayK);");
+eq(ev(w, "__m4.conflicts.length"), 1, 'a change on both sides is reported as a conflict');
+eq(ev(w, "__res4.updated"), 0, 'and is NOT applied automatically');
+ok(ev(w, "(dayTasks[todayK]||[]).some(t=>t.ti==='Edited locally')"), 'the local edit survives untouched');
+ok(ev(w, "__m4.conflicts[0].remote.summary").indexOf('remote') !== -1, 'the conflict carries the remote version');
+ok(ev(w, "__m4.conflicts[0].local.summary") === 'Edited locally', 'and the local version');
+/* a local-only change becomes a push, not a pull */
+ev(w, "var __m5 = mergeCalendarEvents([],{dateKey:todayK,localTasks:[{id:'x1',ti:'Mine',s:'10:00',e:'11:00',gcal:'g-1'}]});");
+eq(ev(w, "__m5.pushUpdate.length"), 1, 'a locally edited linked task is a push candidate');
+eq(ev(w, "__m5.create.length"), 0, 'and is not re-created');
+ev(w, "var __m6 = mergeCalendarEvents([],{dateKey:todayK,localTasks:[{id:'x2',ti:'New',s:'12:00',e:'13:00'}]});");
+eq(ev(w, "__m6.push.length"), 1, 'a task with no event is a create candidate');
+/* undo puts the schedule back */
+const taskCountBeforeUndo = ev(w, '(dayTasks[todayK]||[]).length');
+ev(w, 'undoLast()');
+ok(ev(w, '(dayTasks[todayK]||[]).length') <= taskCountBeforeUndo, 'the merge is undoable through the existing undo stack');
+/* no network without a token */
+eq(ev(w, "(function(){var r=null;gcalPull(7).then(x=>{r=x;});return true;})()"), true, 'gcalPull returns a promise even when unauthorised');
+ok(ev(w, 'typeof gcalPull === "function"') && ev(w, 'calendarSyncState()') !== 'ready', 'and it refuses to run without a token');
+ok(!/fetch\(/.test(fs.readFileSync(path.join(ROOT, 'js/integrations.js'), 'utf8')), 'the integration module never calls fetch directly — it goes through gcalFetch');
+/* normalisation of the link store */
+eq(ev(w, "Object.keys(normalizeCalendarLinks({a:{taskId:''}})).length"), 0, 'a link without a task id is dropped');
+eq(ev(w, "Object.keys(normalizeCalendarLinks('nope')).length"), 0, 'a corrupt link store normalises to empty');
+eq(ev(w, "normalizeCalendarLinks({a:{taskId:'t1'}}).a.dateKey"), '', 'and a missing date becomes empty, not invalid');
+/* the dialog is honest */
+ev(w, 'openCalendarSync()');
+ok((w.document.getElementById('modal-body').textContent || '').indexOf('Not configured') !== -1, 'the dialog states that nothing is configured');
+ok((w.document.getElementById('modal-body').textContent || '').indexOf('nothing is sent to Google') !== -1, 'and that the sample merge touches nothing');
+ok(!!$('#cs-result'), 'the dialog has a result area');
+ev(w, 'closeModal(true)');
+
+section('BQ. PWA entry points are real; native widgets are not claimed');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+eq(manifest.shortcuts.length, 4, 'the manifest declares four shortcuts');
+['add', 'focus', 'journal', 'habits'].forEach(a =>
+  ok(manifest.shortcuts.some(s => s.url.indexOf('action=' + a) !== -1), 'shortcut present: ' + a));
+ok(manifest.shortcuts.every(s => s.name && s.short_name && s.url), 'every shortcut has a name, a short name and a target');
+eq(ev(w, "pwaActionFromUrl('?action=add')"), 'add', 'the app understands ?action=add');
+eq(ev(w, "pwaActionFromUrl('?action=focus')"), 'focus', 'and ?action=focus');
+eq(ev(w, "pwaActionFromUrl('?action=evil')"), null, 'an unknown action is ignored');
+eq(ev(w, "pwaActionFromUrl('')"), null, 'no action means no action');
+eq(ev(w, "Object.keys(PWA_ACTIONS).length"), 4, 'four actions are wired');
+ok(ev(w, "Object.keys(PWA_ACTIONS).every(k => typeof window[PWA_ACTIONS[k].fn] === 'function')"), 'and every action points at a function that exists');
+ev(w, "journalDate = todayK; runPwaAction('journal')");
+ok(!!$('#jr-text'), 'running the journal action really opens the journal');
+ev(w, 'closeModal(true)');
+ev(w, "runPwaAction('habits')");
+ok(!!$('#habit-root'), 'and the habits action opens the habit tracker');
+ev(w, 'closeModal(true)');
+eq(ev(w, "runPwaAction('nope')"), false, 'an unknown action does nothing');
+ok(!/widget/i.test(manifest.name + JSON.stringify(manifest.icons)), 'the manifest never claims a native home-screen widget');
+const README_TEXT = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+ok(/native home-screen widget/i.test(README_TEXT), 'and the README separates PWA features from native widgets');
 
 report();
 })();

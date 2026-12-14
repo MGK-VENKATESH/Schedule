@@ -18,6 +18,7 @@ optional and stay off until you configure them.
 | `js/scheduling.js` | moving tasks (this/future/all), subtasks, dependencies, milestones |
 | `js/productivity.js` | the habit tracker page and the focus modes |
 | `js/reports.js` | the analytics page, the daily journal and CSV/print reports |
+| `js/integrations.js` | the Google Calendar merge engine and PWA entry points |
 | `js/storage-sync.js` | Firebase config/auth, Firestore sync, local persistence |
 | `js/schedule-logic.js` | categories, day groups, schedule + one-day data, scores, streak rules |
 | `js/rendering.js` | dashboard, week/calendar views, editor, settings, backup/restore, safe HTML |
@@ -656,7 +657,38 @@ and the mobile sheet behave exactly as elsewhere.
 * Reset returns to the Legacy look and touches **no schedule data** — the test
   suite compares the stored schedule before and after.
 
-## 9. Tests
+## 9. Google Calendar and PWA (Milestone 5)
+
+**Two-way sync.** The merge engine (`js/integrations.js`) is complete and tested:
+
+* pull — an event with no link becomes a one-day task on its date;
+* re-running the same merge changes nothing (idempotent);
+* an event that changed remotely updates its local task;
+* a task edited locally and linked to an event becomes a **push candidate**, not a
+  re-created task;
+* a change on **both** sides is reported as a conflict and is *not* applied — your
+  local edit survives, and the dialog shows both versions;
+* every applied merge is one undo step.
+
+It talks to Google only through the existing OAuth path (`gcalFetch`) and only
+when a token is present. With no client ID the dialog says **Not configured**,
+no request is made, and the merge can be demonstrated with clearly-labelled
+sample events that write nothing until you press the button. Reading uses the
+`calendar.events` scope the Connect button already requests and is limited to the
+primary calendar; the JSON/ICS import and export keep working with no Google
+account at all.
+
+**PWA.** The manifest declares four shortcuts — Quick add, Focus, Journal,
+Habits — each arriving as `?action=…`, opening exactly one sheet and then
+removing the parameter so a refresh does not repeat it.
+
+**Native home-screen widgets are not something a PWA can draw.** No web app,
+including this one, can render a widget on the Android launcher. The manifest
+shortcuts are the real equivalent; a home-screen widget would need a separate
+native (or Trusted Web Activity wrapper) build that this repository does not
+contain, and nothing in the UI pretends otherwise.
+
+## 10. Tests
 
 The repository ships a jsdom test suite:
 
@@ -701,7 +733,7 @@ suppressed `confirm()` cannot trap the user, closing restores scrolling at once,
 a broken editor closes itself, and the phone layout is never zoomed below its own
 width.
 
-## 10. Data safety
+## 11. Data safety
 
 * Existing `localStorage` keys and formats are unchanged; all new features use
   new keys (`sched_prefs_v1`, `sched_templates_v1`, `sched_reminders_v1`,
