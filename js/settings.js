@@ -662,9 +662,17 @@ function stAppearance(){
 }
 
 function stMotion(){
+  const summary = (typeof fxSummaryText === 'function') ? fxSummaryText() : 'Default motion';
   return stGroup('Motion', stRow('motion-panel','Animation, effects and celebrations',
       'One panel: the five presets, the four per-element switches, the eighteen background effects and their speed, density, opacity, colour and frame rate. The Appearance Studio opens the same panel, so there is one set of values.',
       '<span class="st-static">Below</span>', {keywords:'animation motion preset off subtle balanced dynamic custom'})
+    /* Round 44: a field of its own, right under the row above, that says what the
+       app is actually running — the preset, the effect and its frame rate. It is
+       a live region, so it also announces the change it is describing. */
+    + stRow('motion-now','Motion in use',
+      'What the app is running at this moment: the animation preset, the background effect and its frame rate. It updates the instant you change anything below.',
+      '<span class="st-static fx-now" data-fx-summary role="status" aria-live="polite">' + stEsc(summary) + '</span>',
+      {keywords:'current in use active applied now motion preset effect summary status'})
     ) + '<div class="st-embed" data-fx-root="1"></div>';
 }
 

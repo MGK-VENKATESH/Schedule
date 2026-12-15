@@ -1043,3 +1043,55 @@ grid rules, that no card carries an inline span after boot, that a Balanced
 dashboard never clears a span it did not set, that the field is ≥125 particles on
 a 1568×1000 screen, and that the canvas paints above the ambient layer without
 ever eating a click.
+
+---
+
+## 17. Round 44 — the ring that followed the cursor, and a field for “what is on”
+
+### 1. Motion in use
+
+Settings → Animations & Effects now has a **second field directly under the
+“Animation, effects and celebrations” row**: *Motion in use*. It reads the live
+preference and says, in one sentence, what the app is actually running —
+
+> Dynamic preset · Digital rain · 30 fps
+> Balanced preset · no background effect · 30 fps
+> Animations off · nothing moves · no background effect
+
+It is a `role="status"` live region styled as a status pill (a dot in the theme
+accent, not another button), and `fxRefreshSummary()` rewrites it in place on
+every change — choosing an effect, choosing a preset, turning an element switch
+off — so it never needs a reload or a reopening of the category.
+
+### 2. The selected outline jumped to whatever you hovered
+
+The swatch outline is `.fx-swatch.on`, driven by the **saved** effect. It moved
+because *hovering* called `fxPreviewEffect()`, which called `setFx('effect', …)`
+— and `setFx()` is the apply-and-save path: it wrote `prefs.fx.effect`, saved it
+(locally and to the cloud), repainted the panel and announced it. So:
+
+* the ring followed the cursor instead of staying on your choice;
+* a hover was enough to change what you had saved;
+* clicking a new effect could be **silently undone** two seconds later, when the
+  preview's restore timer fired and put the old effect back — and because the
+  preview path was "quiet", neither the hover nor that revert said anything,
+  which is why a new choice appeared to apply without a confirmation.
+
+A preview is now a runtime scene and nothing else:
+
+| Before | After |
+| --- | --- |
+| `fxPreviewEffect()` → `setFx()` → write + save + repaint + sync | `fxPreviewId` (module state) + `restartAmbientEffect()` — no preference, no save, no repaint |
+| the canvas drew `fxPrefs().effect` | the canvas draws `fxShownEffectId()` = preview if one is running, otherwise the saved effect |
+| mouseleave/blur/timer → `setFx(prev)` (announcement suppressed) | `fxPreviewCancel()` → clears the runtime scene and redraws the saved effect |
+| `onclick="setFx('effect', …)"` | `onclick="fxChooseEffect(…)"` — cancel any preview first, then apply, save and confirm |
+
+`setFx('effect', …)` still announces *“Background effect applied: <name>.”*, and
+now nothing can undo it. The ring stays on the chosen swatch the whole time the
+cursor is elsewhere.
+
+Coverage: **1704 assertions, 0 failures** — suite **BK** hovers a swatch (saved
+effect and ring unchanged, canvas previewing), clicks it (saved, ring, toast and
+the *Motion in use* field all update), leaves the tile and confirms the choice is
+still there, hovers a second tile, and checks the field follows a preset change
+and the Off preset's sentence.
