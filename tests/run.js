@@ -2424,7 +2424,9 @@ ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Old 
 ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 0, 'a block that ended yesterday is gone from today');
 ev(w, "D[" + JSON.stringify(groupNow) + "].blocks=[{s:'10:00',e:'11:00',ti:'Forever',c:'study',id:'bx3'}]; saveSchedule(); render();");
 ok(ev(w, "getDayItems(todayK," + JSON.stringify(groupNow) + ").length") === 1, 'a block with no window behaves exactly as before');
-ok(ev(w, "isDayKey('2024-02-30')") === true && ev(w, "isDayKey('nope')") === false, 'only date keys are accepted as windows');
+/* Round 46: the shape was never enough — 2024-02-30 matched the regex and then
+   rolled forward to 1 March when parsed. A key must be a real calendar date. */
+ok(ev(w, "isDayKey('2024-02-30')") === false && ev(w, "isDayKey('2024-02-29')") === true && ev(w, "isDayKey('nope')") === false, 'only real date keys are accepted as windows (r46)');
 
 section('BG. Moving a task: this date / this and future / every occurrence');
 function seedMoveFixture(w){
@@ -2856,11 +2858,11 @@ ok(/native home-screen widget/i.test(README_TEXT), 'and the README separates PWA
    ══════════════════════════════════════════════════════════════════════ */
 section('BR. Eighteen effects, one engine, and a clean shutdown');
 mount();
-eq(ev(w, 'AMBIENT_EFFECTS.length'), 18, 'eighteen background effects');
-eq(new Set(ev(w, 'AMBIENT_EFFECTS.map(e => e.id)')).size, 18, 'every effect id is unique');
-['None','Digital rain','Snow','Fireflies','Aurora','Starfield','Bubbles','Embers','Petals','Dust','Comets','Falling glyphs','Waves','Mesh','Lightning','Confetti drift','Bokeh','Glyph fade']
+eq(ev(w, 'AMBIENT_EFFECTS.length'), 19, 'eighteen effects plus the built-in backdrop and a real None (r46)');
+eq(new Set(ev(w, 'AMBIENT_EFFECTS.map(e => e.id)')).size, 19, 'every effect id is unique');
+['Classic rain','None','Digital rain','Snow','Fireflies','Aurora','Starfield','Bubbles','Embers','Petals','Dust','Comets','Falling glyphs','Waves','Mesh','Lightning','Confetti drift','Bokeh','Glyph fade']
   .forEach(n => ok(ev(w, 'AMBIENT_EFFECTS').some(e => e.name === n), 'effect present: ' + n));
-eq(ev(w, "fxPrefs().effect"), 'none', 'a fresh install paints nothing');
+eq(ev(w, "fxPrefs().effect"), 'none', 'a fresh install keeps the built-in classic rain (r46)');
 eq(ev(w, "fxPrefs().fps"), 30, 'and runs at the modest default frame rate');
 eq(ev(w, "fxPrefs().celebrate"), true, 'celebrations are on by default');
 ok(ev(w, 'document.getElementById("fx-canvas")') === null, 'no canvas exists until an effect is chosen');
@@ -2967,7 +2969,7 @@ ok(/body\[data-anim-preset="off"\][\s\S]{0,120}--app-dur: 0ms/.test(FX_CSS), 'an
 ok(!/url\((['"]?)https?:/.test(FX_CSS), 'the effects stylesheet fetches nothing');
 /* Motion is a Settings category; the studio links to it instead of duplicating it */
 ev(w, "setTheme('ocean-depth'); openSettingsPage('motion')");
-eq($$('.st-root.open .fx-swatch').length, 18, 'Settings → Animations & Effects offers all eighteen effects');
+eq($$('.st-root.open .fx-swatch').length, 19, 'Settings → Animations & Effects offers every effect plus the built-in backdrop and None (r46)');
 ok(!!$('.st-root.open .fx-controls input[type="range"]'), 'the speed/density/opacity controls are sliders');
 eq($$('.st-root.open .fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
 ok(!!$('.st-root.open .fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
@@ -2982,7 +2984,7 @@ eq(ev(w, 'fxPrefs().effect'), 'none', 'hovering an effect does NOT change what i
 eq(ev(w, 'fxShownEffectId()'), 'digital-rain', 'but the canvas previews it');
 eq(ev(w, 'fx && fx.scene.id'), 'digital-rain', 'and the running scene really is the preview');
 ok(ev(w, 'fxPreviewing()') === true, 'and the page knows a preview is running');
-eq(ev(w, 'document.querySelector(".st-root.open .fx-swatch.on").textContent.trim()'), 'None',
+eq(ev(w, 'document.querySelector(".st-root.open .fx-swatch.on").textContent.trim()'), 'Classic rain',
    'the ring stays on the chosen effect while the cursor is elsewhere (r44)');
 ev(w, 'fxPreviewCancel(true)');
 eq(ev(w, 'fxPrefs().effect'), 'none', 'cancelling a preview leaves the saved effect alone');
@@ -3147,7 +3149,7 @@ ev(w, "openSettingsPage('appearance')");
 eq($$('.st-root.open [data-ap-root]').length, 1, 'Appearance embeds the real studio');
 eq($$('.st-root.open .ap-tab').length, 7, 'with its tabs and the link to Motion');
 ev(w, "stGo('motion')");
-eq($$('.st-root.open .fx-swatch').length, 18, 'Animations embeds the real effects panel');
+eq($$('.st-root.open .fx-swatch').length, 19, 'Animations embeds the real effects panel');
 ev(w, "stGo('dashboard')");
 ok($$('.st-root.open .ws-layout').length >= 6, 'Dashboard embeds the real layout and widget editor', 'layouts: ' + $$('.st-root.open .ws-layout').length);
 eq($$('.st-root.open .st-row select.card-select').length >= 8, true, 'and offers a Shown/Hidden control per card');
@@ -3562,13 +3564,13 @@ ok(/\.st-static\.fx-now/.test(fs.readFileSync(path.join(ROOT, 'css/settings.css'
 
 /* hovering previews on the canvas only — the ring must not move */
 ev(w, "setFx('effect','none')");
-eq(nowEl().textContent, 'Balanced preset · no background effect · 30 fps', 'the field says what is running');
+eq(nowEl().textContent, 'Balanced preset · Classic rain · 30 fps', 'the field says what is running');
 const swRain = $$('.st-root.open .fx-swatch').find(b => /Digital rain/.test(b.textContent));
 swRain.dispatchEvent(new w.MouseEvent('mouseenter'));
 eq(ev(w, 'fxPrefs().effect'), 'none', 'hovering does not change the saved effect (r44)');
 eq(ev(w, 'fxShownEffectId()'), 'digital-rain', 'but the canvas previews it');
-eq($('.st-root.open .fx-swatch.on').textContent.trim(), 'None', 'the ring stays on the chosen effect (r44)');
-eq(nowEl().textContent, 'Balanced preset · no background effect · 30 fps', 'and the field still reports the saved motion');
+eq($('.st-root.open .fx-swatch.on').textContent.trim(), 'Classic rain', 'the ring stays on the chosen effect (r44)');
+eq(nowEl().textContent, 'Balanced preset · Classic rain · 30 fps', 'and the field still reports the saved motion');
 swRain.dispatchEvent(new w.MouseEvent('mouseleave'));
 
 /* a click applies it, confirms it, and the field follows immediately */
@@ -3702,6 +3704,291 @@ ok(/Font weight updated: 700/.test($$('#toast-wrap .toast').map(t => t.textConte
 ok(/\.ap-pick\.on\{[\s\S]{0,160}box-shadow:0 0 0 2px/.test(fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'), 'utf8')),
    'the picker tiles share one selected-state style');
 ev(w, 'closeModal(true)');
+
+/* ── R46 ── */
+/* ══════════════════════════════════════════════════════════════════════
+   R46 — the audit list, one item at a time. Every test here fails on the
+   code that shipped in r45.
+   ══════════════════════════════════════════════════════════════════════ */
+section('BT. A task that ends when it starts lasts no time (audit 8, 18)');
+eq(ev(w, "blockEndMin({s:'09:00',e:'09:00'})"), 540, 'a zero-length block ends where it starts');
+eq(ev(w, "blockDurationMin({s:'09:00',e:'09:00'})"), 0, 'so its duration is zero, not twenty-four hours');
+eq(ev(w, "isOvernight({s:'09:00',e:'09:00'})"), false, 'and it is not read as an overnight block');
+eq(ev(w, "calcCatMinutes([{s:'09:00',e:'09:00',c:'study'}],'study')"), 0, 'it adds nothing to its category');
+eq(ev(w, "calcCatMinutes([{s:'22:30',e:'01:00',c:'study'}],'study')"), 150, 'a real overnight block still counts 150 minutes');
+eq(ev(w, "calcCatMinutes([{s:'09:00',e:'10:30',c:'study'}],'study')"), 90, 'and an ordinary block counts 90');
+eq(ev(w, "calcCatMinutes([{s:'bad',e:'10:30',c:'study'}],'study')"), 0, 'a malformed time is skipped, not turned into a number');
+eq(ev(w, 'isDayKey("2024-02-30")'), false, 'a date that does not exist is not a day key');
+eq(ev(w, 'isDayKey("2024-02-29")'), true, 'a real leap day is');
+eq(ev(w, 'isDayKey("2026-13-01")'), false, 'month 13 is not');
+
+const waitFor = async (fn, ms) => { const t0 = Date.now(); while(Date.now() - t0 < ms){ if(fn()) return true; await new Promise(r => setTimeout(r, 25)); } return !!fn(); };
+section('BU. The backup preview has a home, and it shows the file first (audit 1)');
+ev(w, "openSettingsPage('data')");
+ok(!!$('#restore-preview'), 'the preview host exists in Settings → Data (it was null)');
+eq($$('.st-root.open [data-set-row="backup-restore-preview"]').length, 1, 'and it sits in its own settings row');
+const backupText = ev(w, 'JSON.stringify(collectBackup())');
+w.__restoreFile = new w.File([backupText], 'backup.json', { type:'application/json' });
+ev(w, 'handleRestoreFile(window.__restoreFile)');
+await waitFor(() => /Backup from/.test($('#restore-preview').textContent), 2000);
+const previewBox = $('#restore-preview');
+ok(!!previewBox && /Backup from/.test(previewBox.textContent), 'reading a backup paints a preview instead of doing nothing', previewBox ? previewBox.textContent.slice(0, 160).replace(/\s+/g, ' ') : 'missing');
+const restoreBtns = Array.from(previewBox.querySelectorAll('button'));
+ok(restoreBtns.some(b => /Replace my data/.test(b.textContent)), 'with a button that would replace the data');
+ok(restoreBtns.some(b => /Cancel/.test(b.textContent)), 'and a way out that changes nothing');
+const snapBefore = ev(w, 'loadSnapshots().length');
+const cancelBtn = restoreBtns.find(b => /Cancel/.test(b.textContent));
+if(cancelBtn) cancelBtn.click();
+eq($('#restore-preview').textContent.trim(), '', 'cancelling clears the preview');
+eq(ev(w, 'pendingRestore'), null, 'and leaves nothing pending');
+eq(ev(w, 'loadSnapshots().length'), snapBefore, 'without touching the data');
+ev(w, 'handleRestoreFile(window.__restoreFile)');
+await waitFor(() => /Replace my data/.test($('#restore-preview').textContent), 2000);
+const replaceBtn = Array.from($('#restore-preview').querySelectorAll('button')).find(b => /Replace my data/.test(b.textContent));
+if(replaceBtn) replaceBtn.click();
+eq(ev(w, 'pendingRestore'), null, 'pressing Replace applies the file (audit 1)');
+eq(ev(w, 'loadSnapshots().length'), snapBefore + 1, 'and takes a snapshot you can undo');
+ok(/Backup restored/.test($('.st-static.restore-msg, .restore-msg') ? $('.restore-msg').textContent : doc.body.textContent), 'with a confirmation that says so');
+ev(w, 'closeSettingsPage()');
+
+section('BV. "Times per day" is used, so three means three (audit 6)');
+ev(w, "habits=[];saveHabits();");
+const r46HabitId = ev(w, "(function(){ addHabit('Drink water','',[0,1,2,3,4,5,6],3); return habits[habits.length-1].id; })()");
+ok(!!r46HabitId, 'a habit with a target of three is stored');
+eq(ev(w, "habitTarget(habitById('" + r46HabitId + "'))"), 3, 'the target is read back');
+eq(ev(w, "habitCountOn({checks:{'" + ev(w, 'todayK') + "':true}}, todayK)"), 1, 'an old true-shaped tick still counts as one');
+ev(w, "toggleHabit('" + r46HabitId + "', todayK)");
+eq(ev(w, "habitCountOn(habitById('" + r46HabitId + "'), todayK)"), 1, 'one tap is one of three');
+eq(ev(w, "habitDoneOn(habitById('" + r46HabitId + "'), todayK)"), false, 'and the habit is not done yet (it used to be)');
+ev(w, "toggleHabit('" + r46HabitId + "', todayK); toggleHabit('" + r46HabitId + "', todayK)");
+eq(ev(w, "habitCountOn(habitById('" + r46HabitId + "'), todayK)"), 3, 'three taps reach the target');
+eq(ev(w, "habitDoneOn(habitById('" + r46HabitId + "'), todayK)"), true, 'and only then is it done');
+ok(/\/3 today\./.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'the toast reports the progress', $$('#toast-wrap .toast').map(t => t.textContent).join(' | '));
+ev(w, "toggleHabit('" + r46HabitId + "', todayK)");
+eq(ev(w, "habitCountOn(habitById('" + r46HabitId + "'), todayK)"), 0, 'one more tap starts the day again from zero');
+ev(w, "habits=[];saveHabits();");
+
+section('BW. Journal typing lands on the day you typed it (audit 3)');
+ev(w, "delete journal['2026-03-04']; delete journal['2026-03-05']; saveJournal(); openJournalPage('2026-03-04')");
+const jrTa = $('#jr-text');
+ok(!!jrTa, 'the journal textarea is on the page');
+jrTa.value = 'typed but not saved yet';
+jrTa.dispatchEvent(new w.Event('input'));
+ev(w, "setJournalDate('2026-03-05')");
+eq(ev(w, "journalEntry('2026-03-04').text"), 'typed but not saved yet', 'switching the date flushes the draft to the date it belongs to (audit 3)');
+eq(ev(w, "journalEntry('2026-03-05').text"), '', 'and never writes it onto the new date');
+eq($('#jr-text').value, '', 'the new day starts empty');
+ev(w, "closeModal(true)");
+
+section('BX. A focus session survives a reload (audit 4)');
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g]={focus:'',tip:'',loopholes:[],subj:'',blocks:[{s:'00:00',e:'23:59',ti:'Persisted focus',d:'',c:'study'}]};
+  store[todayK]={}; setViewDate(todayK); render();
+})()`);
+ev(w, 'openFocus()');
+ok(/Persisted focus/.test(String(w.localStorage.getItem('sched_focus_state_v1'))), 'starting a session writes it to storage');
+eq($('#focus-overlay').style.display, 'flex', 'and the overlay opens');
+const focusSaved = w.localStorage.getItem('sched_focus_state_v1');
+ev(w, 'closeFocus()');
+eq(w.localStorage.getItem('sched_focus_state_v1'), null, 'closing it clears the record');
+w.localStorage.setItem('sched_focus_state_v1', focusSaved);
+eq(ev(w, 'restoreFocusState()'), true, 'a reload restores the session that was running (audit 4)');
+eq(ev(w, 'focusState && focusState.title'), 'Persisted focus', 'with the same task');
+eq($('#focus-task').textContent, 'Persisted focus', 'shown in the overlay');
+eq($('#focus-overlay').style.display, 'flex', 'which is visible again');
+ev(w, 'focusTogglePause()');
+ok(/"mode":"paused"/.test(String(w.localStorage.getItem('sched_focus_state_v1'))), 'pausing is remembered too');
+w.localStorage.setItem('sched_focus_state_v1', focusSaved);
+ev(w, 'restoreFocusState()');
+ok(ev(w, "focusState && focusState.mode") === 'work', 'and an older record still restores');
+ev(w, 'closeFocus()');
+
+section('BY. The Google Calendar status line has somewhere to appear (audit 7)');
+ev(w, "setGcalStatus('ok','Authorised for this tab.')");
+ev(w, "openSettingsPage('integrations')");
+const gcalEl = $('#gcal-status');
+ok(!!gcalEl, 'the status element exists in Settings → Integrations (it was null)');
+eq(gcalEl.textContent, 'Authorised for this tab.', 'and carries the last message');
+ok(/(^| )gcal-status ok( |$)/.test(gcalEl.className), 'with its state class', gcalEl.className);
+eq(gcalEl.getAttribute('aria-live'), 'polite', 'it is announced when it changes');
+ev(w, "closeSettingsPage(); setGcalStatus('warn','You are offline.')");
+ev(w, "openSettingsPage('integrations')");
+eq($('#gcal-status').textContent, 'You are offline.', 're-rendering the page keeps the last message instead of erasing it (audit 7)');
+ok(/(^| )warn( |$)/.test($('#gcal-status').className), 'and its state', $('#gcal-status').className);
+ev(w, 'closeSettingsPage()');
+
+section('BZ. Midnight carry-forward does what the setting says (audit 5)');
+ev(w, `(function(){
+  const g=baseGroupForDate('2026-12-07');
+  prefs.carryForward='reschedule';
+  D[g]={focus:'',tip:'',loopholes:[],subj:'',blocks:[{id:'carry1',s:'09:00',e:'10:00',ti:'Carried task',d:'',c:'study'}]};
+  store['2026-12-07']={}; skipped={}; dayTasks[todayK]=[]; dayTasks['2026-12-07']=[];
+})()`);
+const carried = JSON.parse(ev(w, "JSON.stringify(applyCarryForward('2026-12-07'))"));
+eq(carried.moved, 1, 'an unfinished task is rescheduled when the setting says so');
+ok(ev(w, "dayTasks[todayK].some(t => t.ti === 'Carried task')"), 'it appears on today');
+eq(ev(w, "(dayTasks[todayK].find(t => t.ti === 'Carried task') || {}).moved && dayTasks[todayK].find(t => t.ti === 'Carried task').moved.from"), '2026-12-07', 'marked as moved from the day it came from');
+eq(ev(w, "(dayTasks[todayK].find(t => t.ti === 'Carried task') || {}).moved && dayTasks[todayK].find(t => t.ti === 'Carried task').moved.to"), ev(w, 'todayK'), 'with the date it moved to');
+eq(ev(w, "Object.keys(store['2026-12-07'] || {}).length"), 0, 'the old day\'s record is not rewritten');
+ev(w, "prefs.carryForward='skip'; dayTasks[todayK]=[]; skipped={};");
+const skippedRes = JSON.parse(ev(w, "JSON.stringify(applyCarryForward('2026-12-07'))"));
+eq(skippedRes.skipped, 1, 'skip mode records the task as skipped');
+eq(skippedRes.moved, 0, 'and moves nothing');
+ok(ev(w, "!!skipped['2026-12-07#' + getDayItems('2026-12-07',baseGroupForDate('2026-12-07'))[0].key]"), 'the skip is keyed to that task on that day');
+ev(w, "prefs.carryForward='leave'; dayTasks[todayK]=[]; skipped={}; store['2026-12-07']={};");
+eq(JSON.parse(ev(w, "JSON.stringify(applyCarryForward('2026-12-07'))")).moved, 0, 'the default (leave) changes nothing');
+
+section('CA. A second tab no longer overwrites the first (audit 2)');
+ev(w, "(function(){ const s=JSON.parse(localStorage.getItem('sched_data_v1')); s.Mon.blocks[0].ti='Edited in another tab'; localStorage.setItem('sched_data_v1', JSON.stringify(s)); })()");
+const otherTabTitle = JSON.parse(w.localStorage.getItem('sched_data_v1')).Mon.blocks[0].ti;
+doc.getElementById('toast-wrap').innerHTML = '';
+w.dispatchEvent(new w.StorageEvent('storage', { key: 'sched_data_v1' }));
+await new Promise(r => setTimeout(r, 320));
+eq(ev(w, "D.Mon.blocks[0] && D.Mon.blocks[0].ti"), otherTabTitle, 'the tab reloads the value the other tab actually wrote (audit 2)');
+ok(/another tab/i.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'and says so, so the change is not a surprise');
+ok(ev(w, "document.getElementById('blocks').innerHTML !== ''"), 'the page repaints from the new data');
+
+section('CB. "None" means none, and a slider drag no longer rebuilds the panel (audit 9, 10)');
+ev(w, "openSettingsPage('motion')");
+const swatchNames = $$('.st-root.open .fx-swatch').map(b => b.textContent.trim());
+ok(swatchNames.includes('Classic rain'), 'the built-in backdrop is offered under its real name');
+ok(swatchNames.includes('None'), 'and None is a separate, honest choice');
+ev(w, "setFx('effect','blank')");
+eq($('#matrix-canvas').style.display, 'none', 'choosing None hides the built-in rain too (it used to keep raining)');
+eq(ev(w, 'fxPrefs().effect'), 'blank', 'and the choice is saved');
+eq(ev(w, 'fx && fx.canvas ? 1 : 0'), 0, 'no new canvas is created for it');
+ev(w, "setFx('effect','none')");
+eq($('#matrix-canvas').style.display, '', 'Classic rain brings the backdrop back');
+ev(w, "setFx('effect','snow')");
+eq($('#matrix-canvas').style.display, 'none', 'any real effect still hides the legacy rain');
+eq($$('#fx-canvas').length, 1, 'and draws exactly one canvas');
+ev(w, "setFx('effect','none')");
+const densInput = $$('.st-root.open .fx-field input[type="range"]').find(i => i.getAttribute('aria-label') === 'Density');
+ok(!!densInput, 'the density slider is on the panel');
+for(const v of ['120','150','180']){ const el = densInput; el.value = v; el.dispatchEvent(new w.Event('input')); }
+ok(densInput.isConnected, 'dragging it no longer rebuilds the control under your finger (audit 10)');
+ok($$('.st-root.open .fx-field input[type="range"]').includes(densInput), 'the same element is still the one in the panel');
+await new Promise(r => setTimeout(r, 260));
+eq(ev(w, 'fxPrefs().density'), 180, 'and the last value is saved once, after the drag');
+eq($$('canvas#fx-canvas').length, 0, 'no canvas was left behind (fifty changes used to leave eighty)');
+ev(w, "closeSettingsPage()");
+
+section('CC. A toast that closes leaves the registry (audit 19)');
+/* earlier sections emptied the wrap by hand, so the registry starts non-empty;
+   what matters is what this toast does to it */
+while($$('#toast-wrap .toast').length) ev(w, 'closeToast(document.querySelector("#toast-wrap .toast"), true)');
+ev(w, 'liveToasts.clear()');
+ev(w, "toast('same message', null, null, {id:'t-map', duration:40}); toast('same message', null, null, {id:'t-map', duration:40});");
+eq($$('#toast-wrap .toast[data-toast-id="t-map"]').length, 1, 'the same toast is refreshed, not stacked');
+eq(ev(w, "liveToasts.has('t-map')"), true, 'it is registered while it is on screen');
+await new Promise(r => setTimeout(r, 320));
+eq(ev(w, "liveToasts.has('t-map')"), false, 'its entry is removed when it closes (audit 19)');
+eq($$('#toast-wrap .toast[data-toast-id="t-map"]').length, 0, 'and the element is gone');
+
+section('CD. A refused download says so instead of doing nothing (audit 20)');
+doc.getElementById('toast-wrap').innerHTML = '';
+ev(w, "window.__downloadText = downloadText; downloadText = function(){ return false; }");
+ev(w, "exportTasksCSV('week')");
+ok(/refused the download/i.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'a blocked download reports itself (audit 20)');
+ev(w, "downloadText = window.__downloadText");
+
+section('CE. Calendar exports have a stable identity and never emit NaN (audit 13, 15)');
+ev(w, `(function(){
+  const g=baseGroupForDate(todayK);
+  D[g]={focus:'',tip:'',loopholes:[],subj:'',blocks:[
+    {id:17, s:'09:00', e:'10:00', ti:'Stable', d:'', c:'study'},
+    {id:18, s:'', e:'', ti:'Untimed', d:'', c:'study'}
+  ]};
+})()`);
+let icsText = '';
+try{ icsText = ev(w, 'buildICS()'); }catch(e){ icsText = 'THREW: ' + e.message; }
+ok(!/^THREW/.test(icsText), 'a block with no time does not break the export (audit 13)', icsText.slice(0, 80));
+ok(!/NaN/.test(icsText), 'and no NaN reaches the calendar file');
+ok(/UID:b17@scheduler\.local/.test(icsText), 'the UID is the block id, so an edit updates the event instead of duplicating it (audit 15)', icsText.slice(0, 200));
+ok(!/UID:0-/.test(icsText), 'no index-based identity is left');
+const anchored = ev(w, `(function(){
+  const a=weekStartOf(parseLocalDate(todayK));
+  for(let k=0;k<14;k++){
+    const c=new Date(a.getFullYear(),a.getMonth(),a.getDate()+k);
+    if(c.getDay()===1) return icsDate(new Date(c.getFullYear(),c.getMonth(),c.getDate(),9,0));
+  }
+  return '';
+})()`);
+ok(anchored && icsText.includes('DTSTART:' + anchored), 'the anchor is this week, not "today", so tomorrow\'s export does not shift every event (audit 15)');
+
+section('CF. A reminder never fires at the wrong hour (audit 14)');
+ev(w, `(function(){
+  window.__notified = 0;
+  window.__origShow = showReminderNotification;
+  showReminderNotification = function(){ window.__notified++; return Promise.resolve('x'); };
+  window.Notification = { permission:'granted' };
+  prefs.reminders = true;
+  prefs.quiet = {on:false, from:'22:00', to:'07:00'};
+  const g = baseGroupForDate(todayK);
+  D[g] = {focus:'',tip:'',loopholes:[],subj:'',blocks:[{s:'',e:'',ti:'Untimed reminder',d:'',c:'study'}]};
+  store[todayK] = {}; reminders = {};
+  const key = getDayItems(todayK,g)[0].key;
+  reminders[reminderKey(todayK,key)] = {};
+  checkReminders();
+})()`);
+eq(ev(w, 'window.__notified'), 0, 'a block with no time never fires a reminder (NaN used to pass the check)');
+ev(w, `(function(){
+  const g = baseGroupForDate(todayK);
+  const n = now.getHours()*60 + now.getMinutes();
+  D[g] = {focus:'',tip:'',loopholes:[],subj:'',blocks:[{s:minutesToTime(n),e:minutesToTime(n+60),ti:'Timed reminder',d:'',c:'study'}]};
+  store[todayK] = {}; reminders = {};
+  const key = getDayItems(todayK,g)[0].key;
+  reminders[reminderKey(todayK,key)] = {};
+  checkReminders();
+})()`);
+eq(ev(w, 'window.__notified'), 1, 'a block that starts now still reminds you');
+ev(w, "showReminderNotification = window.__origShow; prefs.reminders = false; delete window.Notification;");
+
+section('CG. Google export skips untimed blocks instead of stalling (audit 13, 16)');
+eq(ev(w, "typeof gcalPushEvent"), 'undefined', 'the dead push helper is gone (audit 16)');
+ev(w, `(function(){
+  window.__gcalCalls = 0;
+  gcalAuthorized = function(){ return true; };
+  gcalFetch = function(){ window.__gcalCalls++; return Promise.reject(new Error('offline')); };
+  const g = baseGroupForDate(todayK);
+  D[g] = {focus:'',tip:'',loopholes:[],subj:'',blocks:[
+    {s:'',e:'',ti:'Untimed export',d:'',c:'study'},
+    {s:'09:00',e:'10:00',ti:'Timed export',d:'',c:'study'}
+  ]};
+  store[todayK] = {};
+  window.__exportThrew = false;
+  try{ exportGoogleCalendar(1); }catch(e){ window.__exportThrew = true; }
+})()`);
+await new Promise(r => setTimeout(r, 60));
+eq(ev(w, 'window.__exportThrew'), false, 'a day with an untimed block does not throw out of the export');
+eq(ev(w, 'window.__gcalCalls'), 1, 'it reaches Google exactly once, for the timed block');
+
+section('CI. Google events land at your own clock time (audit 12)');
+const gLocal = JSON.parse(ev(w, "JSON.stringify(gcalEventToLocal({id:'e1', summary:'Early call', start:{dateTime:'2026-12-07T23:30:00-05:00'}, end:{dateTime:'2026-12-08T00:15:00-05:00'}}))"));
+const expectStart = ev(w, "(function(){ const d=new Date('2026-12-07T23:30:00-05:00'); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); })()");
+eq(gLocal.start, expectStart, 'the time is read on the device clock, not sliced out of the string (audit 12)');
+eq(gLocal.dateKey, ev(w, "todayKey(new Date('2026-12-07T23:30:00-05:00'))"), 'and the date follows the same instant');
+eq(gLocal.end, ev(w, "(function(){ const d=new Date('2026-12-08T00:15:00-05:00'); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); })()"), 'the end too, even across midnight');
+const gAllDay = JSON.parse(ev(w, "JSON.stringify(gcalEventToLocal({id:'e2', summary:'Holiday', start:{date:'2026-12-25'}, end:{date:'2026-12-26'}}))"));
+eq(gAllDay.allDay, true, 'an all-day event is known to be a whole day');
+eq(gAllDay.dateKey, '2026-12-25', 'and keeps its own date');
+eq(gAllDay.start, '', 'with no invented clock time');
+eq(ev(w, "gcalEventToLocal({id:'e3', start:{}}) === null"), true, 'an event with no start at all is dropped, not guessed');
+
+section('CH. The classic rain stops its timer instead of ticking for nobody (audit 11)');
+const R46_FX_SRC = fs.readFileSync(path.join(ROOT, 'js/effects.js'), 'utf8');
+ok(!/setInterval\(draw/.test(R46_FX_SRC), 'the rain no longer runs on a bare setInterval (audit 11)');
+ok(/function stopRain\(/.test(R46_FX_SRC) && /function startRain\(/.test(R46_FX_SRC), 'it can stop and re-arm itself');
+ok(/visibilitychange/.test(R46_FX_SRC), 'and it stops while the tab is hidden');
+ok(/data-anim/.test(R46_FX_SRC), 'and comes back when animations are switched on again');
+ok(/canvas\.style\.display==='none'\) return true/.test(R46_FX_SRC), 'a canvas hidden by another effect stops the loop too');
+const R46_AMB_SRC = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
+ok(/function scheduleFxCommit\(/.test(R46_AMB_SRC), 'the effect settings commit after a short debounce (audit 10)');
+ok(/pagehide/.test(R46_AMB_SRC), 'and a tab closed inside that debounce still saves');
+const R46_SYNC_SRC = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf8');
+ok(/addEventListener\('storage'/.test(R46_SYNC_SRC), 'another tab\'s write is listened for (audit 2)');
+
 
 report();
 })();

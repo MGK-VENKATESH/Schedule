@@ -19,7 +19,12 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const AMBIENT_EFFECTS = [
-  { id:'none',       name:'None',        kind:'none' },
+  /* Round 46: the option called "None" was not none — choosing it left the app's
+     classic digital rain falling, because that rain is the shipped backdrop. Two
+     honest options replace the one confusing one: "Classic rain" is the built-in
+     backdrop (the default, unchanged look) and "None" really draws nothing. */
+  { id:'none',       name:'Classic rain', kind:'none', classic:true },
+  { id:'blank',      name:'None',        kind:'none', blank:true },
   { id:'digital-rain', name:'Digital rain', kind:'rain',    vy:2.4, len:[40,170], width:[0.8,2.2] },
   { id:'snow',       name:'Snow',        kind:'drift',   vy:0.55, vx:0.25, r:[1,3],   wobble:1.4 },
   { id:'fireflies',  name:'Fireflies',   kind:'glow',    vy:0.12, vx:0.12, r:[1.4,3.2], pulse:true },
@@ -119,6 +124,29 @@ function fxChooseEffect(id){
   setFx('effect', id);
 }
 
+/* Round 46: every slider input ran savePrefs + applyPrefs (theme, appearance and
+   workspace layers) + a full canvas teardown and rebuild with a fresh seed.
+   Dragging density restarted the scene dozens of times a second. The live values
+   are read every frame already, so only density needs a reseed and only fps a
+   new loop — both once the hand stops. */
+let fxCommitTimer = null;
+function scheduleFxCommit(opts){
+  const o = opts || {};
+  clearTimeout(fxCommitTimer);
+  fxCommitTimer = setTimeout(function(){
+    fxCommitTimer = null;
+    savePrefs();
+    if(o.restart) restartAmbientEffect();
+    else if(o.reseed && fx) seedParts();
+  }, 140);
+}
+/* the debounce is short, but a tab closed inside it still saves the value */
+try{
+  window.addEventListener('pagehide', function(){
+    if(!fxCommitTimer) return;
+    clearTimeout(fxCommitTimer); fxCommitTimer = null; savePrefs();
+  });
+}catch(e){}
 function setFx(key, value){
   const f = fxPrefs();
   if(key === 'effect') f.effect = ambientEffectById(value).id;
@@ -135,16 +163,25 @@ function setFx(key, value){
     f.animPreset = all.every(Boolean) ? 'custom' : (all.every(v => !v) ? 'off' : 'custom');
   }
   prefs.fx = f;
-  savePrefs();   // motion lives in prefs: local + the same debounced cloud write as every preference
   applyAnimAttributes();
-  applyPrefs();
-  restartAmbientEffect();
   fxRefreshSummary();
+  const continuous = key === 'speed' || key === 'opacity' || key === 'color';
+  if(continuous){
+    /* drawFx() reads speed, opacity and colour on every frame: the running scene
+       responds immediately and is never rebuilt */
+    scheduleFxCommit({});
+  }else if(key === 'density'){
+    scheduleFxCommit({reseed:true});
+  }else{
+    savePrefs();   // motion lives in prefs: local + the same debounced cloud write as every preference
+    applyPrefs();  // discrete choices can change what the document needs
+    restartAmbientEffect();
+  }
   /* one sentence per decision, and sliders speak once when you let go */
   const announce=(msg,opts)=>{ if(!fxQuiet && typeof announceAppearance==='function') announceAppearance(msg,opts); };
   if(key==='effect'){
     const e=ambientEffectById(f.effect);
-    announce(e.id==='none' ? 'Background effect: None.' : ('Background effect applied: '+e.name), {id:'fx-effect'});
+    announce(e.blank ? 'Background effect: None — the backdrop is empty.' : ('Background effect applied: '+e.name), {id:'fx-effect'});
   }else if(key==='color'){
     announce('Effect colour set to '+f.color+' (stops following the theme).', {id:'fx-color'});
   }else if(key==='colorAuto'){
@@ -159,11 +196,11 @@ function setFx(key, value){
       announceAppearanceDebounced('fx-'+key, 'Background effect '+(key==='speed'?'speed':key==='density'?'density':key==='opacity'?'opacity':'frame rate')+' updated.');
     }
   }
-  /* Round 42: rebuilding the panel on every input event killed the slider drag
+  /* Round 42/46: rebuilding the panel on every input event killed the slider drag
      under the user's finger (and the colour picker with it). Only discrete
      choices repaint; sliders update the page they are previewing. */
-  const continuous = key === 'speed' || key === 'density' || key === 'opacity' || key === 'color';
-  if(!continuous && document.querySelector('[data-fx-root]')) renderFxStudio();
+  const sliderDrag = continuous || key === 'density';
+  if(!sliderDrag && document.querySelector('[data-fx-root]')) renderFxStudio();
 }
 /* The four switches are body attributes, so the CSS can answer without any JS
    running during a hover or a completion. */
@@ -215,12 +252,15 @@ function fxAllowed(){
   return true;
 }
 function stopAmbientEffect(){
-  if(!fx) return;
-  try{ cancelAnimationFrame(fx.raf); }catch(e){}
-  try{ window.removeEventListener('resize', fx.onResize); }catch(e){}
-  try{ fx.ctx.clearRect(0, 0, fx.canvas.width, fx.canvas.height); }catch(e){}
-  if(fx.canvas && fx.canvas.parentNode) fx.canvas.parentNode.removeChild(fx.canvas);
-  fx = null;
+  if(fx){
+    try{ cancelAnimationFrame(fx.raf); }catch(e){}
+    try{ window.removeEventListener('resize', fx.onResize); }catch(e){}
+    try{ fx.ctx.clearRect(0, 0, fx.canvas.width, fx.canvas.height); }catch(e){}
+    if(fx.canvas && fx.canvas.parentNode) fx.canvas.parentNode.removeChild(fx.canvas);
+    fx = null;
+  }
+  /* Round 46: this used to run only when a canvas existed, so coming back from
+     "None" left the classic rain hidden for ever. */
   const rain = document.getElementById('matrix-canvas');
   if(rain) rain.style.display = '';
 }
@@ -228,6 +268,12 @@ function restartAmbientEffect(){
   stopAmbientEffect();
   const f = fxPrefs();
   const scene = ambientEffectById(fxShownEffectId());
+  if(scene.blank){
+    /* "None" means no backdrop at all: the classic rain is hidden too. */
+    const r0 = document.getElementById('matrix-canvas');
+    if(r0) r0.style.display = 'none';
+    return false;
+  }
   if(scene.kind === 'none') return false;
   if(!fxAllowed()) return false;
   const canvas = document.createElement('canvas');
@@ -465,7 +511,7 @@ function fxSummaryText(){
   const presetName = f.animPreset.charAt(0).toUpperCase() + f.animPreset.slice(1);
   if(f.animPreset === 'off') return 'Animations off · nothing moves · no background effect';
   const parts = [presetName + ' preset'];
-  parts.push(e.id === 'none' ? 'no background effect' : e.name);
+  parts.push(e.blank ? 'no background effect' : e.name);
   parts.push(f.fps + ' fps');
   const off = ['animTask','animButton','animWidget','animNav'].filter(k => !f[k]).length;
   if(off) parts.push(off + ' element type' + (off === 1 ? '' : 's') + ' still');
@@ -504,7 +550,7 @@ function fxPanelHTML(){
         ' onclick="fxChooseEffect(' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '"' +
         ' onmouseenter="fxPreviewEffect(' + jsArg(e.id) + ')" onmouseleave="fxPreviewCancel(true)"' +
         ' onfocus="fxPreviewEffect(' + jsArg(e.id) + ')" onblur="fxPreviewCancel(true)"' +
-        ' title="Preview: ' + escapeAttr(e.name) + '">' +
+        ' title="' + escapeAttr(e.blank ? 'No background effect at all' : (e.classic ? 'The built-in rain — this is the default backdrop' : ('Preview: ' + e.name))) + '">' +
         '<span class="fx-swatch-dot fx-' + escapeAttr(e.kind) + '"></span>' +
         '<span class="fx-swatch-l">' + escapeHtml(e.name) + '</span></button>').join('') +
     '</div>' +
@@ -529,6 +575,7 @@ function fxPanelHTML(){
     '</div>' +
     '<label class="fx-toggle"><input type="checkbox" ' + (f.celebrate ? 'checked' : '') + ' onchange="setFx(\'celebrate\',this.checked)"> <span>Confetti when a task is completed</span></label>' +
     '<p class="fx-note">The effect is decoration: it pauses in a background tab and does not run when Animations is Off or under reduced-motion. Switching it off releases the canvas and the animation frame.</p>' +
+    '<p class="fx-note">Classic rain is the built-in backdrop; None draws nothing at all. A preset of Off stops every background animation.</p>' +
   '</div>';
 }
 function renderFxStudio(){

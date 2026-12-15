@@ -205,6 +205,10 @@ function setJournalScale(key, field, value){
 }
 let journalDate = '';
 let journalSaveTimer = null;
+/* Round 46: the draft is remembered by the DATE it belongs to, not by whatever
+   date the page happens to be showing when the 600 ms timer fires. Switching
+   date, closing the page or leaving the tab flushes it first. */
+let journalDraft = null;
 function openJournalPage(dateKey){
   journalDate = isDayKey(dateKey) ? dateKey : (isDayKey(viewK) ? viewK : todayK);
   openModal('JOURNAL', '<div id="jr-root" class="jr-body"></div>');
@@ -212,6 +216,7 @@ function openJournalPage(dateKey){
 }
 function setJournalDate(key){
   if(!isDayKey(key)) return;
+  flushJournalDraft();          // r46: never lose the last 600 ms of typing
   journalDate = key;
   renderJournalPage();
 }
@@ -249,17 +254,35 @@ function journalTyping(text){
   if(count) count.textContent = String(text || '').length + ' characters';
   const saved = document.getElementById('jr-saved');
   if(saved) saved.textContent = 'saving…';
+  journalDraft = { key: journalDate || todayK, text: String(text == null ? '' : text) };
   clearTimeout(journalSaveTimer);
-  journalSaveTimer = setTimeout(() => { flushJournalText(); }, 600);
+  journalSaveTimer = setTimeout(flushJournalDraft, 600);
+}
+/* Writes the remembered draft. It does not read the DOM: the textarea may already
+   belong to another date, or be gone because the page was closed. */
+function flushJournalDraft(){
+  clearTimeout(journalSaveTimer);
+  journalSaveTimer = null;
+  const draft = journalDraft;
+  journalDraft = null;
+  if(!draft) return false;
+  if(!isDayKey(draft.key)) return false;
+  setJournalText(draft.key, draft.text);
+  const saved = document.getElementById('jr-saved');
+  if(saved) saved.textContent = 'saved';
+  return true;
 }
 function flushJournalText(){
   const ta = document.getElementById('jr-text');
-  if(!ta) return;
-  clearTimeout(journalSaveTimer);
-  setJournalText(journalDate || todayK, ta.value);
-  const saved = document.getElementById('jr-saved');
-  if(saved) saved.textContent = 'saved';
+  if(ta) journalDraft = { key: journalDate || todayK, text: String(ta.value || '') };
+  return flushJournalDraft();
 }
+/* Leaving the page or hiding the tab saves the draft immediately. */
+try{
+  window.addEventListener('pagehide', flushJournalDraft);
+  window.addEventListener('beforeunload', flushJournalDraft);
+  document.addEventListener('visibilitychange', function(){ if(document.hidden) flushJournalDraft(); });
+}catch(e){}
 function deleteJournalEntry(){
   const key = journalDate || todayK;
   delete journal[key];
@@ -296,6 +319,11 @@ function downloadText(filename, text, mime){
     return false;
   }
 }
+/* Round 46: downloadText() returns false when the browser blocks the download and
+   every caller silently did nothing. One message for all of them. */
+function csvDownloadFailed(){
+  if(typeof toast === 'function') toast('The browser refused the download — nothing was saved. Try again, or copy from the report view.', null, null, {type:'error'});
+}
 function tasksCSVRows(rangeId){
   const dates = analyticsDates(rangeId || analyticsRange);
   const rows = [['Date','Start','End','Task','Category','Status','Minutes']];
@@ -318,6 +346,7 @@ function exportTasksCSV(rangeId){
   const text = csvText(tasksCSVRows(rangeId));
   const saved = downloadText('scheduler-tasks-' + todayK + '.csv', text);
   if(saved) toast('Tasks CSV exported (' + (text.split('\r\n').length - 1) + ' rows).');
+  else toast('The browser refused the download — nothing was saved. Try again, or copy from the report view.', null, null, {type:'error'});
   return text;
 }
 function exportAnalyticsCSV(){
@@ -337,6 +366,7 @@ function exportAnalyticsCSV(){
   s.habits.forEach(h => rows.push(['Habit adherence: ' + h.name, h.pct + '% (' + h.done + '/' + h.due + ')']));
   const text = csvText(rows);
   if(downloadText('scheduler-analytics-' + todayK + '.csv', text)) toast('Analytics CSV exported.');
+  else csvDownloadFailed();
   return text;
 }
 function exportJournalCSV(){
@@ -347,6 +377,7 @@ function exportJournalCSV(){
   });
   const text = csvText(rows);
   if(downloadText('scheduler-journal-' + todayK + '.csv', text)) toast('Journal CSV exported (' + (rows.length - 1) + ' entries).');
+  else csvDownloadFailed();
   return text;
 }
 function exportHabitsCSV(){
@@ -356,6 +387,7 @@ function exportHabitsCSV(){
   });
   const text = csvText(rows);
   if(downloadText('scheduler-habits-' + todayK + '.csv', text)) toast('Habits CSV exported.');
+  else csvDownloadFailed();
   return text;
 }
 /* The PDF is produced by the browser's own print pipeline ("Save as PDF") from a

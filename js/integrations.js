@@ -207,6 +207,43 @@ function calendarSyncState(){
   if(typeof gcalAuthorized === 'function' && !gcalAuthorized()) return 'not-authorized';
   return 'ready';
 }
+/* Round 46: the old code sliced "2026-12-07T09:00:00+05:30" at characters 11–16,
+   i.e. it read the clock of the calendar's own timezone. That happens to match
+   the device only when both are the same zone; otherwise an event arrived at the
+   wrong hour, and one near midnight on the wrong day. Parsing the timestamp puts
+   it where the user's own clock will show it.
+   All-day events have no time at all: they become an untimed task on their date. */
+function gcalHhmm(d){
+  if(!(d instanceof Date) || isNaN(d.getTime())) return '';
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+function gcalEventToLocal(e){
+  if(!e || typeof e !== 'object') return null;
+  const base = {
+    id: e.id,
+    summary: e.summary || 'Calendar event',
+    description: e.description || ''
+  };
+  const s = e.start || {}, en = e.end || {};
+  if(s.dateTime){
+    const start = new Date(s.dateTime);
+    if(isNaN(start.getTime())) return null;
+    const end = en.dateTime ? new Date(en.dateTime) : new Date(start.getTime() + 60*60000);
+    return Object.assign(base, {
+      dateKey: todayKey(start),
+      start: gcalHhmm(start),
+      end: gcalHhmm(isNaN(end.getTime()) ? new Date(start.getTime() + 60*60000) : end),
+      allDay: false
+    });
+  }
+  if(s.date){
+    /* an all-day event: keep it on its own calendar date, with no clock time */
+    const d = parseLocalDate(s.date);
+    if(isNaN(d.getTime())) return null;
+    return Object.assign(base, { dateKey: s.date, start:'', end:'', allDay:true });
+  }
+  return null;
+}
 function gcalPull(days){
   if(calendarSyncState() !== 'ready'){
     return Promise.resolve({ ok:false, reason:calendarSyncState() });
@@ -218,32 +255,11 @@ function gcalPull(days){
     '&timeMin=' + encodeURIComponent(from.toISOString()) + '&timeMax=' + encodeURIComponent(to.toISOString()) +
     '&fields=items(id,summary,description,start,end,updated)';
   return gcalFetch(url).then(data => {
-    const events = (Array.isArray(data.items) ? data.items : []).map(e => ({
-      id:e.id,
-      summary:e.summary || 'Calendar event',
-      description:e.description || '',
-      start:e.start && e.start.dateTime ? String(e.start.dateTime).slice(11, 16) : '',
-      end:e.end && e.end.dateTime ? String(e.end.dateTime).slice(11, 16) : '',
-      dateKey:e.start && e.start.dateTime ? String(e.start.dateTime).slice(0, 10) : todayK
-    }));
+    const events = (Array.isArray(data.items) ? data.items : [])
+      .map(e => gcalEventToLocal(e))
+      .filter(Boolean);
     return { ok:true, events };
   }).catch(err => ({ ok:false, reason:String(err && err.message || 'error') }));
-}
-function gcalPushEvent(entry){
-  if(calendarSyncState() !== 'ready') return Promise.resolve({ ok:false, reason:calendarSyncState() });
-  const dateKey = todayK;
-  const body = {
-    summary:entry.summary,
-    description:entry.description || '',
-    start:{ dateTime:new Date(parseLocalDate(dateKey).getTime() + toMinutes(entry.start || '09:00') * 60000).toISOString() },
-    end:{ dateTime:new Date(parseLocalDate(dateKey).getTime() + toMinutes(entry.end || '10:00') * 60000).toISOString() }
-  };
-  const url = entry.eventId
-    ? 'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(entry.eventId)
-    : 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-  return gcalFetch(url, { method:entry.eventId ? 'PATCH' : 'POST', body:JSON.stringify(body) })
-    .then(res => ({ ok:true, id:(res && res.id) || entry.eventId }))
-    .catch(err => ({ ok:false, reason:String(err && err.message || 'error') }));
 }
 
 /* Sample events: demonstration data, clearly labelled in the dialog, and only

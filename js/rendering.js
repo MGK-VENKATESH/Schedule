@@ -119,15 +119,20 @@ function renderDateBar(){
 /* Round 20: a block whose times were cleared (or hand-edited) used to give
    NaN here, which poisoned the duration badge, the NOW bar and the ICS export.
    A missing end now means "an hour after the start". */
+/* Round 46: a block whose end equals its start has NO duration. It used to be
+   read as "end is not after start, so it must cross midnight" and counted as a
+   full 24 hours — one typed-in 10:00–10:00 task added a day to its category and
+   to every weekly total. Only a strictly earlier end crosses midnight. */
 function blockEndMin(b){
   const st=toMinutes(b&&b.s);
   if(!isFinite(st)) return NaN;
-  const en=toMinutes(b.e);
-  if(!isFinite(en)) return st+60;
-  return en<=st?en+1440:en;
+  const en=toMinutes(b&&b.e);
+  if(!isFinite(en)) return st+60;   // an unknown end still occupies an hour
+  if(en===st) return st;            // zero-length, not twenty-four hours
+  return en<st?en+1440:en;
 }
 function blockDurationMin(b){return Math.max(0,blockEndMin(b)-toMinutes(b.s));}
-function isOvernight(b){return toMinutes(b.e)<=toMinutes(b.s);}
+function isOvernight(b){const s=toMinutes(b&&b.s),e=toMinutes(b&&b.e);return isFinite(s)&&isFinite(e)&&e<s;}
 function startMomentFor(dateKey,b){
   const m=toMinutes(b&&b.s);
   if(!isFinite(m)) return null;

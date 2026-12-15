@@ -189,6 +189,37 @@ function flushCloudWrites(){
 // Explicit user actions (Save, Reset) flush immediately instead of waiting on
 // the 700ms debounce, so a closed tab / suspended background tab / navigation
 // right after the click can't silently drop the write.
+/* Round 46: every save writes a whole document from memory, and nothing listened
+   for another tab doing the same — so two open windows silently overwrote each
+   other's tasks. A storage event now reloads the affected slice from disk (the
+   value the other tab actually wrote) and repaints. */
+let externalReloadTimer=null;
+function reloadSliceFromStorage(key){
+  try{
+    if(typeof SCHEDULE_STORE_KEY!=='undefined' && key===SCHEDULE_STORE_KEY){ D=loadSchedule(); }
+    else if(typeof GROUP_CONFIG_KEY!=='undefined' && key===GROUP_CONFIG_KEY){ dayGroups=loadDayGroups(); DAY_TYPE=buildDayTypeMap(dayGroups); todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0]; }
+    else if(typeof CAT_STORE_KEY!=='undefined' && key===CAT_STORE_KEY){ categories=loadCategories().map(normalizeCategory); }
+    else if(typeof DAY_TASKS_KEY!=='undefined' && key===DAY_TASKS_KEY){ dayTasks=loadDayTasks(); }
+    else if(typeof STORE_KEY!=='undefined' && key===STORE_KEY){ store=loadStore(); }
+    else if(typeof PREFS_KEY!=='undefined' && key===PREFS_KEY){ prefs=loadPrefs(); if(typeof applyPrefs==='function') applyPrefs(); }
+    else if(typeof PINS_KEY!=='undefined' && key===PINS_KEY){ pins=loadPins(); }
+    else if(typeof SCORE_ARCHIVE_KEY!=='undefined' && key===SCORE_ARCHIVE_KEY){ scoreArchive=loadScoreArchive(); }
+    else return false;
+    if(!dayGroups[active]) active=todayDayType;
+    if(typeof renderLegend==='function'){ renderLegend(); renderTabs(); renderDateBar(); render(); renderStreak(); }
+    if(typeof renderInsights==='function') renderInsights();
+    return true;
+  }catch(e){ console.warn('could not reload a key written by another tab',key,e); return false; }
+}
+window.addEventListener('storage',function(e){
+  if(!e || !e.key) return;                       // clear() has no key: nothing to map
+  if(applyingRemote) return;                     // the cloud layer is already writing
+  clearTimeout(externalReloadTimer);
+  externalReloadTimer=setTimeout(function(){
+    const changed=reloadSliceFromStorage(e.key);
+    if(changed && typeof toast==='function') toast('Another tab changed your data — this tab reloaded it.', null, null, {type:'info', id:'tab-sync', duration:3200});
+  },120);
+});
 window.addEventListener('beforeunload', flushCloudWrites);
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushCloudWrites(); });
 

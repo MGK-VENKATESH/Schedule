@@ -326,8 +326,8 @@ function stResetSection(){
     if(typeof toast === 'function') toast('Appearance restored to the shipped look.', null, null, {type:'success'});
   } else if(id === 'motion'){
     setAnimPreset('balanced');
-    setFx('effect','none');
-    done('Motion restored: Balanced preset, no background effect.');
+    setFx('effect','none');   // 'none' is the built-in classic rain (r46)
+    done('Motion restored: Balanced preset, the built-in classic rain.');
   } else if(id === 'dashboard'){
     resetWorkspace();
     showAllCards();
@@ -917,8 +917,16 @@ function stIntegrations(){
       + '<input type="file" id="ics-file" class="sr-only" accept=".ics,text/calendar" aria-label="Choose an ICS calendar file" onchange="importICSFile(this)">'
     )
     + stGroup('Google Calendar',
+      /* Round 46: the live status element the Google code writes to (it used to
+         look for an id this row never had, so every message was dropped). */
       stRow('gcal-status','Authorisation','Google export uses the same account you signed in with, and only when you ask.' + (authed ? '' : ' With no client ID the app says so and uploads nothing.'),
-        '<span class="st-static">' + (authed ? 'Authorised for this tab' : (gcalConfigured() ? 'Not authorised' : 'Not configured')) + '</span>')
+        (function(){
+          const live = (typeof gcalLastStatus === 'function') ? gcalLastStatus() : null;
+          const fallback = authed ? 'Authorised for this tab' : (gcalConfigured() ? 'Not authorised' : 'Not configured');
+          const kind = live ? live.kind : '';
+          return '<span class="st-static gcal-status' + (kind ? ' ' + stAttr(kind) : '') + '" id="gcal-status" role="status" aria-live="polite">' +
+            stEsc(live && live.text ? live.text : fallback) + '</span>';
+        })())
       + stRow('gcal-connect','Connect or disconnect','Connecting asks Google for the calendar scope only.',
         '<span class="st-actions"><button class="st-btn" type="button" onclick="connectGoogleCalendar()">Connect</button>' +
         '<button class="st-btn is-quiet" type="button" onclick="disconnectGoogleCalendar()">Disconnect</button></span>')
@@ -981,6 +989,10 @@ function stData(){
       + stRow('backup-restore','Restore a backup','The file is checked and a preview of what will be replaced is shown before anything changes.',
         '<button class="st-btn" type="button" onclick="pickRestoreFile()">Restore JSON</button>')
       + '<input type="file" id="restore-file" class="sr-only" accept="application/json,.json" aria-label="Choose a Scheduler backup file" onchange="handleRestoreFile(this.files&&this.files[0])">'
+      /* Round 46: the preview/confirm block was written into an element that no
+         longer existed after Settings became its own page, so a checked backup
+         could never be applied. The host lives here now. */
+      + stRow('backup-restore-preview','', '', '<div id="restore-preview" class="restore-host" aria-live="polite"></div>')
       + stRow('backup-msg','', '', '<span class="st-static" id="backup-msg" role="status" aria-live="polite"></span>')
     )
     + stGroup('Snapshots',

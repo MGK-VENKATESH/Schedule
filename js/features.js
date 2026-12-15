@@ -153,8 +153,10 @@ function checkReminders(){
     const rec=reminders[k];
     if(!rec||rec.sent) return;
     if((store[todayK]||{})[it.key]===true) return;
+    /* Round 46: NaN does not equal null — a malformed time used to pass this
+       check and made the reminder fire at any hour of the day. */
     const start=toMinutes(it.b.s);
-    if(start===null) return;
+    if(!isFinite(start)) return;
     const n=now.getHours()*60+now.getMinutes();
     if(n<start-5||n>start+45) return;
     const title=it.b.ti;
@@ -179,6 +181,48 @@ setInterval(checkReminders,30000);
 
 /* ── focus mode ──────────────────────────────────────────────── */
 let focusState=null;
+/* Round 46: the session lived only in memory, so a reload, a crash or a phone
+   killing the tab wiped it and the deep-work time was never logged. It is now
+   persisted on every change and restored at boot. */
+const FOCUS_STATE_KEY='sched_focus_state_v1';
+function persistFocusState(){
+  try{
+    if(!focusState){ localStorage.removeItem(FOCUS_STATE_KEY); return; }
+    localStorage.setItem(FOCUS_STATE_KEY, JSON.stringify(focusState));
+  }catch(e){}
+}
+function clearFocusStateStorage(){ try{ localStorage.removeItem(FOCUS_STATE_KEY); }catch(e){} }
+function restoreFocusState(){
+  let st=null;
+  try{ const raw=localStorage.getItem(FOCUS_STATE_KEY); if(raw) st=JSON.parse(raw); }catch(e){ st=null; }
+  if(!st||typeof st!=='object'||!st.title||!isFinite(Number(st.startedAt))){ clearFocusStateStorage(); return false; }
+  const age=Date.now()-Number(st.startedAt);
+  /* a week-old draft is a stale record, not a session in progress */
+  if(age<0||age>7*24*3600*1000){ clearFocusStateStorage(); return false; }
+  focusState={
+    key:String(st.key==null?'':st.key), dateKey:isDayKey(st.dateKey)?st.dateKey:todayK,
+    title:String(st.title).slice(0,120), startSec:Number(st.startSec)||0, endSec:Number(st.endSec)||0,
+    plannedStart:Number(st.plannedStart)||0, plannedEnd:Number(st.plannedEnd)||0,
+    startedAt:Number(st.startedAt), pausedMs:Number(st.pausedMs)||0, pausedAt:Number(st.pausedAt)||0,
+    mode:st.mode==='paused'?'paused':(st.mode==='break'?'break':'work'),
+    breakUntil:Number(st.breakUntil)||0, phase:st.phase==='break'?'break':'work',
+    phaseStartedAt:Number(st.phaseStartedAt)||Number(st.startedAt), breakPausedMs:Number(st.breakPausedMs)||0,
+    completedIntervals:Number(st.completedIntervals)||0,
+    distractions:Array.isArray(st.distractions)?st.distractions.slice(0,100):[]
+  };
+  showFocusOverlay();
+  return true;
+}
+function showFocusOverlay(){
+  if(!focusState) return;
+  const ov=document.getElementById('focus-overlay');
+  if(ov) ov.style.display='flex';
+  const t=document.getElementById('focus-task');
+  if(t) t.textContent=focusState.title;
+  const p=document.getElementById('focus-pause');
+  if(p) p.textContent=focusState.mode==='paused'?'Resume':'Pause';
+  if(typeof updateFocusUI==='function'){ try{ updateFocusUI(); }catch(e){} }
+}
 function currentFocusTask(){
   const g=baseGroupForDate(viewK);
   const items=getDayItems(viewK,g);
@@ -206,10 +250,8 @@ function openFocus(key){
     /* Milestone 3b: the work/break cycle, measured from timestamps */
     phase:'work',phaseStartedAt:Date.now(),breakPausedMs:0,completedIntervals:0,
     distractions:[]};
-  const ov=document.getElementById('focus-overlay');
-  if(ov){ov.style.display='flex';const b=document.getElementById('focus-pause');if(b) b.textContent='Pause';}
-  document.getElementById('focus-task').textContent=it.b.ti;
-  updateFocusUI();
+  persistFocusState();
+  showFocusOverlay();
 }
 /* ── focus session log (deep work) ───────────────────────────────
    A session is written when it ENDS (close, completion, a new session
@@ -228,6 +270,7 @@ function recordFocusSession(completed,endedAt){
   const endMs=(isFinite(Number(endedAt))&&Number(endedAt)>0)?Number(endedAt):Date.now();
   const activeMs=focusActiveMsAt(endMs);
   focusState=null;
+  clearFocusStateStorage();
   if(activeMs<60000) return null;      // under a minute — not a session
   const session={
     id:'f'+endMs.toString(36)+Math.random().toString(36).slice(2,6),
@@ -249,6 +292,7 @@ function recordFocusSession(completed,endedAt){
 function closeFocus(){
   recordFocusSession(false);
   focusState=null;
+  clearFocusStateStorage();
   const ov=document.getElementById('focus-overlay');
   if(ov) ov.style.display='none';
 }
@@ -262,12 +306,14 @@ function focusTogglePause(){
     focusState.mode='paused';focusState.pausedAt=Date.now();
     document.getElementById('focus-pause').textContent='Resume';
   }
+  persistFocusState();
   updateFocusUI();
 }
 function focusBreak(min){
   if(!focusState) return;
   focusState.mode='break';
   focusState.breakUntil=Date.now()+min*60000;
+  persistFocusState();
   updateFocusUI();
 }
 function focusComplete(){
@@ -278,6 +324,7 @@ function focusComplete(){
   const it=getDayItems(dateKey,g).find(x=>String(x.key)===k);
   recordFocusSession(true);              // completed session — logged as ✓
   focusState=null;
+  clearFocusStateStorage();
   const ov=document.getElementById('focus-overlay');
   if(ov) ov.style.display='none';
   if(it&&!isReadOnlyDate(dateKey)){ toggleTask(k,false,dateKey); }
@@ -531,7 +578,12 @@ function buildICS(){
     const arr=Array.isArray(dayGroups[g])?dayGroups[g]:((dayGroups[g]&&dayGroups[g].days)||[]);
     arr.forEach(d=>{(groupDays[d]=groupDays[d]||[]).push(g);});
   });
-  const anchor=parseLocalDate(todayK);
+  /* Round 46: the anchor was "today", so re-exporting tomorrow moved every
+     DTSTART by a day; the UID also contained the block's array index, so adding a
+     task above another changed its identity and calendars showed a duplicate
+     instead of an update. The anchor is the start of this week and the UID is the
+     block's own id. */
+  const anchor=(typeof weekStartOf==='function')?weekStartOf(parseLocalDate(todayK)):parseLocalDate(todayK);
   Object.keys(D).forEach(g=>{
     const days=Array.isArray(dayGroups[g])?dayGroups[g]:((dayGroups[g]&&dayGroups[g].days)||[]);
     (D[g].blocks||[]).forEach((b,i)=>{
@@ -551,7 +603,7 @@ function buildICS(){
       const st=new Date(first.getFullYear(),first.getMonth(),first.getDate(),Math.floor(s/60),s%60);
       const en=new Date(first.getFullYear(),first.getMonth(),first.getDate(),Math.floor(e/60),e%60);
       lines.push('BEGIN:VEVENT');
-      lines.push('UID:'+g+'-'+i+'-'+first.getTime()+'@scheduler.local');
+      lines.push('UID:'+(b.id?('b'+b.id):('g'+g+'-'+i))+'@scheduler.local');
       lines.push('DTSTAMP:'+icsDate(new Date()));
       lines.push('DTSTART:'+icsDate(st));
       lines.push('DTEND:'+icsDate(en));
@@ -562,14 +614,14 @@ function buildICS(){
     });
   });
   Object.keys(dayTasks).forEach(k=>{
-    (dayTasks[k]||[]).forEach(t=>{
+    (dayTasks[k]||[]).forEach((t,ti)=>{
       if(!t.ti||!isFinite(toMinutes(t.s))) return;
       const d=parseLocalDate(k);
       const s=toMinutes(t.s);
       const eRaw=blockEndMin(t);
       const e=(isFinite(eRaw)&&eRaw>s)?eRaw:s+60;
       lines.push('BEGIN:VEVENT');
-      lines.push('UID:day-'+k+'-'+String(t.id||'')+'@scheduler.local');
+      lines.push('UID:'+(t.id?('d'+t.id):('day-'+k+'-'+ti))+'@scheduler.local');
       lines.push('DTSTAMP:'+icsDate(new Date()));
       lines.push('DTSTART:'+icsDate(new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(s/60),s%60)));
       lines.push('DTEND:'+icsDate(new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(e/60),e%60)));
@@ -730,12 +782,18 @@ function loadGis(){
   });
   return gcalLoading;
 }
+/* Round 46: this row renders as id="set-gcal-status", so the old lookup found
+   nothing and every authorisation/export message was dropped. The last message
+   is remembered too, so re-rendering the category does not erase it. */
+let gcalStatusLast=null;
 function setGcalStatus(kind,text){
+  gcalStatusLast={kind:String(kind||''), text:String(text||'')};
   const el=document.getElementById('gcal-status');
   if(!el) return;
   el.className='gcal-status '+kind;
   el.textContent=text;
 }
+function gcalLastStatus(){ return gcalStatusLast; }
 function connectGoogleCalendar(){
   if(!gcalConfigured()){
     setGcalStatus('warn','Add an OAuth Web client ID below first — see the setup notes in README.');
@@ -794,10 +852,15 @@ function exportGoogleCalendar(days){
   dates.forEach(k=>{
     const g=baseGroupForDate(k);
     getDayItems(k,g).forEach(it=>{
-      const s=toMinutes(it.b.s);if(s===null) return;
+      /* Round 46: toMinutes() returns NaN, never null, so this test never fired
+         and an untimed block produced new Date(NaN) → toISOString() threw and the
+         whole export stalled. */
+      const s=toMinutes(it.b.s);if(!isFinite(s)) return;
+      const eMin=blockEndMin(it.b);
+      if(!isFinite(eMin)) return;
       const d=parseLocalDate(k);
       const start=new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(s/60),s%60);
-      const end=new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(blockEndMin(it.b)/60),blockEndMin(it.b)%60);
+      const end=new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(eMin/60),eMin%60);
       payload.push({key:k+'#'+it.key,summary:it.b.ti,description:it.b.d||'',start,end});
     });
   });
@@ -2030,7 +2093,9 @@ function toast(msg, actionLabel, action, opts){
   const live = liveToasts.has(key) && liveToasts.get(key).isConnected ? liveToasts.get(key) : null;
   if(live){
     clearTimeout(live.__timer);
-    live.__timer = setTimeout(() => { try{ live.remove(); }catch(e){} }, o.duration || (hasAction ? 9000 : 4200));
+    /* Round 46: removing the element directly left its entry in liveToasts for
+       ever; closeToast() is the one path that unregisters it. */
+    live.__timer = setTimeout(() => closeToast(live), o.duration || (hasAction ? 9000 : 4200));
     return live;
   }
 
@@ -2443,6 +2508,41 @@ function applyReschedule(dateKey,key){
 }
 /* Kept for the Skip action and for any old callers: only 'skip' acts here,
    every other mode opens the picker so a time is always chosen. */
+/* Round 46: the "Unfinished tasks" preference was stored and never read, so the
+   setting did nothing. It is applied once at the day rollover, for the day that
+   just ended: leave (nothing), skip (mark them skipped, the day keeps its
+   record) or move (one copy on the new day, same times, marked as moved). */
+function applyCarryForward(endedKey){
+  const mode = (typeof prefs!=='undefined' && prefs) ? prefs.carryForward : 'leave';
+  if(mode!=='skip' && mode!=='reschedule') return {moved:0,skipped:0};
+  const group=baseGroupForDate(endedKey);
+  const done=(store&&store[endedKey])||{};
+  const items=getDayItems(endedKey,group).filter(it=>it&&it.b&&done[it.key]!==true&&!skipped[endedKey+'#'+it.key]);
+  if(!items.length) return {moved:0,skipped:0};
+  if(mode==='skip'){
+    items.forEach(it=>{ skipped[endedKey+'#'+it.key]=Date.now(); });
+    saveSkipped();
+    return {moved:0,skipped:items.length};
+  }
+  const bucket=Array.isArray(dayTasks[todayK])?dayTasks[todayK]:(dayTasks[todayK]=[]);
+  let moved=0;
+  items.forEach(it=>{
+    /* a task that is itself a moved copy is never moved again (the same rule the
+       manual "move to today" picker follows) */
+    if(typeof rescheduleAllowed==='function' && !rescheduleAllowed(it,endedKey)) return;
+    if(bucket.some(t=>t&&t.moved&&t.moved.fromKey===String(it.key)&&t.moved.from===endedKey)) return;
+    const b=it.b;
+    const copy={id:newTempId(),s:b.s,e:b.e,ti:b.ti,d:b.d||'',c:b.c,
+      moved:{from:endedKey,fromS:b.s,fromE:b.e,to:todayK,toS:b.s,toE:b.e,at:new Date().toISOString(),fromId:String(b.id||''),fromKey:String(it.key)}};
+    if(Array.isArray(b.links)) copy.links=JSON.parse(JSON.stringify(b.links));
+    if(Array.isArray(b.checklist)) copy.checklist=JSON.parse(JSON.stringify(b.checklist));
+    if(b.notes) copy.notes=b.notes;
+    bucket.push(copy);
+    moved++;
+  });
+  if(moved) saveDayTasks();
+  return {moved:moved,skipped:0};
+}
 function carryForwardTo(dateKey,key,mode){
   if(mode!=='skip'){openCarryForward(dateKey,key);return;}
   const group=baseGroupForDate(dateKey);
@@ -2587,6 +2687,11 @@ function tick(){
     if(focusState) recordFocusSession(false,Date.now());
     maybeAutoFreeze(endedKey);
     todayK=newTodayK;
+    /* r46: the "Unfinished tasks" preference runs here, once, for the day that
+       just ended. it only ever ADDS to the new day — the ended day's score is
+       never touched. */
+    let carried={moved:0,skipped:0};
+    try{ carried=applyCarryForward(endedKey)||carried; }catch(e){ console.warn('carry-forward skipped',e); }
     if(wasFollowingToday) viewK=todayK;
     DAY_TYPE=buildDayTypeMap(dayGroups);
     todayDayType=DAY_TYPE[now.getDay()]||getKeys()[0];
@@ -2594,6 +2699,10 @@ function tick(){
     renderLegend();renderTabs();renderDateBar();render();renderStreak();
     streakDayRollover(endedKey);
     renderStreakCounter();
+    if(carried.moved) toast(carried.moved + ' unfinished task' + (carried.moved===1?' was':'s were') + ' moved to today.',
+      null, null, {type:'info', id:'carry-moved'});
+    else if(carried.skipped) toast(carried.skipped + ' unfinished task' + (carried.skipped===1?' was':'s were') + ' marked as skipped.',
+      null, null, {type:'info', id:'carry-skipped'});
   }
   nowMin=now.getHours()*60+now.getMinutes();
   updateClock();
