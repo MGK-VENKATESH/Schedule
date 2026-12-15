@@ -84,6 +84,60 @@
   background-color:var(--app-surface,rgba(10,26,58,0.6));background-image:var(--app-tex-page);background-size:var(--app-tex-page-size);}
 .ap-tex-name{font-size:10px;letter-spacing:0.4px;text-align:left;}
 
+
+/* ── preview pickers: card styles, fonts, weights (round 45) ───────────────
+   The card style and all three typography controls used to be <select> menus:
+   nothing could be seen before it was applied. These tiles are the same pattern
+   as the texture swatches and the motion swatches — a picture, a name, a ringed
+   chosen state — except that the picture IS the thing being applied. */
+.ap-pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:8px;margin:8px 0 14px;}
+.ap-pick{
+  display:flex;flex-direction:column;gap:7px;padding:9px;border-radius:10px;cursor:pointer;
+  font:inherit;text-align:left;min-height:44px;
+  border:1px solid var(--app-border,rgba(255,255,255,0.10));
+  background:var(--app-surface-2,rgba(255,255,255,0.03));
+  color:var(--app-text,#bcd6ea);
+  transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease,background-color .18s ease;
+}
+.ap-pick:hover{border-color:var(--app-accent,#5ce8ff);transform:translateY(-1px);}
+.ap-pick:active{transform:translateY(0);}
+.ap-pick:focus-visible{outline:2px solid var(--app-accent,#5ce8ff);outline-offset:2px;}
+.ap-pick.on{
+  border-color:var(--app-accent,#5ce8ff);
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--app-accent,#5ce8ff) 35%, transparent);
+}
+.ap-pick.on .ap-pick-name::after{content:" ✓";color:var(--app-accent,#5ce8ff);}
+.ap-pick-name{font-size:10px;letter-spacing:.4px;line-height:1.3;}
+
+/* the demonstration card: a real card, at 78% of the tile */
+.ap-demo{
+  display:flex;align-items:center;justify-content:center;height:54px;border-radius:7px;
+  border:1px dashed color-mix(in srgb, var(--app-border,rgba(255,255,255,0.12)) 80%, transparent);
+  background:
+    radial-gradient(circle at 22% 28%, rgba(92,232,255,0.10), transparent 60%),
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.025) 0 6px, transparent 6px 12px);
+}
+.ap-demo-card{display:flex;flex-direction:column;justify-content:center;gap:4px;width:78%;height:64%;
+  padding:0 7px;box-sizing:border-box;}
+.ap-demo-line{display:block;height:3px;border-radius:2px;
+  background:color-mix(in srgb, var(--app-text,#dbeaf7) 55%, transparent);}
+
+/* typography tiles: the family name is set in the family */
+.ap-font-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));}
+.ap-weight-grid{grid-template-columns:repeat(auto-fill,minmax(86px,1fr));}
+.ap-font-sample{display:block;font-size:22px;line-height:1.15;letter-spacing:0;}
+.ap-pick.ap-font .ap-pick-name,.ap-pick.ap-weight .ap-pick-name{font-family:inherit;font-size:10.5px;}
+.ap-label{
+  font-family:'Orbitron',sans-serif;font-size:9px;letter-spacing:1.5px;text-transform:uppercase;
+  color:var(--app-dim,#8aa6c2);margin:12px 0 0;
+}
+
+@media (max-width:520px){
+  .ap-pick-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:7px;}
+  .ap-demo{height:46px;}
+  .ap-font-sample{font-size:19px;}
+}
+
 .ap-list{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
 .ap-list-row{display:flex;gap:10px;align-items:center;justify-content:space-between;
   padding:8px 10px;border-radius:9px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);font-size:12px;}

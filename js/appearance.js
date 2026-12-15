@@ -190,6 +190,42 @@ const APPEARANCE_FONTS = [
 const APPEARANCE_HEAD_FONTS = [['orbitron','Orbitron (app default)'],['same','Same as body'],['serif','Serif'],['mono','Monospace'],['sans','Sans-serif']];
 
 const APPEARANCE_CARD_PRESETS = [['glass','Glassmorphism'],['flat','Flat'],['minimal','Minimal'],['elevated','Elevated'],['outlined','Outlined'],['gradient','Gradient'],['neumorphic','Neumorphism'],['compact','Compact']];
+/* Round 45: what each card style LOOKS like, as a 78x34px demonstration card.
+   The style used to be a <select>, so the only way to see one was to apply it. */
+const APPEARANCE_CARD_DEMO = {
+  glass:      {radius:10, bg:'linear-gradient(150deg, rgba(255,255,255,0.20), rgba(255,255,255,0.06))', bd:'1px solid rgba(255,255,255,0.32)', sh:'0 8px 18px rgba(0,0,0,0.45)', glass:true},
+  flat:       {radius:10, bg:'color-mix(in srgb, var(--app-text, #dbeaf7) 10%, transparent)', bd:'0', sh:'none'},
+  minimal:    {radius:5,  bg:'transparent', bd:'0', sh:'none'},
+  elevated:   {radius:14, bg:'linear-gradient(180deg, rgba(28,52,96,0.96), rgba(10,24,52,0.96))', bd:'0', sh:'0 12px 22px rgba(0,0,0,0.6)'},
+  outlined:   {radius:10, bg:'transparent', bd:'1.5px solid var(--app-accent, #5ce8ff)', sh:'none'},
+  gradient:   {radius:12, bg:'linear-gradient(135deg, rgba(92,232,255,0.34), rgba(42,170,142,0.24))', bd:'1px solid rgba(255,255,255,0.18)', sh:'0 8px 16px rgba(0,0,0,0.4)'},
+  neumorphic: {radius:16, bg:'color-mix(in srgb, var(--app-text, #dbeaf7) 7%, transparent)', bd:'0', sh:'7px 7px 14px rgba(0,0,0,0.55), -5px -5px 12px rgba(255,255,255,0.08)'},
+  compact:    {radius:4,  bg:'color-mix(in srgb, var(--app-text, #dbeaf7) 8%, transparent)', bd:'1px solid rgba(255,255,255,0.12)', sh:'none'}
+};
+function cardDemoHTML(id){
+  const d = APPEARANCE_CARD_DEMO[id] || APPEARANCE_CARD_DEMO.glass;
+  const style = 'border-radius:' + d.radius + 'px;background:' + d.bg + ';border:' + d.bd + ';box-shadow:' + d.sh +
+    (d.glass ? ';backdrop-filter:blur(5px)' : '');
+  return '<span class="ap-demo" aria-hidden="true"><span class="ap-demo-card" style="' + style + '">' +
+    '<span class="ap-demo-line" style="width:66%"></span><span class="ap-demo-line" style="width:38%"></span></span></span>';
+}
+/* A preview tile: a visual, a name, and the same aria-pressed contract the
+   texture swatches already use. Hover shows the pointer, never a preview — the
+   preview lives inside the tile. */
+function pickTile(cls, on, onclick, label, inner){
+  return '<button class="ap-pick ' + cls + (on ? ' on' : '') + '" type="button" aria-pressed="' + (on ? 'true' : 'false') +
+    '" onclick="' + onclick + '" aria-label="' + escapeAttr(label) + '" title="' + escapeAttr(label) + '">' +
+    inner + '<span class="ap-pick-name">' + escapeHtml(label) + '</span></button>';
+}
+function fontPickStacks(){
+  const s = appearanceState();
+  const body = fontStack(s.type.family);
+  return {
+    body: body,
+    head: {orbitron: "'Orbitron',sans-serif", same: body, serif: "Georgia,'Times New Roman',serif",
+           mono: "ui-monospace,'JetBrains Mono',monospace", sans: "system-ui,'Segoe UI',sans-serif"}
+  };
+}
 
 /* ── state ──────────────────────────────────────────────────────────────── */
 const APPEARANCE_SCHEMA='scheduler-appearance';
@@ -806,13 +842,30 @@ function setAppearanceTexture(which,val){
 
 function renderTypeTab(){
   const s=appearanceState();
+  /* Round 45: three <select> menus became three grids of preview tiles — every
+     family is drawn in its own face, every weight in its own thickness, and the
+     weight tiles use the body family you have chosen, so the preview is yours. */
+  const stacks = fontPickStacks();
+  const bodyTiles = APPEARANCE_FONTS.map(([id,label,stack]) =>
+    pickTile('ap-font', s.type.family === id, "setAppearanceType('family','" + id + "')", label,
+      '<span class="ap-font-sample" style="font-family:' + escapeAttr(stack) + '">Aa</span>')).join('');
+  const headTiles = APPEARANCE_HEAD_FONTS.map(([id,label]) => {
+    const stack = stacks.head[id] || stacks.body;
+    return pickTile('ap-font', s.type.head === id, "setAppearanceType('head','" + id + "')", label,
+      '<span class="ap-font-sample" style="font-family:' + escapeAttr(stack) + '">Aa</span>');
+  }).join('');
+  const weightNames = {300:'Light',400:'Regular',500:'Medium',600:'Semibold',700:'Bold'};
+  const weightTiles = [300,400,500,600,700].map(w =>
+    pickTile('ap-weight', s.type.weight === w, "setAppearanceType('weight'," + w + ")", w + ' ' + weightNames[w],
+      '<span class="ap-font-sample" style="font-family:' + escapeAttr(stacks.body) + ';font-weight:' + w + '">Aa</span>')).join('');
   return `
-    <p class="ap-hint">Fonts fall back to your system when a family is not installed — nothing is fetched, so the page still works offline.</p>
-    <div class="ap-row">
-      <label>Body font<select aria-label="Body font" onchange="setAppearanceType('family',this.value)">${APPEARANCE_FONTS.map(([id,label])=>`<option value="${id}"${s.type.family===id?' selected':''}>${label}</option>`).join('')}</select></label>
-      <label>Heading font<select aria-label="Heading font" onchange="setAppearanceType('head',this.value)">${APPEARANCE_HEAD_FONTS.map(([id,label])=>`<option value="${id}"${s.type.head===id?' selected':''}>${label}</option>`).join('')}</select></label>
-      <label>Weight<select aria-label="Font weight" onchange="setAppearanceType('weight',this.value)">${[300,400,500,600,700].map(w=>`<option value="${w}"${s.type.weight===w?' selected':''}>${w}</option>`).join('')}</select></label>
-    </div>
+    <p class="ap-hint">Fonts fall back to your system when a family is not installed — nothing is fetched, so the page still works offline. Every tile is drawn in the face it applies, and choosing one is confirmed.</p>
+    <p class="ap-label">Body font</p>
+    <div class="ap-pick-grid ap-font-grid" role="group" aria-label="Body font">${bodyTiles}</div>
+    <p class="ap-label">Heading font</p>
+    <div class="ap-pick-grid ap-font-grid" role="group" aria-label="Heading font">${headTiles}</div>
+    <p class="ap-label">Weight</p>
+    <div class="ap-pick-grid ap-weight-grid" role="group" aria-label="Font weight">${weightTiles}</div>
     <div class="ap-row">
       <label>Text size <input type="range" min="0.8" max="1.4" step="0.02" value="${s.type.size}" oninput="setAppearanceType('size',this.value)" aria-label="Text size"></label>
       <label>Line height <input type="range" min="1.1" max="2.2" step="0.05" value="${s.type.leading}" oninput="setAppearanceType('leading',this.value)" aria-label="Line height"></label>
@@ -840,10 +893,16 @@ function setAppearanceType(key,val){
 
 function renderCardsTab(){
   const s=appearanceState();
+  /* Round 45: eight preview tiles instead of a <select>. Each one draws the style
+     it applies, the chosen one is ringed, and choosing announces itself. */
+  const tiles = APPEARANCE_CARD_PRESETS.map(([id,label]) =>
+    pickTile('ap-card-pick', s.card.preset === id,
+      "setAppearanceCard('preset','" + id + "')",
+      label, cardDemoHTML(id))).join('');
   return `
-    <p class="ap-hint">Card style, shape and spacing. The thin phone layout still keeps its solid surfaces — blur is only ever added on a mouse-driven screen.</p>
+    <p class="ap-hint">Card style, shape and spacing. Pick a style from its preview — the tile shows the surface, its edge and its shadow, and your choice is confirmed when you make it. The thin phone layout still keeps its solid surfaces; blur is only ever added on a mouse-driven screen.</p>
+    <div class="ap-pick-grid" role="group" aria-label="Card style">${tiles}</div>
     <div class="ap-row">
-      <label>Card style<select aria-label="Card style" onchange="setAppearanceCard('preset',this.value)">${APPEARANCE_CARD_PRESETS.map(([id,label])=>`<option value="${id}"${s.card.preset===id?' selected':''}>${label}</option>`).join('')}</select></label>
       <label>Glass blur <input type="checkbox" ${s.card.glass?'checked':''} onchange="setAppearanceCard('glass',this.checked)" aria-label="Glass blur behind cards"></label>
     </div>
     <div class="ap-row">

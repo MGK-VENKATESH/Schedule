@@ -3598,6 +3598,111 @@ eq(nowEl().textContent, 'Animations off · nothing moves · no background effect
 ev(w, "setAnimPreset('balanced');setFx('effect','none')");
 ev(w, 'closeSettingsPage()');
 
+/* ══════════════════════════════════════════════════════════════════════
+   R45 — one frame per control, and pickers you can see before you choose
+   ══════════════════════════════════════════════════════════════════════ */
+section('BL. No double outlines under a theme, and preview tiles for cards + fonts');
+
+/* ── the double outline ──────────────────────────────────────────────────
+   The themed layer gives every loose control its own border. The Day/Week/
+   Calendar switch is not a loose control: it is one segmented control inside
+   .view-switch, which already draws a border — and the inputs inside a bordered
+   search wrapper are already framed. Both got a second border, in every theme,
+   because the offending rule carries no theme in its selector. */
+const THEMES_TEXT = fs.readFileSync(path.join(ROOT, 'css/themes.css'), 'utf8');
+const genericControls = (THEMES_TEXT.match(/body\[data-appearance="themed"\] \.tab,[\s\S]{0,260}?\{/) || [''])[0];
+ok(!!genericControls, 'the themed control rule is still there');
+ok(!/\.vs-btn,/.test(genericControls) && !/\.vs-btn\s*\{/.test(genericControls),
+   'the segmented switch is NOT in the list that gives every control its own frame (r45)', genericControls.slice(0, 120));
+ok(/body\[data-appearance="themed"\] \.view-switch \{[^}]*border: var\(--app-border-w\) solid var\(--app-border\)/.test(THEMES_TEXT),
+   'the switch wrapper draws the one frame instead');
+ok(/body\[data-appearance="themed"\] \.vs-btn \{[^}]*border: 0/.test(THEMES_TEXT),
+   'and its three buttons are borderless inside it');
+ok(/body\[data-appearance="themed"\] \.vs-btn\[aria-pressed="true"\] \{[^}]*border: 0/.test(THEMES_TEXT),
+   'including the pressed one — it fills, it does not outline');
+ok(!/\.vs-btn[^{]*\{[^}]*\[data-theme=/.test(THEMES_TEXT), 'the fix is theme-agnostic, so it covers every theme at once');
+ok(/body\[data-appearance="themed"\] \.search-wrap input,[\s\S]{0,200}\.st-search input \{[^}]*border: 0 !important/.test(THEMES_TEXT),
+   'a field inside a bordered search wrapper no longer paints a second border (r45)');
+ok(/body\[data-appearance="themed"\] \.search-wrap input,[\s\S]{0,240}background: transparent !important/.test(THEMES_TEXT),
+   'and no longer paints a second surface inside it');
+
+/* computed styles are the only honest check available without a browser: load
+   the real sheets into a document, put it in themed mode, read the cascade. */
+{
+  const pick = ['styles', 'themes'];
+  let doc2 = HTML;
+  pick.forEach(f => {
+    const css = fs.readFileSync(path.join(ROOT, 'css/' + f + '.css'), 'utf8');
+    doc2 = doc2.replace(new RegExp('<link rel="stylesheet" href="css/' + f + '\\.css(\\?v=[^"]*)?">'), () => '<style>' + css + '</style>');
+  });
+  const d2 = new JSDOM(doc2.replace(/<script[\s\S]*?<\/script>/g, ''), { url: 'http://localhost:8000/' }).window;
+  d2.document.body.dataset.appearance = 'themed';
+  const cs = (sel, prop) => { const el = d2.document.querySelector(sel); return el ? d2.getComputedStyle(el)[prop] : null; };
+  eq(cs('.view-switch', 'borderTopWidth'), '1px', 'the switch has exactly one outline: the wrapper');
+  eq(cs('.vs-btn', 'borderTopWidth'), '0px', 'a themed Day button paints no border of its own');
+  eq(cs('.vs-btn', 'borderTopLeftRadius'), '0px', 'and no second radius inside the switch');
+  eq(cs('.search-wrap', 'borderTopWidth'), '1px', 'the search wrapper keeps its one outline');
+  eq(cs('.search-wrap input', 'borderTopWidth'), '0px', 'and the field inside it paints none');
+  eq(cs('.search-wrap input', 'backgroundColor'), 'rgba(0, 0, 0, 0)', 'nor a second surface');
+}
+
+/* ── the Cards tab is a picker, not a menu ─────────────────────────────── */
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, "openAppearanceStudio('cards')");
+const cardTiles = $$('.ap-card-pick');
+eq(cardTiles.length, 8, 'each card style is its own tile (r45)');
+ok(!$('.ap-row select[aria-label="Card style"]'), 'the card-style dropdown is gone');
+ok(cardTiles.every(t => !!t.querySelector('.ap-demo-card')), 'every tile draws a demonstration card');
+const demoStyles = cardTiles.map(t => t.querySelector('.ap-demo-card').getAttribute('style') || '');
+ok(demoStyles.every(st => /border-radius:/.test(st) && /background:/.test(st) && /box-shadow:/.test(st)),
+   'with the radius, the surface and the shadow of the style it applies');
+ok(new Set(demoStyles).size === 8, 'and no two styles are drawn the same', String(new Set(demoStyles).size));
+eq($('.ap-card-pick.on').textContent.trim(), 'Glassmorphism', 'the current style is the ringed one');
+eq($('.ap-card-pick.on').getAttribute('aria-pressed'), 'true', 'and it says so');
+doc.getElementById('toast-wrap').innerHTML = '';
+$$('.ap-card-pick').find(b => /Outlined/.test(b.textContent)).click();
+eq(ev(w, 'appearanceState().card.preset'), 'outlined', 'clicking a tile applies that card style');
+eq($('.ap-card-pick.on').textContent.trim(), 'Outlined', 'the ring follows the choice');
+ok(/Card style applied: Outlined/.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')),
+   'and a toast confirms it (r45)');
+ok(!!$('.ap-card-pick.on .ap-pick-name') && /\.ap-pick\.on\{/.test(fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'), 'utf8')),
+   'a chosen tile has a visible selected state');
+eq($$('.ap-pick-grid[aria-label="Card style"]').length, 1, 'the tiles are grouped as one control');
+
+/* ── the Typography tab is the same picker ─────────────────────────────── */
+ev(w, "setAppearanceTab('type')");
+eq($$('.st-root.open select').length, 0, 'no font, heading or weight dropdown is left (r45)');
+const bodyTiles = $$('.ap-pick-grid[aria-label="Body font"] .ap-pick');
+const headTiles = $$('.ap-pick-grid[aria-label="Heading font"] .ap-pick');
+const weightTiles = $$('.ap-pick-grid[aria-label="Font weight"] .ap-pick');
+eq(bodyTiles.length, 14, 'every body family is a tile');
+eq(headTiles.length, 5, 'so is every heading option');
+eq(weightTiles.length, 5, 'and every weight');
+ok(bodyTiles.every(t => { const f = (t.querySelector('.ap-font-sample').getAttribute('style') || ''); return /font-family:/.test(f); }),
+   'each body tile is set in its own family, so the tile is the preview');
+ok(weightTiles.every(t => /font-weight:\d{3}/.test(t.querySelector('.ap-font-sample').getAttribute('style') || '')),
+   'and each weight tile is drawn at its own weight');
+ok(weightTiles.every(t => (t.querySelector('.ap-font-sample').getAttribute('style') || '').includes(ev(w, 'fontStack(appearanceState().type.family)'))),
+   'the weight previews use the body family you have chosen, not a generic one');
+doc.getElementById('toast-wrap').innerHTML = '';
+bodyTiles.find(b => /Poppins/.test(b.textContent)).click();
+eq(ev(w, 'appearanceState().type.family'), 'poppins', 'clicking a family applies it');
+eq($('.ap-pick-grid[aria-label="Body font"] .ap-pick.on').textContent.trim(), 'AaPoppins', 'the ring follows the family');
+ok(/Typography updated: Poppins/.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')),
+   'and confirms it with a toast (r45)');
+doc.getElementById('toast-wrap').innerHTML = '';
+$$('.ap-pick-grid[aria-label="Heading font"] .ap-pick').find(b => /Monospace/.test(b.textContent)).click();
+eq(ev(w, 'appearanceState().type.head'), 'mono', 'a heading tile applies the heading font');
+ok(/Heading font updated: Monospace/.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'with its own confirmation');
+doc.getElementById('toast-wrap').innerHTML = '';
+$$('.ap-pick-grid[aria-label="Font weight"] .ap-pick').find(b => /700/.test(b.textContent)).click();
+eq(ev(w, 'appearanceState().type.weight'), 700, 'a weight tile applies the weight');
+ok(/Font weight updated: 700/.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'and confirms that too');
+ok(/\.ap-pick\.on\{[\s\S]{0,160}box-shadow:0 0 0 2px/.test(fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'), 'utf8')),
+   'the picker tiles share one selected-state style');
+ev(w, 'closeModal(true)');
+
 report();
 })();
 
