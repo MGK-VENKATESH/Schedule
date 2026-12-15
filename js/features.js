@@ -395,7 +395,7 @@ function renderGoalsCard(){
   const hp=gh>0?Math.min(100,Math.round(hours/gh*100)):0;
   const tp=gt>0?Math.min(100,Math.round(wk.done/gt*100)):0;
   const enc=hp>=100&&tp>=100?'Weekly goals met — excellent.':(hp>=60?'Solid pace. Keep the blocks you can repeat.':'Every block you finish still counts. Pick one small task next.');
-  return `<div class="insight-card" data-ins="goals" style="grid-column:1/-1;">
+  return `<div class="insight-card" data-ins="goals">
     <div class="insight-head"><span class="insight-title">Weekly goals</span><span class="insight-sub">this week so far</span></div>
     <div class="goal-row"><div class="goal-top"><span>Study time</span><span>${hours} / ${gh} h</span></div>
       <div class="goal-bar"><i class="${hp<100?'mid':''}" style="width:${hp}%"></i></div></div>
@@ -498,7 +498,7 @@ function renderTrendCard(){
     </div>`;
   }).join('');
   const avg=Math.round(cols.reduce((a,c)=>a+c.m.doneMin,0)/Math.max(1,cols.length)/60*10)/10;
-  return `<div class="insight-card" data-ins="trend" style="grid-column:1/-1;">
+  return `<div class="insight-card" data-ins="trend">
     <div class="insight-head"><span class="insight-title">Completed time trend</span>
       <div class="trend-tabs" role="group" aria-label="Trend period">
         ${[4,8,12].map(n=>`<button class="trend-tab" type="button" aria-pressed="${n===weeks?'true':'false'}" onclick="setTrendWeeks(${n})">${n}w</button>`).join('')}

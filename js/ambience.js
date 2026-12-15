@@ -20,7 +20,7 @@
 
 const AMBIENT_EFFECTS = [
   { id:'none',       name:'None',        kind:'none' },
-  { id:'digital-rain', name:'Digital rain', kind:'rain',    vy:2.4, len:[30,120], width:[0.6,1.8] },
+  { id:'digital-rain', name:'Digital rain', kind:'rain',    vy:2.4, len:[40,170], width:[0.8,2.2] },
   { id:'snow',       name:'Snow',        kind:'drift',   vy:0.55, vx:0.25, r:[1,3],   wobble:1.4 },
   { id:'fireflies',  name:'Fireflies',   kind:'glow',    vy:0.12, vx:0.12, r:[1.4,3.2], pulse:true },
   { id:'aurora',     name:'Aurora',      kind:'aurora' },
@@ -259,8 +259,15 @@ function sizeFx(){
 }
 function fxCount(){
   const f = fxPrefs();
-  const area = (fx.w * fx.h) / (1440 * 900);
-  return Math.max(6, Math.min(260, Math.round(48 * (f.density / 100) * Math.max(0.35, area))));
+  /* the canvas may not exist yet (the panel asks before the first effect runs) */
+  const vw = (fx && fx.w) || (typeof window !== 'undefined' ? window.innerWidth : 1440) || 1440;
+  const vh = (fx && fx.h) || (typeof window !== 'undefined' ? window.innerHeight : 900) || 900;
+  const area = (vw * vh) / (1440 * 900);
+  /* Round 43: the field was 48 particles at density 100 — about 58 faint one-pixel
+     lines on a 1568 px screen, most of them behind opaque cards. It looked like
+     the effect was not running at all. Twice the base, a higher floor for large
+     screens, and a higher cap; the panel's density slider still owns the number. */
+  return Math.max(8, Math.min(340, Math.round(110 * (f.density / 100) * Math.max(0.5, area))));
 }
 function seedParts(){
   if(!fx) return;

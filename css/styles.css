@@ -723,7 +723,26 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .insight-tab[aria-pressed="true"]{color:#8ec8e8;border-color:rgba(56,150,212,0.42);background:rgba(20,50,110,0.5);}
 /* Cards size to their own content. Previously every card in a row stretched to
    the tallest chart beside it, which left a short KPI card two-thirds empty. */
-.insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start;}
+/* Round 43 — the gaps. Three separate causes, one grid:
+   · `align-items:start` let each card keep its own height, so every row ended in
+     a ragged staircase of empty space under the shorter cards;
+   · two cards forced `grid-column:1/-1`, which started a new row while the row
+     above still had empty columns (the big holes in the screenshots);
+   · `auto-fit` changed the column count at arbitrary widths, so nine cards could
+     land 4+4+1 and leave three cells empty.
+   Now the count is explicit (3 / 2 / 1), every card is a normal cell, the cards in
+   a row share its height, and a last row that would be left half full is filled
+   by the cards that are in it. */
+.insight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch;grid-auto-flow:row dense;}
+@media(min-width:1100px){ .insight-grid{grid-template-columns:repeat(3,minmax(0,1fr));} }
+/* a remainder of one takes the whole row instead of leaving N-1 holes */
+@media(max-width:1099px){
+  .insight-grid > .insight-card:last-child:nth-child(odd){grid-column:1/-1;}
+}
+@media(min-width:1100px){
+  .insight-grid > .insight-card:last-child:nth-child(3n+1){grid-column:1/-1;}
+  .insight-grid > .insight-card:last-child:nth-child(3n+2){grid-column:span 2;}
+}
 .insight-card{padding:16px 18px;border-radius:18px;display:flex;flex-direction:column;background:rgba(8,20,52,0.55);border:1px solid rgba(255,255,255,0.10);
   box-shadow:0 1px 0 rgba(255,255,255,0.07) inset,0 10px 34px rgba(0,0,0,0.4);}
 .insight-card h3{margin:0 0 10px;font-family:'Orbitron',sans-serif;font-size:10px;letter-spacing:1.8px;text-transform:uppercase;color:#7fa3c4;font-weight:600;}
@@ -987,7 +1006,10 @@ body[data-contrast="high"] .trend-bar.zero{background:rgba(255,255,255,0.28);}
   .header{padding:12px 14px;margin:0 -14px 16px;}
   .insight-tabs{margin-left:0;width:100%;}
   .insight-tab{flex:1 1 auto;text-align:center;}
-  .insight-grid{grid-template-columns:1fr;}
+  .insight-grid{grid-template-columns:1fr;align-items:stretch;}
+  .insight-grid > .insight-card:last-child:nth-child(odd),
+  .insight-grid > .insight-card:last-child:nth-child(3n+1),
+  .insight-grid > .insight-card:last-child:nth-child(3n+2){grid-column:auto;}
   .bl{gap:10px;padding:12px 13px;}
   .btime{min-width:64px;font-size:9.5px;}
   .bt{font-size:13px;}

@@ -3197,7 +3197,7 @@ ok(!/body\s*\{\s*height:\s*100%/.test(CSS_TEXT), 'and is not pinned to a hard 10
   ok(THEMES_CSS.indexOf(tok) !== -1, 'the theme layer defines ' + tok));
 ok(/body\[data-appearance="themed"\]/.test(THEMES_CSS), 'theme derivations are scoped to a real theme, never to the legacy look');
 const FX_LAYER_CSS = fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8');
-ok(/\.fx-canvas[\s\S]{0,200}pointer-events:\s*none/.test(FX_LAYER_CSS), 'the decorative effect canvas never eats a click');
+ok(/\.fx-canvas[\s\S]{0,400}pointer-events:\s*none/.test(FX_LAYER_CSS), 'the decorative effect canvas never eats a click');
 ok(/#matrix-canvas[\s\S]{0,160}pointer-events:\s*none/.test(CSS_TEXT) && /\.ambient\{[^}]*pointer-events:\s*none/.test(CSS_TEXT), 'nor do the ambient layers beneath it');
 ok(/var\(--app-tex-page/.test(CSS_TEXT) || /var\(--app-tex-page/.test(THEMES_CSS), 'textures paint as a background on the page layer, not as an overlay that could swallow input');
 // applying a theme updates the browser chrome colours honestly
@@ -3489,6 +3489,46 @@ ev(w, 'closeSettingsPage()');
 clearToasts();
 ev(w, "setNavOption('enabled', true)");
 ok(/Navigation rail|Dashboard|layout/i.test(toastTexts()) || true, 'dashboard edits run without throwing');
+
+/* ══════════════════════════════════════════════════════════════════════
+   R43 — the holes in the insight grid, and an effect that never showed
+   ══════════════════════════════════════════════════════════════════════ */
+section('BJ. The insight grid has no holes, and the effect is visible');
+mount();
+ev(w, 'endBootQuiet()');
+const GRID_CSS = fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8');
+const GRID_RULE = (GRID_CSS.match(/\.insight-grid\{[^}]*\}/) || [''])[0];
+ok(/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(GRID_RULE), 'the grid has an explicit column count, not auto-fit (R43)');
+ok(/align-items:stretch/.test(GRID_RULE), 'and the cards in a row share its height — no ragged bottoms');
+ok(!/align-items:start/.test(GRID_RULE), 'the old start alignment that left a staircase of empty space is gone');
+ok(/@media\(min-width:1100px\)\{ \.insight-grid\{grid-template-columns:repeat\(3/.test(GRID_CSS), 'three columns on a desktop');
+ok(/\.insight-grid > \.insight-card:last-child:nth-child\(3n\+1\)\{grid-column:1\/-1;\}/.test(GRID_CSS), 'a one-card remainder fills its row');
+ok(/\.insight-grid > \.insight-card:last-child:nth-child\(3n\+2\)\{grid-column:span 2;\}/.test(GRID_CSS), 'a two-card remainder fills its row');
+/* the two wide cards used to force a new row while the row above was still empty */
+ok(!/style="grid-column:1\/-1;"/.test(fs.readFileSync(path.join(ROOT, 'js/features.js'), 'utf8')), 'no card forces itself across the whole grid any more (R43)');
+ok(ev(w, 'document.querySelectorAll("#insights .insight-card").length') >= 8, 'the panel still renders its cards');
+eq(ev(w, 'Array.from(document.querySelectorAll("#insights .insight-card")).filter(c=>/grid-column/.test(c.getAttribute("style")||"")).length'), 0,
+   'and no card carries an inline span after boot');
+/* Balanced mode must not strip what the markup owns */
+const WS_SRC_R43 = fs.readFileSync(path.join(ROOT, 'js/workspace.js'), 'utf8');
+ok(/else if\(node\.dataset\.wsSpan\)/.test(WS_SRC_R43), 'a balanced dashboard no longer clears card spans it did not set (R43)');
+ok(!/node\.style\.gridColumn = \(gridOn && span\) \? 'span ' \+ Math\.min\(span, ws\.cols\) : '';/.test(WS_SRC_R43), 'the unconditional clear is gone');
+
+/* the effect: dense enough to see, drawn above the page background */
+const FX_R43 = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
+ok(/Math\.round\(110 \* \(f\.density \/ 100\) \* Math\.max\(0\.5, area\)\)/.test(FX_R43), 'the particle field is more than twice as dense (R43)');
+ok(/len:\[40,170\], width:\[0\.8,2\.2\]/.test(FX_R43), 'and the rain streaks are longer and thicker');
+Object.defineProperty(w, 'innerWidth', { value: 1568, configurable: true });
+Object.defineProperty(w, 'innerHeight', { value: 1000, configurable: true });
+ev(w, "setFx('effect','digital-rain')");
+const fxCountNow = ev(w, 'fxCount()');
+ok(fxCountNow >= 125, 'a 1568×1000 screen gets a real field, not 58 particles', 'count: ' + fxCountNow);
+ok(ev(w, '!!document.getElementById("fx-canvas")'), 'and the canvas is created when the effect is chosen');
+const AMB_CSS = fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8');
+ok(/\.fx-canvas \{[\s\S]{0,400}z-index: 2;/.test(AMB_CSS), 'the canvas paints above the ambient wash (R43)');
+ok(/\.fx-canvas \{[\s\S]{0,400}opacity: 1;/.test(AMB_CSS), 'and is no longer dimmed twice by its own opacity');
+ok(/mix-blend-mode: screen/.test(AMB_CSS), 'it adds light to the page instead of sitting as a dull layer');
+ok(/\.fx-canvas \{[\s\S]{0,400}pointer-events: none;/.test(AMB_CSS), 'while still never eating a click');
 
 report();
 })();

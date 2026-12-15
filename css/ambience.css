@@ -5,9 +5,14 @@
 .fx-canvas {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  /* Round 43: above the ambient wash (z-index 1) but still under the app column
+     (z-index 10), so the effect is never painted underneath the page's own
+     background layers. Its per-particle alpha already carries the opacity
+     preference — the extra 0.9 here only made it dimmer again. */
+  z-index: 2;
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 1;
+  mix-blend-mode: screen;
 }
 
 /* Animation presets: the theme layer reads these timing variables, so the whole

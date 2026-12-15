@@ -999,3 +999,47 @@ reported path — open Settings from a category you were last on, flip density,
 pick a texture, move a slider, open the card picker, add and delete a habit,
 choose an animation preset and an effect — and asserts the value, the DOM
 state, the repaint and the toast at each step.
+
+---
+
+## 16. Round 43 — the holes in the insight grid, and an effect nobody could see
+
+Reported: the insight cards leave big empty gaps and do not line up, and the
+background effects still look like they do nothing even with Digital rain chosen
+and the Dynamic preset on.
+
+### 1. The gaps had three separate causes
+
+| Cause | What it did | Fix |
+| --- | --- | --- |
+| `align-items:start` on `.insight-grid` | every card kept its own height, so each row ended in a staircase of empty space below the shorter cards | `align-items:stretch` — the cards in a row share its height and their bottom edges line up |
+| `style="grid-column:1/-1"` on the Weekly-goals and Completed-time-trend cards | those two forced a new row while the row above still had empty columns — the large holes in the screenshots | both are ordinary cards now; the grid itself decides where they sit |
+| `repeat(auto-fit,minmax(250px,1fr))` | the column count changed at arbitrary widths, so nine cards could land 4+4+1 and leave three cells empty | an explicit count — **3 columns above 1100 px, 2 from 701–1099, 1 on a phone** — plus `grid-auto-flow:dense` and two "fill the last row" rules (`:last-child:nth-child(3n+1)` and `(3n+2)`) so a remainder of one or two cards fills its row instead of leaving holes |
+
+There was a fourth, hidden one: `applyWorkspace()` cleared `style.gridColumn` on
+every insight card — including in the Balanced layout, where no board exists — so
+the two wide cards **lost** their span on the first paint and the panel came out
+4+4+1. That is why the first screenshot (daily) shows narrow goal/trend cards
+while the later ones (weekly, monthly, re-rendered) show them wide. The clear now
+only touches spans the workspace itself set.
+
+### 2. The effect was running, but you could not see it
+
+The engine was working the whole time — a canvas existed, the rAF loop ran at
+30 fps, and the panel's reason line was empty (so not reduced-motion, not
+Animations: Off). What was wrong was **how much it painted and where**:
+
+| Cause | Fix |
+| --- | --- |
+| `fxCount()` produced **48 particles**, i.e. ~58 one-pixel streaks on a 1568 px screen — most of them behind the opaque cards that cover most of a dashboard | the field is now **110 particles** at density 100 (≈133 on a 1568×1000 screen), area-floored so a large display gets a real field and capped at 340 |
+| the rain streaks were 30–120 px long and 0.6–1.8 px wide | 40–170 px and 0.8–2.2 px — the scene reads at a glance |
+| the canvas sat at `z-index: 0` with `opacity: 0.9`, so it was painted under the ambient wash *and* dimmed a second time on top of the per-particle alpha | `z-index: 2` (above the ambient wash, still below the app column at 10), `opacity: 1`, and `mix-blend-mode: screen` so particles add light to the page |
+
+`fxCount()` also no longer throws when the canvas does not exist yet (the panel
+can ask for the number before the first effect runs).
+
+Coverage: **1677 assertions, 0 failures** — the round-43 suite **BJ** checks the
+grid rules, that no card carries an inline span after boot, that a Balanced
+dashboard never clears a span it did not set, that the field is ≥125 particles on
+a 1568×1000 screen, and that the canvas paints above the ambient layer without
+ever eating a click.
