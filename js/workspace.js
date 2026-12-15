@@ -190,16 +190,26 @@ function applyWorkspace(){
       const hidden = typeof isCardHidden === 'function' ? isCardHidden(w.id) : false;
       node.style.display = hidden ? 'none' : '';
       node.style.order = gridOn ? String(ws.order.indexOf(w.id)) : '';
+      /* Round 43: this used to clear the inline span of every insight card even
+         in Balanced mode, so the two wide cards lost their `grid-column:1/-1`
+         on the first paint and the panel came out 4+4+1 with three empty cells. */
       const span = ws.span[w.id];
-      node.style.gridColumn = (gridOn && span) ? 'span ' + Math.min(span, ws.cols) : '';
+      if(gridOn && span) node.style.gridColumn = 'span ' + Math.min(span, ws.cols);
+      else if(node.dataset.wsSpan) { node.style.gridColumn = ''; delete node.dataset.wsSpan; }
+      if(gridOn && span) node.dataset.wsSpan = '1';
       return;
     }
     const hidden = ws.hidden.indexOf(w.id) !== -1;
     node.style.display = hidden ? 'none' : '';
     if(w.kind === 'board'){
       node.style.order = gridOn ? String(ws.order.indexOf(w.id)) : '';
+      /* Round 43: this used to clear the inline span of every insight card even
+         in Balanced mode, so the two wide cards lost their `grid-column:1/-1`
+         on the first paint and the panel came out 4+4+1 with three empty cells. */
       const span = ws.span[w.id];
-      node.style.gridColumn = (gridOn && span) ? 'span ' + Math.min(span, ws.cols) : '';
+      if(gridOn && span) node.style.gridColumn = 'span ' + Math.min(span, ws.cols);
+      else if(node.dataset.wsSpan) { node.style.gridColumn = ''; delete node.dataset.wsSpan; }
+      if(gridOn && span) node.dataset.wsSpan = '1';
     }
   });
 
