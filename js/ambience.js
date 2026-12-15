@@ -7,8 +7,9 @@
      • AMBIENT_EFFECTS: 18 named scenes, each a set of parameters over the same
        particle/line renderer (plus three scenes that draw themselves).
      • Controls: effect, speed, density, opacity, colour and a frame cap (30/60).
-     • It never runs on a phone, in a hidden tab, under prefers-reduced-motion, or
-       when Animations is Off — the same rule the original rain already followed.
+     • It pauses in a hidden tab and never runs under prefers-reduced-motion or
+       when Animations is Off. Round 42 removed the old phone exclusion: an effect
+       you chose and saw confirmed has to run on the device in your hand.
      • The legacy rain canvas is switched off while another effect runs, so two
        canvases never paint at once.
 
@@ -148,7 +149,11 @@ function setFx(key, value){
       announceAppearanceDebounced('fx-'+key, 'Background effect '+(key==='speed'?'speed':key==='density'?'density':key==='opacity'?'opacity':'frame rate')+' updated.');
     }
   }
-  if(document.querySelector('[data-fx-root]')) renderFxStudio();
+  /* Round 42: rebuilding the panel on every input event killed the slider drag
+     under the user's finger (and the colour picker with it). Only discrete
+     choices repaint; sliders update the page they are previewing. */
+  const continuous = key === 'speed' || key === 'density' || key === 'opacity' || key === 'color';
+  if(!continuous && document.querySelector('[data-fx-root]')) renderFxStudio();
 }
 /* The four switches are body attributes, so the CSS can answer without any JS
    running during a hover or a completion. */
@@ -190,9 +195,11 @@ function fxAllowed(){
   if(preset === 'off') return false;
   if(document.body.dataset.anim === 'off' || document.body.dataset.anim === 'reduced') return false;
   try{
+    /* Round 42: phones are no longer excluded. An effect you chose and saw
+       confirmed has to actually run — a setting that is silently dropped on the
+       device you are holding reads as a broken control, not as a battery rule.
+       The frame rate default (30 fps) and the part count keep it cheap. */
     if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-    /* a phone never paints this: the same rule the rain already follows */
-    if(window.matchMedia && window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches) return false;
   }catch(e){}
   return true;
 }
@@ -441,7 +448,6 @@ function fxBlockReason(){
     if(fxPrefs().animPreset==='off') return 'Animations are Off, so no effect is drawn. Choose a preset above.';
     if(document.body.dataset.anim==='off' || document.body.dataset.anim==='reduced') return 'Animations are turned down in Settings → Accessibility.';
     if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'Your system asks for reduced motion, so no effect is drawn.';
-    if(window.matchMedia && window.matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches) return 'Background effects do not run on phones — that is deliberate, for battery and smoothness. Your choice is still saved and runs on a larger screen.';
   }catch(e){}
   return '';
 }
@@ -483,7 +489,7 @@ function fxPanelHTML(){
         '<label class="fx-toggle"><input type="checkbox" ' + (f[key] ? 'checked' : '') + ' onchange="setFx(' + jsArg(key) + ',this.checked)"> <span>' + escapeHtml(label) + '</span></label>').join('') +
     '</div>' +
     '<label class="fx-toggle"><input type="checkbox" ' + (f.celebrate ? 'checked' : '') + ' onchange="setFx(\'celebrate\',this.checked)"> <span>Confetti when a task is completed</span></label>' +
-    '<p class="fx-note">The effect is decoration: it never runs on a phone, in a background tab, when Animations is Off, or under reduced-motion. Switching it off releases the canvas and the animation frame.</p>' +
+    '<p class="fx-note">The effect is decoration: it pauses in a background tab and does not run when Animations is Off or under reduced-motion. Switching it off releases the canvas and the animation frame.</p>' +
   '</div>';
 }
 function renderFxStudio(){

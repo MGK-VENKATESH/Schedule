@@ -390,12 +390,13 @@ function contrastRatio(a,b){
 let _appAnnounceTimer=null;
 function announceAppearance(msg, opts){
   if(typeof toast!=='function') return;
-  if(typeof bootingQuietly==='function' && bootingQuietly()) return;
+  /* Round 42: no boot-quiet guard. Every caller is a gesture on a studio
+     control — setAppearance() itself never announces — so a change the user
+     made always gets its confirmation, including in the first second. */
   const o=Object.assign({type:'success'}, opts||{});
   try{ toast(msg, o.actionLabel, o.action, o); }catch(e){}
 }
 function announceAppearanceDebounced(key, msg, opts){
-  if(typeof bootingQuietly==='function' && bootingQuietly()) return;
   if(_appAnnounceTimer) clearTimeout(_appAnnounceTimer);
   _appAnnounceTimer=setTimeout(function(){ _appAnnounceTimer=null; announceAppearance(msg, Object.assign({id:key}, opts||{})); }, 650);
 }
@@ -774,8 +775,8 @@ function renderTexturesTab(){
       <label>Grain <input type="range" min="0" max="1" step="0.05" value="${s.textures.grain}" oninput="setAppearanceTexture('grain',this.value)" aria-label="Grain overlay"></label>
     </div>
     <div class="ap-tex-grid">${APPEARANCE_TEXTURES.map(([id,label])=>
-      `<button class="ap-tex" type="button" data-tex-page="${id}" onclick="setAppearanceTexture('page',${JSON.stringify(id)})" aria-label="Use the ${label} page texture">
-        <span class="ap-tex-swatch"></span><span class="ap-tex-name">${label}</span></button>`).join('')}</div>`;
+      `<button class="ap-tex${s.textures.page===id?' on':''}" type="button" data-tex-page="${escapeAttr(id)}" aria-pressed="${s.textures.page===id}" onclick="setAppearanceTexture('page','${escapeAttr(id)}')" aria-label="Use the ${escapeAttr(label)} page texture">
+        <span class="ap-tex-swatch"></span><span class="ap-tex-name">${escapeHtml(label)}</span></button>`).join('')}</div>`;
 }
 function setAppearanceTexture(which,val){
   const s=appearanceState();
@@ -795,7 +796,12 @@ function setAppearanceTexture(which,val){
     const pretty={page:'Background',card:'Card',widget:'Widget',nav:'Navigation'}[surface]||'Texture';
     announceAppearanceDebounced('tex-'+surface+'-'+which, pretty+' texture '+(which.endsWith('Scale')?'scale':'strength')+': '+Math.round(Number(tex[which])*100)+'%');
   }
-  renderAppearanceStudio(which&&(which.endsWith('Opacity')||which.endsWith('Scale')||which==='grain'));
+  /* Round 42: a range input used to rebuild the whole studio on every input
+     event, which destroyed the thumb under the finger — the slider looked dead.
+     Continuous controls now leave the DOM alone (the page behind the panel is
+     the feedback); discrete choices repaint so the selected state is visible. */
+  const live = which === 'grain' || which.endsWith('Opacity') || which.endsWith('Scale');
+  if(!live) renderAppearanceStudio(true);
 }
 
 function renderTypeTab(){
@@ -827,7 +833,9 @@ function setAppearanceType(key,val){
   else if(key==='head') announceAppearance('Heading font updated: '+fontLabel(APPEARANCE_HEAD_FONTS,type.head));
   else if(key==='weight') announceAppearance('Font weight updated: '+type.weight);
   else announceAppearanceDebounced('type-'+key, 'Typography updated: '+(key==='size'?'text size ':key==='leading'?'line height ':key==='tracking'?'letter spacing ':'heading scale ')+type[key]);
-  renderAppearanceStudio(key!=='family'&&key!=='head'&&key!=='weight');
+  /* select changes repaint (the chosen option must stay chosen); sliders do not
+     rebuild, because that would cancel the drag in progress */
+  if(key==='family'||key==='head'||key==='weight') renderAppearanceStudio(true);
 }
 
 function renderCardsTab(){
@@ -859,7 +867,7 @@ function setAppearanceCard(key,val){
   if(key==='preset'){const p=APPEARANCE_CARD_PRESETS.find(x=>x[0]===card.preset); announceAppearance('Card style applied: '+(p?p[1]:card.preset));}
   else if(key==='glass') announceAppearance('Glass blur '+(card.glass?'on':'off')+'.');
   else announceAppearanceDebounced('card-'+key, 'Card '+(key==='radius'?'corner radius':key==='padding'?'padding':key==='gap'?'spacing':key==='shadow'?'shadow':key==='border'?'border':'blur')+' updated.');
-  renderAppearanceStudio(key==='preset'||key==='glass');
+  if(key==='preset'||key==='glass') renderAppearanceStudio(true);
 }
 
 function renderIOTab(){
@@ -891,9 +899,16 @@ function renderAppearanceStudio(keepFocus){
     : appearanceTab==='type'?renderTypeTab()
     : appearanceTab==='cards'?renderCardsTab()
     : renderIOTab();
-  const focusId=keepFocus?(document.activeElement&&document.activeElement.id)||'': '';
+  const active=document.activeElement;
+  const focusLabel=keepFocus&&active&&active.getAttribute?active.getAttribute('aria-label')||'':'';
   hosts.forEach(function(host){ setHTML(host, appearanceTabsHTML()+`<div class="ap-body">${body}</div>`); });
-  if(focusId){ const el=document.getElementById(focusId); if(el&&el.focus) el.focus(); }
+  /* the studio controls have aria-labels, not ids, so the old focus restore
+     never found anything and a repaint threw the keyboard away */
+  if(focusLabel){
+    const sel='[data-ap-root] [aria-label="'+escapeAttr(focusLabel)+'"]';
+    const el=document.querySelector(sel);
+    if(el&&el.focus){ try{ el.focus({preventScroll:true}); }catch(e){ try{ el.focus(); }catch(e2){} } }
+  }
 }
 
 /* ── effects (Milestone 1b) ─────────────────────────────────────────────── */

@@ -72,9 +72,16 @@
 
 .ap-tex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;}
 .ap-tex{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:10px;cursor:pointer;font:inherit;
-  border:1px solid rgba(255,255,255,0.10);background:rgba(255,255,255,0.03);color:#bcd6ea;min-height:44px;}
-.ap-tex-swatch{display:block;height:38px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);
-  background-color:rgba(10,26,58,0.6);background-image:var(--app-tex-page);background-size:var(--app-tex-page-size);}
+  border:1px solid var(--app-border,rgba(255,255,255,0.10));background:var(--app-surface-2,rgba(255,255,255,0.03));
+  color:var(--app-text,#bcd6ea);min-height:44px;}
+.ap-tex:hover{border-color:var(--app-accent,#5ce8ff);}
+/* Round 42: a chosen texture had no selected state at all, so clicking one left
+   the grid looking untouched even when the page behind it had changed. */
+.ap-tex.on{border-color:var(--app-accent,#5ce8ff);
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--app-accent,#5ce8ff) 35%, transparent);}
+.ap-tex.on .ap-tex-name::after{content:" ✓";color:var(--app-accent,#5ce8ff);}
+.ap-tex-swatch{display:block;height:38px;border-radius:7px;border:1px solid var(--app-border,rgba(255,255,255,0.08));
+  background-color:var(--app-surface,rgba(10,26,58,0.6));background-image:var(--app-tex-page);background-size:var(--app-tex-page-size);}
 .ap-tex-name{font-size:10px;letter-spacing:0.4px;text-align:left;}
 
 .ap-list{display:flex;flex-direction:column;gap:8px;margin-top:8px;}

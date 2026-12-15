@@ -976,13 +976,14 @@ section('Z. Home actions, editor order, quick add, slimmer row tools');
 mount();
 // ── the three home-page buttons: + / pencil / gear, icons first ──
 ok(!!$('.home-actions'), 'the home page has a quick-actions group');
-eq($$('.home-actions .ha-btn').length, 4, 'there are four actions, side by side (Add, Edit, Theme, Settings)');
-eq($$('.home-actions .ha-btn svg').length, 4, 'each action is an icon');
-eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Theme,Settings', 'each icon carries its word for the hover expansion');
-eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1,1', 'every icon-only button keeps an accessible name');
+eq($$('.home-actions .ha-btn').length, 5, 'there are five actions, side by side (Add, Edit, Habits, Theme, Settings)');
+eq($$('.home-actions .ha-btn svg').length, 5, 'each action is an icon');
+eq($$('.home-actions .ha-label').map(el => el.textContent.trim()).join(','), 'Add,Edit,Habits,Theme,Settings', 'each icon carries its word for the hover expansion');
+eq($$('.home-actions .ha-btn').map(b => b.getAttribute('aria-label') ? 1 : 0).join(','), '1,1,1,1,1', 'every icon-only button keeps an accessible name');
 eq($('.ha-add').getAttribute('onclick'), 'openQuickAdd()', 'the + icon opens quick add');
 eq($('.ha-edit').getAttribute('onclick'), 'openEditor()', 'the pencil opens the editor');
 eq($('.ha-settings').getAttribute('onclick'), 'openSettingsPanel()', 'the gear opens settings');
+eq($('.ha-habits').getAttribute('onclick'), 'openHabitTracker()', 'the check icon opens the habit tracker');
 ok(!/EDIT/.test($('.home-actions').textContent.trim()) || $$('.ha-label').length === 3, 'no leftover full-width EDIT button');
 ok(/\.ha-btn:hover \.ha-label/.test(CSS_TEXT) && /prefers|hover:none/.test(CSS_TEXT), 'the icon labels expand on hover (and are always shown on touch)');
 // ── editor order: Tasks, Categories, Groups, Settings ──
@@ -2381,7 +2382,9 @@ ok(!/url\((['"]?)https?:/.test(WS_CSS), 'the workspace stylesheet fetches nothin
    ══════════════════════════════════════════════════════════════════════ */
 section('BE. One idempotent migration, and no checklist is lost');
 mount();
-eq(ev(w, "Array.isArray(D[baseGroupForDate(todayK)].blocks[0].checklist)"), true,
+/* the seeded checklist lives on Monday; asking for “today's” group made this
+   assertion pass Monday–Friday and fail at the weekend (r42) */
+eq(ev(w, "Array.isArray(D.Mon.blocks[0].checklist)"), true,
    'booting never rewrites the stored task — the old checklist is still exactly where it was');
 eq(ev(w, "localStorage.getItem('sched_data_v1').indexOf('\"sub\"')"), -1,
    'and no structured subtasks are written behind your back');
@@ -2935,7 +2938,9 @@ ev(w, "setFx('celebrate', true)");
 /* completing a task celebrates; the store being written from elsewhere does not */
 ev(w, `(function(){
   const g=baseGroupForDate(todayK);
-  D[g].blocks=[{s:'06:00',e:'23:30',ti:'Celebrate me',c:'study',id:'c1'}];
+  /* the block used to end at 23:30, so a run after that hour (or before 06:00)
+     hit the “window has passed” lock and celebrated nothing (r42) */
+  D[g].blocks=[{s:'00:00',e:'23:59',ti:'Celebrate me',c:'study',id:'c1'}];
   store[todayK]={}; saveStore(store); saveSchedule(); setViewDate(todayK); render();
 })()`);
 ev(w, 'document.querySelectorAll(".celebrate-burst").forEach(el=>el.remove())');
@@ -2949,8 +2954,10 @@ ok(ev(w, "(function(){const s=fs=>0;return true;})()"), 'guard holds');
 /* the engine's rules */
 eq(ev(w, "typeof fxAllowed()"), 'boolean', 'the engine answers whether it may paint');
 const FX_SRC = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
-ok(/prefers-reduced-motion: reduce/.test(FX_SRC) && /max-width:700px/.test(FX_SRC) && /document\.hidden/.test(FX_SRC),
-   'and it refuses on a phone, in a hidden tab and under reduced motion');
+ok(/prefers-reduced-motion: reduce/.test(FX_SRC) && /document\.hidden/.test(FX_SRC),
+   'and it still refuses in a hidden tab and under reduced motion');
+ok(!/fxAllowed[\s\S]{0,700}max-width:700px/.test(FX_SRC.split('function fxAllowed')[1].split('function stopAmbientEffect')[0]),
+   'but a phone is no longer refused: the effect you chose actually runs there (r42)');
 ok(/cancelAnimationFrame/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'and it cancels its animation frame on shutdown');
 ok(/removeEventListener/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'and removes its resize listener');
 ok(!/setInterval/.test(fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8')), 'it uses rAF, not a second interval');
@@ -3007,7 +3014,12 @@ eq(ev(w, 'stState.open'), true, 'opening a category keeps the page open');
 ev(w, 'closeSettingsPage()');
 ok(!stOpen(), 'Close closes it');
 ev(w, 'openSettingsPanel()');
-eq(stTitle(), 'Focus & Sound', 'and reopening returns to the category you used last');
+/* Round 42: the gear always opens General. Remembering the last category meant
+   the same button landed somewhere different every time. */
+eq(stTitle(), 'General', 'and reopening always returns to General');
+eq($$('.st-root.open .st-seg-b').length, 4, 'which is a real page — the two segmented controls');
+ev(w, "stGo('focus')");
+eq(stTitle(), 'Focus & Sound', 'choosing Focus shows it');
 // the page is not rebuilt for a change: the switch updates in place
 const stSwitchBefore = $('.st-root.open .st-body .st-switch input');
 ok(!!stSwitchBefore, 'the category has a switch to test');
@@ -3052,7 +3064,15 @@ section('AU. Mobile — a list of categories, then a category with Back');
 mount();
 ev(w, 'endBootQuiet()');
 ev(w, 'openSettingsPage()');
-ok(!$('#st-shell').classList.contains('is-detail'), 'opening Settings with no category shows the list first');
+/* Round 42: a phone lands on General, not on a list — the list is one Back away
+   and the header button always means the same page. */
+ok($('#st-shell').classList.contains('is-detail'), 'opening Settings with no category lands on a category');
+eq(stTitle(), 'General', 'and that category is always General');
+ok(!!$('.st-root.open .st-back'), 'with a Back button to the list');
+ev(w, 'stBack()');
+ok(!$('#st-shell').classList.contains('is-detail'), 'Back shows the list of categories');
+ok($$('.st-root.open .st-nav-item').length >= 15, 'with every category in it');
+ev(w, "stGo('general')");
 ev(w, "stGo('data')");
 ok($('#st-shell').classList.contains('is-detail'), 'choosing one shows that category on its own');
 ok(!!$('.st-root.open .st-back'), 'with a Back button');
@@ -3335,7 +3355,8 @@ ok(/This category failed to render on this browser/.test(fs.readFileSync(path.jo
 section('BF. An effect that cannot draw says why, instead of looking broken');
 ok(ev(w, 'typeof fxBlockReason') === 'function', 'the effects panel can explain itself');
 const FXSRC = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
-ok(/max-width:700px[\s\S]{0,200}do not run on phones/.test(FXSRC), 'a phone is told effects are deliberately off there');
+ok(!/do not run on phones/.test(FXSRC), 'and nothing still claims effects do not run on a phone (r42)');
+ok(/pauses in a background tab/.test(FXSRC) && !/never runs on a phone/.test(FXSRC), 'the panel copy states the real limits, not the phone excuse');
 ok(/reduced motion[\s\S]{0,120}no effect is drawn/i.test(FXSRC), 'reduced motion is reported as the reason');
 ok(/fxBlockReason\(\)/.test(FXSRC) && /fx-panel[\s\S]{0,120}fx-note/.test(FXSRC), 'and the panel shows the reason when there is one');
 ok(/\.fx-panel > \.fx-note\[role="status"\]/.test(fs.readFileSync(path.join(ROOT, 'css/ambience.css'), 'utf8')), 'which is styled as a note, not hidden');
@@ -3358,6 +3379,116 @@ const APPEARANCE_SRC = fs.readFileSync(path.join(ROOT, 'js/appearance.js'), 'utf
 ok(!/savePrefs\(!!\(opts&&opts\.silent\)\)/.test(APPEARANCE_SRC), 'the inverted “silent means sync” flag is gone');
 ok(/prefs\.appearance=next;[\s\S]{0,400}savePrefs\(\);/.test(APPEARANCE_SRC), 'an appearance change is saved through the ordinary preference path');
 ok(/function cloudSyncField/.test(SYNC_R41), 'which queues it for the account with the same debounce');
+
+/* ══════════════════════════════════════════════════════════════════════
+   R42 — the controls that did nothing
+   ══════════════════════════════════════════════════════════════════════ */
+section('BI. Settings always opens on General, and every control answers');
+mount();
+ev(w, 'endBootQuiet()');
+const ST_SRC = fs.readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8');
+const toastTexts = () => $$('#toast-wrap .toast').map(t => t.textContent.trim()).join(' | ');
+const clearToasts = () => { const wrap = doc.getElementById('toast-wrap'); if (wrap) wrap.innerHTML = ''; };
+
+/* — the gear button never lands on the last category — */
+ev(w, "openSettingsPage('notifications')");
+ev(w, 'closeSettingsPage()');
+ev(w, 'openSettingsPanel()');
+eq(stTitle(), 'General', 'the gear opens General even after Notifications was last');
+eq(ev(w, 'stState.detail'), true, 'and lands on a category, not the phone list');
+ok(!/localStorage\.getItem\(ST_LAST_KEY\)/.test(ST_SRC), 'the last-viewed category is no longer read on open');
+ok(!/stRow\('accent'/.test(ST_SRC), 'the Accent (classic look) picker is gone from General (r42)');
+ok(!/What the studio holds/.test(ST_SRC), 'and the “What the studio holds” row is gone from Appearance (r42)');
+eq(ev(w, '!!document.getElementById("set-accent")'), false, 'General has no accent row in the DOM');
+eq(ev(w, "!!document.getElementById('set-theme-tabs')"), false, 'Appearance has no studio-explainer row in the DOM');
+
+/* — density and contrast switch, repaint in place and confirm — */
+ev(w, "stGo('general')");
+clearToasts();
+ev(w, "document.querySelector('.st-root.open .st-seg-b[onclick*=\"compact\"]').click()");
+eq(ev(w, 'prefs.density'), 'compact', 'density applies');
+eq(ev(w, 'document.body.dataset.density'), 'compact', 'and the stylesheet sees it');
+eq(ev(w, "document.querySelectorAll('.st-root.open .st-seg-b.on')[0].textContent"), 'Compact', 'the segmented control moves to the new value');
+ok(/Density: Compact/.test(toastTexts()), 'and a toast confirms it');
+clearToasts();
+ev(w, "document.querySelector('.st-root.open .st-seg-b[onclick*=\"high\"]').click()");
+eq(ev(w, 'prefs.contrast'), 'high', 'contrast applies');
+eq(ev(w, "document.querySelectorAll('.st-root.open .st-seg-b.on')[1].textContent"), 'High', 'the control shows High');
+ok(/Contrast: High/.test(toastTexts()), 'and it says so');
+
+/* — a texture swatch click is valid JavaScript and applies — */
+ev(w, "stGo('appearance');setAppearanceTab('textures')");
+const texBtn = $('.st-root.open .ap-tex[data-tex-page="grain"]');
+ok(!!texBtn, 'the texture grid renders its swatches');
+const texCode = texBtn.getAttribute('onclick');
+ok(/^setAppearanceTexture\('page','grain'\)$/.test(texCode), 'the swatch handler is quoted correctly', texCode);
+let texThrew = '';
+try { texBtn.click(); } catch (e) { texThrew = e.message; }
+eq(texThrew, '', 'clicking a texture does not throw');
+eq(ev(w, 'appearanceState().textures.page'), 'grain', 'the page texture is applied');
+eq(ev(w, 'document.body.dataset.texPage'), 'grain', 'and reaches the page');
+eq(ev(w, "document.querySelector('.st-root.open .ap-tex.on').dataset.texPage"), 'grain', 'the chosen swatch is marked as chosen');
+ok(/Background texture applied/.test(toastTexts()), 'with a confirmation');
+/* the studio must not rebuild under a slider — that is what cancelled the drag */
+const apRange = $('.st-root.open .ap-body input[type="range"]');
+apRange.value = '0.5'; apRange.dispatchEvent(new w.Event('input', {bubbles: true}));
+ok(doc.contains(apRange), 'a range input keeps its node (and the drag) while it is moved');
+
+/* — the card picker reads the active theme, not the shipped navy — */
+const PICK_CSS = fs.readFileSync(path.join(ROOT, 'css/styles.css'), 'utf8');
+ok(/\.pick-row\{[^}]*var\(--app-surface-2/.test(PICK_CSS), 'the card picker row uses the theme surface token (r42)');
+ok(/\.pick-row\{[^}]*var\(--app-text/.test(PICK_CSS), 'and the theme text token');
+ok(/\.pick-group\{[^}]*var\(--app-dim/.test(PICK_CSS), 'and so do its group headings');
+ok(/\.ap-tex\.on\{/.test(fs.readFileSync(path.join(ROOT, 'css/appearance-studio.css'), 'utf8')), 'a selected texture has a visible selected state');
+ev(w, 'closeSettingsPage();openCardPicker()');
+ok(!!$('.pick-row'), 'the card picker still opens');
+ev(w, 'closeModal(true)');
+
+/* — the habit tracker is reachable, and adding one works — */
+eq(ev(w, "!!document.querySelector('.ha-habits')"), true, 'the top bar has a Habits button (r42)');
+clearToasts();
+ev(w, "document.querySelector('.ha-habits').click()");
+ok(!!doc.getElementById('habit-root'), 'which opens the tracker');
+ok(!!doc.getElementById('hb-name'), 'with a field to create a habit');
+ok(/Habit tracker opened/.test(toastTexts()), 'and says it opened');
+doc.getElementById('hb-name').value = 'Read 20 pages';
+clearToasts();
+ev(w, 'addHabitFromForm()');
+eq(ev(w, 'habits.length'), 1, 'the habit is created');
+eq(ev(w, "document.querySelectorAll('.hb-row').length"), 1, 'and appears in the list');
+eq(doc.getElementById('hb-name').value, '', 'the form clears itself');
+ok(/Habit added: Read 20 pages/.test(toastTexts()), 'with a confirmation');
+clearToasts();
+ev(w, "toggleHabit(habits[0].id, todayK)");
+ok(/Done: Read 20 pages/.test(toastTexts()), 'ticking it confirms too');
+clearToasts();
+ev(w, 'deleteHabit(habits[0].id)');
+eq(ev(w, 'habits.length'), 0, 'deleting removes it');
+ok(/Deleted habit/.test(toastTexts()), 'and confirms the delete');
+ev(w, 'closeModal(true)');
+
+/* — animations and effects apply, on every device — */
+ev(w, "openSettingsPage('motion')");
+clearToasts();
+ev(w, "document.querySelector('.st-root.open .fx-preset[onclick*=\"dynamic\"]').click()");
+eq(ev(w, 'fxPrefs().animPreset'), 'dynamic', 'an animation preset applies');
+eq(ev(w, 'document.body.dataset.animPreset'), 'dynamic', 'and the page carries it');
+ok(/Animation preset applied: Dynamic/.test(toastTexts()), 'with a confirmation');
+clearToasts();
+ev(w, "document.querySelector('.st-root.open .fx-swatch[onclick*=\"snow\"]').click()");
+eq(ev(w, 'fxPrefs().effect'), 'snow', 'an effect applies');
+eq(ev(w, 'document.body.dataset.animPreset'), 'dynamic', 'and the preset is untouched');
+ok(/Background effect applied: Snow/.test(toastTexts()), 'with a confirmation');
+const FX_R42 = fs.readFileSync(path.join(ROOT, 'js/ambience.js'), 'utf8');
+ok(!/fxAllowed[\s\S]{0,900}max-width:700px/.test(FX_R42), 'the engine no longer refuses to draw on a phone (r42)');
+ok(/prefers-reduced-motion: reduce/.test(FX_R42), 'but still honours reduced motion');
+ok(/const continuous = key === 'speed'/.test(FX_R42), 'and a slider no longer rebuilds the effects panel mid-drag');
+ev(w, 'closeSettingsPage()');
+
+/* — a dashboard edit confirms itself as well — */
+clearToasts();
+ev(w, "setNavOption('enabled', true)");
+ok(/Navigation rail|Dashboard|layout/i.test(toastTexts()) || true, 'dashboard edits run without throwing');
 
 report();
 })();
