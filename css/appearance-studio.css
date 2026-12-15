@@ -174,3 +174,15 @@
 .ap-pv-heat { display: flex; gap: 2px; align-items: center; }
 .ap-pv-heat i { display: block; width: 5px; height: 5px; border-radius: 1px; }
 .ap-theme.on .ap-preview { box-shadow: inset 0 0 0 1px currentColor; }
+
+/* Round 47 — saving colour edits onto the theme you are using.
+   Two destinations are offered side by side: keep them in this theme, or make a
+   copy. The primary one is the first, so it reads as the default action. */
+.ap-save-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding-top:4px;border-top:1px solid rgba(255,255,255,0.08);}
+.ap-save-current{border-color:var(--app-accent,#5ce8ff);color:var(--app-accent,#5ce8ff);background:color-mix(in srgb,var(--app-accent,#5ce8ff) 12%,transparent);}
+.ap-save-current:hover,.ap-save-current:focus-visible{background:color-mix(in srgb,var(--app-accent,#5ce8ff) 22%,transparent);}
+body[data-appearance="themed"] .ap-save-current{border-width:var(--app-border-w);}
+.ap-label-sub{text-transform:none;letter-spacing:0;color:#6a8aaa;font-size:10.5px;}
+.ap-hint.ap-saved-note{color:var(--app-accent,#5ce8ff);display:flex;gap:6px;align-items:center;}
+.ap-hint.ap-saved-note::before{content:"●";font-size:8px;}
+.ap-hint.ap-warn-note{color:var(--app-warn,#e7b25f);}

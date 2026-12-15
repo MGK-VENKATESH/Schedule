@@ -3990,6 +3990,87 @@ const R46_SYNC_SRC = fs.readFileSync(path.join(ROOT, 'js/storage-sync.js'), 'utf
 ok(/addEventListener\('storage'/.test(R46_SYNC_SRC), 'another tab\'s write is listened for (audit 2)');
 
 
+/* ── R47 ── */
+/* ══════════════════════════════════════════════════════════════════════
+   R47 — colour edits can be saved onto the theme you are using
+   ══════════════════════════════════════════════════════════════════════ */
+section('CJ. A colour edit can be saved into the current theme (r47)');
+ev(w, "closeModal(true)");
+ev(w, "setTheme('deep-space'); openSettingsPage('appearance'); setAppearanceTab('colours')");
+eq(ev(w, 'appearanceState().theme'), 'deep-space', 'Deep Space is the theme in use');
+eq(ev(w, 'appearanceDraft.themeId'), 'deep-space', 'the draft knows which theme it belongs to');
+eq(ev(w, 'appearanceDraft.slot'), 'c', 'and which palette of it you are looking at');
+const saveBtn47 = $('#ap-save-theme');
+ok(!!saveBtn47, 'there is a “save to this theme” button');
+eq(saveBtn47.textContent.trim(), 'Save to “Deep Space”', 'named after the theme you are using');
+ok(!!$('#ap-save-new'), 'and “Save as a new theme” is still there for a copy');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-accent')"), '#7d8cff', 'the theme starts on its own accent');
+eq(ev(w, "appearanceDraftColour('accent','#ff2d55'); document.documentElement.style.getPropertyValue('--app-accent')"), '#7d8cff',
+   'editing a colour is a draft — the page is not repainted yet');
+eq(ev(w, 'appearanceDraft.c.accent'), '#ff2d55', 'but the draft holds the new colour');
+$('#ap-save-theme').click();
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-accent')"), '#ff2d55', 'saving applies it immediately');
+eq(ev(w, 'appearanceState().theme'), 'deep-space', 'and you stay on the same theme');
+eq(ev(w, "themeHasSavedEdits('deep-space')"), true, 'the theme now carries a saved edit');
+eq(ev(w, "themeById('deep-space').c.accent"), '#ff2d55', 'which every reader of that theme sees');
+ok(!!ev(w, 'prefs.appearance.edits') && /ff2d55/.test(w.localStorage.getItem('sched_prefs_v1')), 'and it is written to the saved preferences');
+ok(/Saved to “Deep Space”/.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'the toast says which theme it went into',
+   $$('#toast-wrap .toast').map(t => t.textContent).join(' | '));
+ok(!!$('#ap-saved-note'), 'the panel says the theme already has your colours');
+ok(!!$('#ap-revert-theme'), 'and offers a way back');
+eq(ev(w, 'appearanceDraft.c.accent'), '#ff2d55', 'a fresh draft starts from the saved colours, not the preset');
+ok(/your colours/.test(ev(w, "themeCardHTML(themeById('deep-space'))")), 'the theme card in the grid says so too');
+
+/* the actual complaint: it must not go back to the original after a reload */
+const prefsAfterSave = JSON.parse(w.localStorage.getItem('sched_prefs_v1'));
+const d47 = boot({ seed: { sched_prefs_v1: prefsAfterSave } });
+const w47 = d47.window;
+await new Promise(r => setTimeout(r, 1500));
+eq(w47.document.documentElement.style.getPropertyValue('--app-accent'), '#ff2d55', 'after a reload the saved colours are what the page shows');
+eq(w47.eval('appearanceState().theme'), 'deep-space', 'on the same theme');
+eq(w47.eval("themeHasSavedEdits('deep-space')"), true, 'with the edit still saved');
+eq(w47.eval("resolveAppearanceTheme().palette.accent"), '#ff2d55', 'and resolved into the live palette');
+w47.eval("openSettingsPage('appearance'); setAppearanceTab('colours')");
+eq(w47.eval('appearanceDraft.c.accent'), '#ff2d55', 'the Colours tab reopens showing your colours, not the preset');
+ok(!!w47.document.getElementById('ap-revert-theme'), 'with the revert button');
+eq(w47.eval("themeById('midnight-aurora').c.accent"), '#5ce8ff', 'and no other theme was touched');
+w47.close();
+
+/* revert puts the preset back */
+ev(w, 'revertCurrentThemeEdits()');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-accent')"), '#7d8cff', 'reverting restores the original colours');
+eq(ev(w, "themeHasSavedEdits('deep-space')"), false, 'and forgets the edit');
+eq(ev(w, "Object.keys(prefs.appearance.edits||{}).length"), 0, 'the edits map is empty again');
+
+section('CK. Saving into one of your own themes, and the legacy guard (r47)');
+ev(w, "appearanceDraft={name:'My Test Theme', c:Object.assign({}, resolveAppearanceTheme().palette), slot:'c', themeId:appearanceState().theme}; saveAppearanceDraft()");
+const ownId = ev(w, 'appearanceState().theme');
+ok(/^custom-/.test(ownId), 'a new theme is created and applied');
+ev(w, "setAppearanceTab('colours'); appearanceDraftColour('accent','#00ff88')");
+$('#ap-save-theme').click();
+eq(ev(w, "(appearanceState().custom||[]).find(t=>t.id===appearanceState().theme).c.accent"), '#00ff88', 'saving into your own theme edits it in place');
+eq(ev(w, "themeHasSavedEdits('" + ownId + "')"), false, 'without needing a preset override');
+eq(ev(w, "document.documentElement.style.getPropertyValue('--app-accent')"), '#00ff88', 'and the page shows it');
+ev(w, "setTheme('legacy'); setAppearanceTab('colours')");
+eq(!!$('#ap-save-theme'), false, 'Legacy offers no “save to this theme”, because it applies no colours of its own');
+ok(/applies no colours of its own/.test($('.ap-body').textContent), 'and says why');
+doc.getElementById('toast-wrap').innerHTML = '';
+eq(ev(w, "saveAppearanceDraftToTheme()"), false, 'the function refuses it too');
+ok(/save these as a new theme/i.test($$('#toast-wrap .toast').map(t => t.textContent).join(' ')), 'with a message that says what to do instead');
+
+section('CL. Pinned chart colours reach the page (r47)');
+ev(w, `(function(){
+  const s=appearanceState();
+  const t=(s.custom||[])[0];
+  if(t){ setAppearance({custom:(s.custom||[]).map(x=>x.id===t.id?Object.assign({},x,{viz:{chart1:'#ff0000',chart2:'#00ff00'}}):x), theme:t.id}); }
+})()`);
+eq(ev(w, "document.body.style.getPropertyValue('--app-chart-1')"), '#ff0000', 'a custom theme’s pinned chart colour is applied (it was read from the wrong object)');
+eq(ev(w, "document.body.style.getPropertyValue('--app-chart-2')"), '#00ff00', 'and the second series too');
+ev(w, "setTheme('deep-space')");
+eq(ev(w, "document.body.style.getPropertyValue('--app-chart-1')"), '', 'and a theme without pins hands the charts back to the accent');
+ev(w, 'closeSettingsPage()');
+
+
 report();
 })();
 
