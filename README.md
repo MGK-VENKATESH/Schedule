@@ -1095,3 +1095,48 @@ effect and ring unchanged, canvas previewing), clicks it (saved, ring, toast and
 the *Motion in use* field all update), leaves the tile and confirms the choice is
 still there, hovers a second tile, and checks the field follows a preset change
 and the Off preset's sentence.
+
+---
+
+## 18. Round 45 — one frame per control, and pickers you can see before you choose
+
+### 1. Two outlines on Day/Week/Calendar and on both search fields
+
+The themed layer (`body[data-appearance="themed"]`, i.e. *every* theme) styles
+"controls" as a list: `.tab, .dbar-btn, .dbar-nav, .vs-btn, .mini-tool, …` each get
+`border: var(--app-border-w) solid var(--app-border)` and their own radius.
+
+Two of those were not loose controls:
+
+| Element | Why it doubled | Fix |
+| --- | --- | --- |
+| `.vs-btn` (Day / Week / Calendar) | it is one segment **inside** `.view-switch`, which already draws a border — so each segment drew its own outline and radius inside the wrapper's | `.vs-btn` removed from the list; `.view-switch` draws the single frame, the segments only fill (and the pressed one is a fill, not an outline) |
+| `#task-search` (dashboard) and `.st-search input` (Settings) | the wrapper (`border`, radius, surface) frames the field; the generic themed `input:not(…)` rule then gave the `<input>` its own border, radius and surface **inside** that frame | `.search-wrap input` and `.st-search input` are reset to `border:0; background:transparent; radius:0`, and the wrapper's `:focus-within` shows the accent |
+
+Because both rules live in the theme-agnostic themed layer, the fix covers every
+theme at once — the defect was never in the palettes.
+
+Verified by loading the real `styles.css` + `themes.css` into a document, setting
+`data-appearance="themed"` and reading the cascade: `.vs-btn` border `1px → 0px`,
+radius `11px → 0px`, search `<input>` border `1px → 0px`, background
+`rgba(10,26,58,.92) → transparent`, while the wrapper keeps its single `1px`.
+
+### 2. Cards and Typography are preview pickers now
+
+Both tabs used `<select>` menus: the only way to see a card style or a font was to
+apply it and look at the page. They now use the same pattern as the texture
+swatches and the motion swatches — a picture, a name, a ringed chosen state:
+
+* **Cards** — eight tiles, each drawing a real 78 % demonstration card with that
+  style's radius, surface, border and shadow (glass even blurs). Clicking applies
+  it, the ring moves, and *"Card style applied: Outlined."* confirms it. The glass
+  toggle and the six shape sliders are unchanged.
+* **Typography** — 14 body-family tiles **set in their own face**, 5 heading tiles
+  drawn in the stack they would apply, and 5 weight tiles drawn at 300–700 in the
+  body family you have chosen. Every click applies, repaints the ring and toasts
+  *"Typography updated: Poppins."* / *"Font weight updated: 700."*
+
+Coverage: **1745 assertions, 0 failures** — suite **BL** checks the selector rules,
+the computed border widths before/after under a theme, the eight distinct card
+demos, the tile counts (14 / 5 / 5), the ring and the toast after each click, and
+that no typography dropdown is left.

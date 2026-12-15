@@ -279,7 +279,6 @@ body[data-appearance="themed"] a { color: var(--app-accent); }
 body[data-appearance="themed"] .tab,
 body[data-appearance="themed"] .dbar-btn,
 body[data-appearance="themed"] .dbar-nav,
-body[data-appearance="themed"] .vs-btn,
 body[data-appearance="themed"] .mini-tool,
 body[data-appearance="themed"] .ed-mini-btn,
 body[data-appearance="themed"] .filter-bar .clear-filter {
@@ -305,13 +304,43 @@ body[data-appearance="themed"] .ha-btn.ha-add {
 
 body[data-appearance="themed"] .tab.on,
 body[data-appearance="themed"] .tab[aria-pressed="true"],
-body[data-appearance="themed"] .vs-btn[aria-pressed="true"],
 body[data-appearance="themed"] .insight-tab[aria-pressed="true"] {
   background: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface-2));
   border-color: var(--app-accent);
   color: var(--app-accent);
   box-shadow: none;
 }
+
+/* ── the segmented view switch (Day | Week | Calendar) ─────────────────────
+   Round 45: .vs-btn used to sit in the list above, so every button in the group
+   painted its own border and radius INSIDE the group's own border. That is the
+   two concentric outlines the user saw on Day/Week/Calendar under a theme — and
+   it happened in every theme, because the rule is theme-agnostic.
+   One control, one frame: the wrapper draws it, the buttons only fill. */
+body[data-appearance="themed"] .view-switch {
+  background: var(--app-surface-2);
+  border: var(--app-border-w) solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  box-shadow: none;
+  padding: 0;
+  overflow: hidden;
+}
+body[data-appearance="themed"] .vs-btn {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--app-dim);
+}
+body[data-appearance="themed"] .vs-btn:hover { color: var(--app-text); background: color-mix(in srgb, var(--app-accent) 10%, transparent); }
+body[data-appearance="themed"] .vs-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--app-accent) 18%, var(--app-surface-2));
+  color: var(--app-accent);
+  border: 0;
+  box-shadow: none;
+}
+/* a second, inner outline drawn by box-shadow would look just as doubled */
+body[data-appearance="themed"] .vs-btn:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
 
 /* inputs, selects, textareas — including the ones inside dialogs */
 body[data-appearance="themed"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
@@ -322,6 +351,22 @@ body[data-appearance="themed"] textarea {
   border-radius: var(--app-radius-sm);
   color: var(--app-text);
 }
+
+/* Round 45: same defect on every field that lives inside a bordered wrapper —
+   the dashboard search and the Settings search. The generic rule above gave the
+   <input> its own border, radius and surface inside the wrapper's border, which
+   read as two rounded outlines. A composite control owns its frame. */
+body[data-appearance="themed"] .search-wrap input,
+body[data-appearance="themed"] .st-search input {
+  border: 0 !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  outline: none;
+}
+body[data-appearance="themed"] .search-wrap:focus-within,
+body[data-appearance="themed"] .st-search:focus-within { border-color: var(--app-accent); }
 
 body[data-appearance="themed"] input::placeholder,
 body[data-appearance="themed"] textarea::placeholder { color: var(--app-dim); }
