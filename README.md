@@ -546,12 +546,14 @@ Lightning, Confetti drift, Bokeh, Glyph fade and None. Speed, density, opacity,
 colour and a 30/60 fps cap are all adjustable, and the choice lives in the
 Effects tab of the Appearance Studio.
 
-It is decoration, so it obeys the same rules the old rain did — and the ones a
-phone needs: it never paints on a phone (≤700 px or a coarse pointer), in a
-background tab, under `prefers-reduced-motion`, or while Animations is Off.
-Switching an effect off cancels the animation frame, removes the resize listener
-and takes the canvas out of the DOM; the legacy rain canvas is switched off while
-another effect runs, so two canvases never paint at once.
+It is decoration, so it obeys the same rules the old rain did: it pauses in a
+background tab, does not run under `prefers-reduced-motion` or while Animations
+is Off. Round 42 removed the old phone exclusion — an effect you chose and were
+told had been applied has to run on the device in your hand, and 30 fps plus the
+part cap keep it cheap. Switching an effect off cancels the animation frame,
+removes the resize listener and takes the canvas out of the DOM; the legacy rain
+canvas is switched off while another effect runs, so two canvases never paint at
+once.
 
 **Animation presets** (Off / Subtle / Balanced / Dynamic / Custom) set the
 app-wide timing variables the theme layer reads, so the whole interface slows
@@ -568,8 +570,9 @@ directly, and the burst is only reachable from the completion action itself.
 ## 7. Habits and focus modes (Milestone 3)
 
 
-**Habit Tracker** — its own page (Settings → Habit tracker, the nav rail, or the
-command palette), its own store (`sched_habits_v1`, synced as the `habits` field)
+**Habit Tracker** — its own page (**Habits** in the top bar, Settings → General →
+Habit tracker, the nav rail, or the command palette), its own store
+(`sched_habits_v1`, synced as the `habits` field)
 and its own streak. A habit has days of the week, an icon and a per-day target,
 plus a seven-day strip and a today button. A habit is *not* a task: it has no
 time slot and never counts toward the task streak, so nothing is counted twice.
@@ -959,3 +962,40 @@ Everything above is covered by the round-41 suites **BB–BH**: a real reload (t
 second page boots from the exact bytes the first one stored), the same settings
 after an unrelated preference change, the cloud shape, the queued-write window,
 a browser with no `Notification`, the canvas guard and the effects-panel notice.
+
+---
+
+## 15. Round 42 — the controls that did nothing
+
+Reported: textures, cards and animations could not be selected at all, Settings
+reopened on whatever category was last used, density and contrast "did not
+switch", a chosen effect never ran on the phone, the card picker ignored the
+active theme, "Customise cards" was in the shipped navy, there was no habit
+tracker anywhere, and almost nothing confirmed that it had saved.
+
+Every one of those is a real defect. Two of them were single-line bugs with a
+large blast radius; the rest were missing feedback, so a working control looked
+dead. All ten are fixed and the round-42 suite (**BI**) holds each one.
+
+| # | Symptom | Cause | Fix |
+| --- | --- | --- | --- |
+| 1 | Every texture swatch was unclickable — the click did nothing and the console showed `SyntaxError: Unexpected token '}'` | the handler was built as `onclick="setAppearanceTexture('page',${JSON.stringify(id)})"`, so the double quotes inside `JSON.stringify` closed the HTML attribute and the browser saw `setAppearanceTexture('page',` | the id is interpolated as a single-quoted, attribute-escaped argument; the chosen swatch now also carries `.on`, `aria-pressed` and a ✓ |
+| 2 | Every slider in the Appearance Studio (texture strength/scale, type size, radius, padding, shadow…) moved one step and then jumped back; the keyboard was thrown to the body after each select | `setAppearanceTexture/Type/Card` re-rendered the whole tab on **every** `input` event, destroying the thumb under the finger, and the focus restore looked for an `id` that none of the controls have | continuous controls never rebuild the DOM (the page behind the panel is the feedback); discrete ones repaint and focus is restored by `aria-label` |
+| 3 | The speed/density/opacity/colour controls in Animations & Effects had the same one-step-then-stop behaviour | `setFx()` called `renderFxStudio()` unconditionally | only discrete changes (effect, frame cap, colour-follow, celebrations, the four switches, preset) repaint the panel |
+| 4 | Settings always reopened on the category you looked at last (usually Notifications), from every entry point | `openSettingsPage()` fell back to `localStorage['scheduler.settings.section']` | with no explicit section it is always **General**, and every open lands on a category, never the phone list; the list is one Back away |
+| 5 | Density and Contrast saved the value but the segmented control stayed on the old option, with no message — it read as a toggle that does nothing | the setters called `setPref()` only; nothing repainted the page and nothing spoke | `stApply()` = save + repaint in place (scroll kept) + toast; used by density, contrast, text size, streak freeze, navigation, focus preset and the dashboard order |
+| 6 | "Accent (classic look)" duplicated what a theme already owns | — | removed from Settings → General; a theme (or the studio's Colours tab) is the single source of accent |
+| 7 | "What the studio holds" was an explanation row in Settings → Appearance | — | removed |
+| 8 | There was no habit tracker to find: `openHabitTracker()` existed but only the command palette and the workspace viewer called it | no visible entry point | a **Habits** button in the top bar (next to Theme), a Habits row in Settings → General, a clearer empty state, and a confirmation for opening, adding, ticking and deleting |
+| 9 | A background effect chosen on a phone was confirmed and then never drawn, so the setting looked broken | `fxAllowed()` refused every viewport under 700 px or any coarse pointer | the phone exclusion is gone (30 fps and the part cap keep it cheap); reduced motion, a hidden tab and Animations: Off still stop it, and the panel still says which applies |
+| 10 | "Customise cards" rendered in the shipped navy whatever the theme | `.pick-*` in `styles.css` hard-coded `#6a8aaa`, `#2adc9e` and `rgba(92,232,255,…)` | the picker reads `--app-surface-2`, `--app-text`, `--app-dim`, `--app-border`, `--app-accent` and `--app-ok`; `:root` defaults are the legacy palette, so nothing changed for people on the original look |
+
+Two long-standing test fixtures were clock- and calendar-dependent and failed
+outside Mon–Fri / 06:00–23:30; both now assert against the Monday seed and a
+full-day block, so `npm test` is reproducible at any hour.
+
+Coverage: **1658 assertions, 0 failures.** The new suite BI walks the exact
+reported path — open Settings from a category you were last on, flip density,
+pick a texture, move a slider, open the card picker, add and delete a habit,
+choose an animation preset and an effect — and asserts the value, the DOM
+state, the repaint and the toast at each step.

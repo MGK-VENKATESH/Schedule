@@ -71,9 +71,15 @@ function toggleHabit(id, dateKey){
   if(!habit) return false;
   if(habit.checks[key]) delete habit.checks[key];
   else habit.checks[key] = true;
+  const done = !!habit.checks[key];
   saveHabits();
   renderHabitTracker();
-  return !!habit.checks[key];
+  /* Round 42: every tick says what it did, the same way a task does. */
+  if(typeof toast === 'function'){
+    toast((done ? 'Done: ' : 'Undone: ') + habit.name + (key === todayK ? ' today.' : ' on ' + key + '.'),
+      null, null, {type:'success', id:'habit-' + id + '-' + key});
+  }
+  return done;
 }
 function addHabit(name, icon, days, target){
   const clean = String(name || '').replace(/[<>&"]/g, '').trim().slice(0, 60);
@@ -91,9 +97,13 @@ function addHabit(name, icon, days, target){
   return true;
 }
 function deleteHabit(id){
+  const gone = habitById(id);
   habits = habits.filter(h => h.id !== id);
   saveHabits();
   renderHabitTracker();
+  if(typeof toast === 'function'){
+    toast(gone ? ('Deleted habit: ' + gone.name + '. Its ticks went with it.') : 'Habit deleted.', null, null, {type:'success', id:'habit-del-' + id});
+  }
 }
 /* current streak: consecutive scheduled days, ending today or the last
    scheduled day before it (a rest day never breaks a habit) */
@@ -123,8 +133,18 @@ function habitWeek(habit, uptoKey){
 }
 
 function openHabitTracker(){
-  openModal('HABITS', '<div id="habit-root" class="hb-body"></div>');
+  /* Round 42: this panel was reachable only from the command palette and the
+     workspace viewer, which is why it looked missing. The top bar, Settings →
+     General and the palette all call this one function now, and opening it is
+     confirmed like any other operation. */
+  const opened = openModal('HABIT TRACKER', '<div id="habit-root" class="hb-body"></div>');
+  if(opened === false){ if(typeof toast === 'function') toast('The habit tracker could not open. Reload the page.', null, null, {type:'error'}); return false; }
   renderHabitTracker();
+  if(typeof toast === 'function'){
+    toast(habits.length ? ('Habit tracker: ' + habits.length + (habits.length === 1 ? ' habit.' : ' habits.')) : 'Habit tracker opened — add your first habit below.',
+      null, null, {type:'info', id:'habits-open'});
+  }
+  return true;
 }
 function renderHabitTracker(){
   const host = document.getElementById('habit-root');
@@ -151,7 +171,7 @@ function renderHabitTracker(){
         (done ? '✓' : '○') + '</button>' +
       '<button class="ws-btn" type="button" onclick="deleteHabit(' + jsArg(h.id) + ')" aria-label="Delete habit ' + escapeAttr(h.name) + '">✕</button>' +
     '</div>';
-  }).join('') : '<p class="hb-empty">No habits yet. A habit is something you do most days — reading, a walk, twenty minutes of revision. It gets its own page and its own streak, and never mixes with your tasks.</p>';
+  }).join('') : '<p class="hb-empty"><b>No habits yet.</b> A habit is something you do most days — reading, a walk, twenty minutes of revision. Type a name in the field below, tick the days it applies to, and press <b>Add habit</b>. It gets its own streak and never mixes with your tasks.</p>';
 
   setHTML(host,
     '<p class="hb-lead">Habits live beside the schedule, not inside it. Each one has its own days and its own streak.</p>' +
@@ -175,9 +195,18 @@ function addHabitFromForm(){
     const box = document.getElementById('hb-day-' + i);
     if(box && box.checked) days.push(i);
   }
-  if(!name || !name.value.trim()){ toast('Give the habit a name.'); return; }
-  if(!addHabit(name.value, icon ? icon.value : '', days, target ? target.value : 1)){ toast('That habit could not be added.'); return; }
-  toast('Habit added.');
+  if(!name || !name.value.trim()){ toast('Give the habit a name first.', null, null, {type:'error'}); if(name) name.focus(); return; }
+  if(!days.length){ toast('Pick at least one day the habit is due.', null, null, {type:'error'}); return; }
+  const clean = name.value.trim().slice(0, 60);
+  if(!addHabit(clean, icon ? icon.value : '', days, target ? target.value : 1)){
+    toast('That habit could not be added — the tracker holds ' + HABITS_MAX + ' habits.', null, null, {type:'error'}); return;
+  }
+  /* Round 42: the form clears itself, so “added” is visible in the field too,
+     not only in the toast. */
+  name.value = '';
+  if(icon) icon.value = '';
+  name.focus();
+  toast('Habit added: ' + clean + '. Tick it on the day you do it.', null, null, {type:'success', id:'habit-add'});
 }
 
 /* ── focus modes ────────────────────────────────────────────────────────── */

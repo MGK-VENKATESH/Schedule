@@ -241,6 +241,16 @@ function setWorkspaceLayout(id){
   if(typeof renderWorkspaceStudio === 'function' && document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
 }
 
+/* Round 42: one sentence for every dashboard/navigation edit, the same way the
+   layout presets already speak. Quiet during boot, because applyWorkspace() runs
+   there and nothing has been chosen yet. */
+function wsConfirm(msg, opts){
+  /* user gestures only — applyWorkspace() during boot calls the setters'
+     neighbours, not these handlers, so there is nothing to quiet */
+  if(!msg || typeof toast !== 'function') return false;
+  toast(msg, null, null, Object.assign({type:'success'}, opts || {}));
+  return true;
+}
 function setWidgetHidden(id, hidden){
   const w = workspaceWidgetById(id);
   if(!w) return;
@@ -252,6 +262,8 @@ function setWidgetHidden(id, hidden){
   savePrefs();
   applyWorkspace();
   if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
+  const shown = workspaceWidgetById(id);
+  wsConfirm((hidden ? 'Hidden: ' : 'Shown: ') + (shown ? shown.label : id) + '. Saved.');
 }
 
 function moveWidget(id, delta){
@@ -281,6 +293,8 @@ function setWidgetSpan(id, span){
   savePrefs();
   applyWorkspace();
   if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
+  const widget = workspaceWidgetById(id);
+  wsConfirm((widget ? widget.label : id) + ' now spans ' + ws.span[id] + ' of ' + ws.cols + ' columns. Saved.');
 }
 
 function resetWorkspace(){
@@ -364,12 +378,13 @@ function setNavOption(key, value){
 }
 function toggleNavPinned(id){
   const ws = workspaceState();
-  ws.nav.pinned = ws.nav.pinned.indexOf(id) === -1
-    ? ws.nav.pinned.concat([id]) : ws.nav.pinned.filter(x => x !== id);
+  const pinning = ws.nav.pinned.indexOf(id) === -1;
+  ws.nav.pinned = pinning ? ws.nav.pinned.concat([id]) : ws.nav.pinned.filter(x => x !== id);
   prefs.workspace = normalizeWorkspace(ws);
   savePrefs();
   applyNavRail();
   if(document.querySelector('[data-ws-root]')) renderWorkspaceStudio();
+  wsConfirm((pinning ? 'Pinned to the top: ' : 'Unpinned: ') + id + '. Saved.');
 }
 function moveNavItem(id, delta){
   const ws = workspaceState();

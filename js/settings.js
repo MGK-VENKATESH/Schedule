@@ -135,12 +135,16 @@ function settingsSectionById(id){ return SETTINGS_SECTIONS.find(function(s){ ret
 function settingsGroupOf(id){ const s = settingsSectionById(id); return SETTINGS_GROUPS.find(function(g){ return g.id === s.group; }) || SETTINGS_GROUPS[0]; }
 
 function openSettingsPage(section, anchor){
-  const last = (function(){ try{ return localStorage.getItem(ST_LAST_KEY) || 'general'; }catch(e){ return 'general'; } })();
-  stState.section = settingsSectionById(section || last).id;
+  /* Round 42: Settings always opens on General. It used to remember the last
+     category you looked at, so the gear button could drop you on Notifications
+     from an unrelated page and look like it had lost its place. The section is
+     only taken from the caller (a rail link, the palette, a deep link); with no
+     section it is always General. */
+  stState.section = settingsSectionById(section || 'general').id;
   stState.query = '';
-  /* an explicit section (a link from the rail, the palette or the header button)
-     opens that category, so a phone lands on it rather than on the list */
-  stState.detail = !!section;
+  /* every open lands on a category, never on the phone list: the list is one
+     Back away, and the header button always means the same page */
+  stState.detail = true;
   stState.open = true;
   ensureSettingsRoot();
   renderSettingsPage({resetScroll:true});
@@ -150,7 +154,6 @@ function openSettingsPage(section, anchor){
   }
   /* deep link: #settings/<section> — replaced, not pushed, so Back still leaves */
   try{ history.replaceState(null, '', '#settings/' + stState.section); }catch(e){}
-  try{ localStorage.setItem(ST_LAST_KEY, stState.section); }catch(e){}
   const q = document.querySelector('.st-search input');
   if(q && window.matchMedia && window.matchMedia('(min-width:900px)').matches){ /* do not steal focus on open */ }
 }
@@ -498,6 +501,46 @@ function stUpdateSaved(){
   clearTimeout(stSavedTimer);
   stSavedTimer = setTimeout(function(){ el.classList.remove('on'); }, 1600);
 }
+/* ── Round 42: one path for every settings change ─────────────────────────
+   A control that changed a value but left the panel showing the old one looked
+   like a control that did nothing. stApply() saves, repaints the category in
+   place (scroll position kept) and says what changed in a toast, so every
+   operation in Settings ends with visible confirmation. */
+function stRepaint(){
+  if(!stState.open) return;
+  const before = document.querySelector('#st-shell .st-content');
+  const y = before ? before.scrollTop : 0;
+  renderSettingsPage();
+  const after = document.querySelector('#st-shell .st-content');
+  if(after) after.scrollTop = y;
+  stUpdateSaved();
+}
+function stConfirm(msg, opts){
+  /* no boot-quiet guard here: every caller is a user gesture in Settings, never
+     a render path, so a change the user made always gets its sentence */
+  if(!msg || typeof toast !== 'function') return false;
+  const o = Object.assign({type:'success'}, opts || {});
+  toast(msg, o.actionLabel, o.action, o);
+  return true;
+}
+function stMoveSection(i, delta){
+  const before = (prefs.sections || []).join('|');
+  moveDashboardSection(i, delta);
+  stRepaint();
+  /* a move at either end is a no-op — say so instead of pretending */
+  if((prefs.sections || []).join('|') === before) stConfirm('That section is already at the ' + (delta < 0 ? 'top' : 'bottom') + '.', {type:'info'});
+  else stConfirm('Dashboard order updated: section moved ' + (delta < 0 ? 'up' : 'down') + '. Saved.');
+}
+function stApply(patch, msg, opts){
+  setPref(patch);
+  stRepaint();
+  if(msg && typeof toast === 'function'){
+    const o = Object.assign({type:'success'}, opts || {});
+    if(!o.id) o.id = 'st-' + Object.keys(patch || {}).sort().join('-');
+    toast(msg, o.actionLabel, o.action, o);
+  }
+  return true;
+}
 function stRefreshMirrors(){
   /* switch labels (On/Off) and any control with data-st-mirror are refreshed in
      place — no innerHTML on the whole page, so focus and scroll survive */
@@ -576,14 +619,10 @@ function stGeneral(){
         'stSetDensity','Comfortable rows for reading, compact rows for fitting more on one screen.')
     + stSeg('contrast','Contrast',prefs.contrast,[['normal','Standard'],['high','High']],
         'stSetContrast','High contrast lifts secondary text and strengthens card borders. It is independent of the theme.')
-    + stRow('accent','Accent (classic look)', 'The five accents the app shipped with. A theme from the studio owns its own accent, so this applies to the classic look and to anything not themed.',
-        '<div class="st-swatches">' + Object.keys(ACCENT_THEMES).map(function(k){
-          const t = ACCENT_THEMES[k];
-          return '<button class="st-swatch" type="button" aria-pressed="' + (prefs.accent === k) + '"' +
-            ' aria-label="' + stAttr(t.n) + ' accent" title="' + stAttr(t.n) + '"' +
-            ' style="background:linear-gradient(135deg,' + stAttr(t.a) + ',' + stAttr(t.b) + ')"' +
-            ' onclick="stSetAccent(\'' + k + '\')"></button>';
-        }).join('') + '</div>', {keywords:'accent colour color swatch classic'})
+    + stGroup('Habits and goals',
+      stRow('habits-open','Habit tracker','A habit is something you do most days — reading, a walk, twenty minutes of revision. It lives on its own page with its own streak and never mixes with your tasks. Add one from the tracker; the same button is in the top bar.', 
+        '<button class="st-btn is-primary" type="button" onclick="stOpenHabits()">Open habits</button>', {keywords:'habit habits tracker routine daily streak open'})
+    )
     + stGroup('Where the app opens',
       stRow('start','Start on this view', 'The dashboard is the only home view the app has; the rail can open any of the other pages from there.',
         '<span class="st-static">Dashboard</span>', {keywords:'start home view default page'})
@@ -591,12 +630,22 @@ function stGeneral(){
         '<span class="st-static">English</span>', {keywords:'language locale translate'})
     ));
 }
-function stSetDensity(v){ setPref({density: v === 'compact' ? 'compact' : 'comfortable'}); }
-function stSetContrast(v){ setPref({contrast: v === 'high' ? 'high' : 'normal'}); }
-function stSetAccent(k){
-  if(!ACCENT_THEMES[k]) return;
-  setPref({accent:k});
-  toast('Accent: ' + ACCENT_THEMES[k].n + '.', null, null, {type:'success'});
+function stSetDensity(v){
+  const on = v === 'compact';
+  stApply({density: on ? 'compact' : 'comfortable'},
+    'Density: ' + (on ? 'Compact' : 'Comfortable') + ' — rows are now ' + (on ? 'tighter' : 'roomier') + '. Saved.');
+}
+function stSetContrast(v){
+  const on = v === 'high';
+  stApply({contrast: on ? 'high' : 'normal'}, 'Contrast: ' + (on ? 'High' : 'Standard') + ' — saved.');
+}
+/* Round 42: the tracker existed but nothing in the interface pointed at it, so
+   the honest report was “there is no habit tracker”. Settings closes first —
+   the tracker is a dialog of its own and two surfaces must not stack. */
+function stOpenHabits(){
+  closeSettingsPage();
+  if(typeof openHabitTracker === 'function'){ openHabitTracker(); }
+  else if(typeof toast === 'function'){ toast('The habit tracker did not load. Reload the page and try again.', null, null, {type:'error'}); }
 }
 
 function stAppearance(){
@@ -608,8 +657,6 @@ function stAppearance(){
         kind + ' · colour mode: ' + s.mode + '. The gallery below is the same studio the Theme button on the dashboard opens — choosing a theme here applies it immediately, with no Save button.',
         '<span class="st-static">Editing below</span>',
         { keywords:'current theme gallery ' + (theme ? theme.name : 'legacy') })
-      + stRow('theme-tabs','What the studio holds','Themes, colours, textures, typography, cards and import/export. Animations and background effects have their own category now, so the same control is never in two places.',
-        '<span class="st-static">6 sections</span>', { keywords:'studio sections themes colours textures typography cards import export' })
     )
     + '<div class="st-embed" data-ap-root="1"></div>';
 }
@@ -668,8 +715,8 @@ function stSectionsHTML(){
     const label = names[id] || id;
     return stRow('sect-' + id, label, '', 
       '<span class="sec-msg" role="status" aria-live="polite"></span>' +
-      '<button class="st-btn" type="button" onclick="moveDashboardSection(' + i + ',-1);renderSettingsPage()" aria-label="Move ' + stAttr(label) + ' up"' + (i === 0 ? ' disabled' : '') + '>&#8593;</button>' +
-      '<button class="st-btn" type="button" onclick="moveDashboardSection(' + i + ',1);renderSettingsPage()" aria-label="Move ' + stAttr(label) + ' down"' + (i === prefs.sections.length - 1 ? ' disabled' : '') + '>&#8595;</button>' +
+      '<button class="st-btn" type="button" onclick="stMoveSection(' + i + ',-1)" aria-label="Move ' + stAttr(label) + ' up"' + (i === 0 ? ' disabled' : '') + '>&#8593;</button>' +
+      '<button class="st-btn" type="button" onclick="stMoveSection(' + i + ',1)" aria-label="Move ' + stAttr(label) + ' down"' + (i === prefs.sections.length - 1 ? ' disabled' : '') + '>&#8595;</button>' +
       '<select class="card-select" aria-label="Show the ' + stAttr(id) + ' section" onchange="setSectionShownFromSelect(' + stAttr(JSON.stringify(id)) + ',this)">' +
         '<option value="shown"' + (hidden ? '' : ' selected') + '>Shown</option>' +
         '<option value="hidden"' + (hidden ? ' selected' : '') + '>Hidden</option>' +
@@ -696,9 +743,9 @@ function stNavigation(){
         '<span class="st-static">/ · Ctrl/⌘+K · Esc</span>', {keywords:'shortcut keyboard keys'})
     );
 }
-function stSetNavEnabled(on){ setNavOption('enabled', !!on); notifySettings('navigation'); }
-function stSetNavIcons(on){ setNavOption('collapsed', !!on); notifySettings('navigation'); }
-function stSetNavPos(v){ setNavOption('position', v); notifySettings('navigation'); }
+function stSetNavEnabled(on){ setNavOption('enabled', !!on); notifySettings('navigation'); stRepaint(); stConfirm('Navigation rail ' + (on ? 'shown' : 'hidden') + '. Saved.'); }
+function stSetNavIcons(on){ setNavOption('collapsed', !!on); notifySettings('navigation'); stRepaint(); stConfirm('Rail ' + (on ? 'shows icons only' : 'shows labels again') + '. Saved.'); }
+function stSetNavPos(v){ setNavOption('position', v); notifySettings('navigation'); stRepaint(); stConfirm('Rail position: ' + String(v).charAt(0).toUpperCase() + String(v).slice(1) + '. Saved.'); }
 
 function stSchedule(){
   const tpl = (typeof templates !== 'undefined' && templates.length)
@@ -764,7 +811,7 @@ function stSaveGoals(){
   notifySettings('goals');
   return true;
 }
-function stSetFreeze(v){ setPref({autoFreeze: v === 'auto'}); toast(v === 'auto' ? 'Streak freeze will be used automatically.' : 'Streak freeze asks first.', null, null, {type:'success'}); }
+function stSetFreeze(v){ stApply({autoFreeze: v === 'auto'}, v === 'auto' ? 'Streak freeze will be used automatically. Saved.' : 'Streak freeze asks first. Saved.'); }
 
 function stFocus(){
   const f = focusPrefs();
@@ -789,8 +836,15 @@ function stFocus(){
         '<button class="st-btn" type="button" onclick="openFocus()">Open focus</button>')
     );
 }
-function stSetFocusMode(id){ setFocusMode(id); renderSettingsPage(); }
-function stSetFocusSound(on){ setFocusPref('sound', !!on); }
+function stSetFocusMode(id){
+  setFocusMode(id);
+  stRepaint();
+  stConfirm('Focus preset: ' + focusModeById(id).name + '. Saved.');
+}
+function stSetFocusSound(on){
+  setFocusPref('sound', !!on);
+  stConfirm('Focus chime ' + (on ? 'on' : 'off') + '. Saved.');
+}
 
 function stNotifications(){
   const sup = reminderSupport();
@@ -824,9 +878,9 @@ function stQuietSummary(){
 }
 function stSetReminders(on){
   setRemindersMaster(!!on);
-  if(!document.getElementById('st-shell')) return;
-  renderSettingsPage();
+  if(document.getElementById('st-shell')) stRepaint();
   notifySettings('notifications');
+  stConfirm('Task reminders ' + (on ? 'on' : 'off') + '. Saved.');
 }
 function stSetQuietOn(on){ setQuiet({on: !!on}); toast(on ? 'Quiet hours on.' : 'Quiet hours off.', null, null, {type:'success'}); stRefreshQuiet(); notifySettings('quiet'); }
 function stSetQuietTime(which, val){
@@ -963,10 +1017,9 @@ function stAccessibility(){
 function stSetTextSize(v){
   const n = Number(v);
   if(![0.9,1,1.08,1.18].includes(n)) return;
-  setPref({fontScale:n});
-  toast('Text size: ' + Math.round(n * 100) + '%.', null, null, {type:'success'});
+  stApply({fontScale:n}, 'Text size: ' + Math.round(n * 100) + '%. Saved.');
 }
-function stSetMotionPreset(v){ setAnimPreset(v); renderSettingsPage(); }
+function stSetMotionPreset(v){ setAnimPreset(v); stRepaint(); }
 
 function stAdvanced(){
   const build = (function(){ try{ return document.querySelector('script[src*="?v="]').getAttribute('src').split('?v=')[1]; }catch(e){ return 'unknown'; } })();

@@ -1029,25 +1029,27 @@ body[data-contrast="high"] .sec-msg{color:#5cffc4;}
   border:1px solid rgba(255,255,255,0.16);}
 .cards-confirm button:hover{border-color:rgba(92,232,255,0.5);}
 
-/* card picker modal */
-.pick-panel{display:block;}
-.pick-group{font-family:'Orbitron',sans-serif;font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;
-  color:#7fa3c4;margin:14px 0 7px;}
-.pick-row{display:flex;align-items:center;gap:10px;padding:9px 11px;margin-bottom:6px;border-radius:10px;
-  background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.08);cursor:pointer;
-  font-size:12.5px;color:var(--text);min-height:44px;}
-.pick-row:hover{border-color:rgba(92,232,255,0.35);background:rgba(92,232,255,0.06);}
-.pick-row input[type="checkbox"]{width:18px;height:18px;accent-color:#2adc9e;flex:0 0 auto;cursor:pointer;}
+/* card picker modal — Round 42: the picker used the shipped navy on every theme.
+   It is a dialog like any other, so it reads the same tokens the page does; the
+   :root defaults in themes.css are the legacy palette, so the old look is
+   unchanged while a themed app gets its own surface, accent and text here too. */
+.pick-panel{display:block;font-family:var(--app-font,'Rajdhani','Segoe UI',system-ui,sans-serif);}
+.pick-group{font-family:var(--app-font-head,'Orbitron',sans-serif);font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;
+  color:var(--app-dim,#7fa3c4);margin:14px 0 7px;}
+.pick-row{display:flex;align-items:center;gap:10px;padding:9px 11px;margin-bottom:6px;border-radius:var(--app-radius-sm,10px);
+  background:var(--app-surface-2,rgba(255,255,255,0.035));border:1px solid var(--app-border,rgba(255,255,255,0.08));cursor:pointer;
+  font-size:12.5px;color:var(--app-text,var(--text));min-height:44px;}
+.pick-row:hover{border-color:var(--app-accent,rgba(92,232,255,0.5));background:color-mix(in srgb, var(--app-accent,#5ce8ff) 8%, transparent);}
+.pick-row input[type="checkbox"]{width:18px;height:18px;accent-color:var(--app-accent,#2adc9e);flex:0 0 auto;cursor:pointer;}
 .pick-row .pick-name{flex:1;min-width:0;}
-.pick-row .pick-state{font-size:10px;letter-spacing:0.5px;color:#6a8aaa;}
-.pick-row input:checked ~ .pick-state{color:#2adc9e;}
-.pick-row:focus-within{outline:2px solid #5ce8ff;outline-offset:2px;}
-.pick-note{font-size:11px;line-height:1.5;color:#6a8aaa;margin-top:10px;}
-.pick-msg{font-size:11.5px;color:#7fa3c4;margin-top:10px;min-height:16px;}
-.pick-msg.ok{color:#2adc9e;}
+.pick-row .pick-state{font-size:10px;letter-spacing:0.5px;color:var(--app-dim,#6a8aaa);}
+.pick-row input:checked ~ .pick-state{color:var(--app-ok,#2adc9e);}
+.pick-row:focus-within{outline:2px solid var(--app-accent,#5ce8ff);outline-offset:2px;}
+.pick-note{font-size:11px;line-height:1.5;color:var(--app-dim,#6a8aaa);margin-top:10px;}
+.pick-msg{font-size:11.5px;color:var(--app-dim,#7fa3c4);margin-top:10px;min-height:16px;}
+.pick-msg.ok{color:var(--app-ok,#2adc9e);}
 body[data-contrast="high"] .pick-row{border-color:rgba(255,255,255,0.32);}
 body[data-contrast="high"] .pick-msg{color:#c2d8ea;}
-
 /* goals + trend layout hardening: never let the title and its hint collide */
 .insight-head{gap:10px 14px;}
 .insight-head .insight-title{flex:0 0 auto;}
@@ -1197,6 +1199,16 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
 @media (max-width:520px){
   .ha-btn{height:32px;padding:0 8px;}
   .ha-btn .ha-label{font-size:9.5px;letter-spacing:1px;}
+}
+/* Round 42 added a fifth action (Habits). On a 360–430 px phone five labels do
+   not fit in one row, so the row goes icon-only there — every button keeps its
+   aria-label and title, so nothing becomes a guess. */
+@media (max-width:430px){
+  .home-actions{gap:6px;}
+  .ha-btn .ha-label,
+  .ha-btn:hover .ha-label,
+  .ha-btn:focus-visible .ha-label{max-width:0;opacity:0;margin-left:0;}
+  .ha-btn,.ha-btn:hover,.ha-btn:focus-visible{padding-right:9px;}
 }
 
 /* quick-add dialog */
