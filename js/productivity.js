@@ -62,21 +62,37 @@ function habitDueOn(habit, dateKey){
   const d = parseLocalDate(dateKey).getDay();
   return habit.days.indexOf(d) !== -1;
 }
+/* Round 46: "Times per day" was stored and never used, so a habit you meant to
+   do three times was complete after one tap. A tick now increments a count;
+   true (the old storage shape) counts as one, so existing data is unchanged. */
+function habitTarget(habit){ const n = Number(habit && habit.target); return (isFinite(n) && n >= 1) ? Math.min(20, Math.round(n)) : 1; }
+function habitCountOn(habit, dateKey){
+  const v = habit && habit.checks ? habit.checks[dateKey] : 0;
+  if(v === true) return 1;
+  const n = Number(v);
+  return (isFinite(n) && n > 0) ? n : 0;
+}
 function habitDoneOn(habit, dateKey){
-  return !!(habit && habit.checks && habit.checks[dateKey] === true);
+  return habitCountOn(habit, dateKey) >= habitTarget(habit);
 }
 function toggleHabit(id, dateKey){
   const habit = habitById(id);
   const key = isDayKey(dateKey) ? dateKey : todayK;
   if(!habit) return false;
-  if(habit.checks[key]) delete habit.checks[key];
-  else habit.checks[key] = true;
-  const done = !!habit.checks[key];
+  const target = habitTarget(habit);
+  const have = habitCountOn(habit, key);
+  let next;
+  if(target <= 1){ next = have ? 0 : 1; }                 // one-tap habits behave as before
+  else { next = (have >= target) ? 0 : have + 1; }        // tap through 1…target, then reset
+  if(next <= 0) delete habit.checks[key];
+  else habit.checks[key] = next;
+  const done = habitDoneOn(habit, key);
   saveHabits();
   renderHabitTracker();
   /* Round 42: every tick says what it did, the same way a task does. */
   if(typeof toast === 'function'){
-    toast((done ? 'Done: ' : 'Undone: ') + habit.name + (key === todayK ? ' today.' : ' on ' + key + '.'),
+    const label = target > 1 && next > 0 ? (next + '/' + target + ' ') : '';
+    toast((done ? 'Done: ' : (next === 0 ? 'Un-ticked: ' : '')) + habit.name + (label ? ' — ' + label : ' ') + (key === todayK ? 'today.' : 'on ' + key + '.'),
       null, null, {type:'success', id:'habit-' + id + '-' + key});
   }
   return done;
@@ -158,6 +174,7 @@ function renderHabitTracker(){
       '<span class="hb-icon" aria-hidden="true">' + escapeHtml(h.icon || '•') + '</span>' +
       '<span class="hb-name">' + escapeHtml(h.name) +
         '<small>' + (due ? (done ? 'done today' : 'due today') : 'rest day') +
+        (habitTarget(h) > 1 ? ' · ' + habitCountOn(h, todayK) + '/' + habitTarget(h) : '') +
         ' · streak ' + habitStreak(h) + '</small></span>' +
       '<span class="hb-week" role="group" aria-label="Last seven days">' +
         week.map(d => '<button class="hb-dot' + (d.done ? ' on' : '') + (d.due ? '' : ' off') + '" type="button"' +
@@ -179,7 +196,7 @@ function renderHabitTracker(){
     '<div class="hb-add">' +
       '<input type="text" id="hb-name" placeholder="New habit" maxlength="60" aria-label="Habit name">' +
       '<input type="text" id="hb-icon" placeholder="★" maxlength="4" aria-label="Habit icon (optional)">' +
-      '<input type="number" id="hb-target" min="1" max="20" value="1" aria-label="Times per day">' +
+      '<input type="number" id="hb-target" min="1" max="20" value="1" aria-label="Times per day" title="How many times a day completes this habit">' +
       '<button class="ed-mini-btn" type="button" onclick="addHabitFromForm()">Add habit</button>' +
     '</div>' +
     '<div class="hb-days" role="group" aria-label="Days this habit is due">' +

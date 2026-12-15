@@ -56,6 +56,9 @@ const RAIN_INTENSITY = 3;
   function rainDisabled(){
     try{
       if(document.hidden) return true;
+      /* Round 46: a chosen background effect hides this canvas but the old loop
+         kept drawing into it. Hidden means stopped. */
+      if(canvas.style && canvas.style.display==='none') return true;
       const anim=(document.body&&document.body.dataset)?document.body.dataset.anim:'';
       if(anim==='off'||anim==='reduced') return true;
       const mq=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
@@ -95,5 +98,35 @@ const RAIN_INTENSITY = 3;
         ctx.beginPath();ctx.arc(s.x,headY,glowR*0.55,0,Math.PI*2);
         ctx.fillStyle=`rgba(${s.col[0]},${s.col[1]},${s.col[2]},${glowOp})`;ctx.fill();}});
   }
-  setInterval(draw,LIGHT?70:40);
+  /* Round 46: this was a bare setInterval, so it kept waking the CPU ~25 times a
+     second in a hidden tab, and after Animations was turned off — clearing a
+     canvas nobody can see. The loop is now self-scheduling: it stops when there
+     is nothing to draw and is re-armed when that changes. */
+  let rainTimer=null, rainLive=false;
+  function stopRain(){
+    if(rainTimer){ clearTimeout(rainTimer); rainTimer=null; }
+    rainLive=false;
+    try{ ctx.clearRect(0,0,W,H); }catch(e){}
+  }
+  function loop(){
+    rainTimer=null;
+    if(rainDisabled()){ stopRain(); return; }
+    try{ draw(); }catch(e){ /* a broken frame must not kill the background for ever */ }
+    rainTimer=setTimeout(loop, LIGHT?70:40);
+  }
+  function startRain(){
+    if(rainTimer) return;
+    if(rainDisabled()){ stopRain(); return; }
+    rainLive=true;
+    rainTimer=setTimeout(loop, 0);
+  }
+  startRain();
+  document.addEventListener('visibilitychange',function(){ if(document.hidden) stopRain(); else startRain(); });
+  try{
+    const mo=new MutationObserver(function(){ startRain(); });
+    mo.observe(document.body,{attributes:true,attributeFilter:['data-anim']});
+    /* the effect switcher hides and shows this canvas: follow it */
+    mo.observe(canvas,{attributes:true,attributeFilter:['style']});
+  }catch(e){}
+  window.addEventListener('resize',function(){ if(rainLive) startRain(); });
 })();

@@ -943,7 +943,16 @@ function todayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(
 function parseLocalDate(key){const[y,m,d]=key.split('-').map(Number);return new Date(y,m-1,d);}
 /* A date key, or nothing. Used by the effective-window fields so a hand-edited
    value can never hide a block. */
-function isDayKey(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);}
+/* Round 46: the shape alone is not a date — "2026-02-30" matched and then
+   parseLocalDate silently rolled it forward to 2 March. A key must also survive
+   a round trip through the calendar. */
+function isDayKey(v){
+  if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const y=Number(v.slice(0,4)),m=Number(v.slice(5,7)),d=Number(v.slice(8,10));
+  if(m<1||m>12||d<1||d>31) return false;
+  const dt=new Date(y,m-1,d);
+  return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d;
+}
 function dayKeyShift(key,days){
   const d=parseLocalDate(key); d.setDate(d.getDate()+days); return todayKey(d);
 }
@@ -960,13 +969,18 @@ function fmtTime(hhmm){
 }
 
 /* ═══ CATEGORY HOUR CALCULATION ═══ */
+/* Round 46: same rule as blockEndMin — equal times are zero minutes, only a
+   strictly earlier end wraps past midnight, and a malformed time is skipped
+   instead of turning the whole total into NaN. */
 function calcCatMinutes(blocks, catVal){
   let total=0;
-  blocks.forEach(b=>{
-    if(b.c!==catVal) return;
-    let s=toMinutes(b.s), e=toMinutes(b.e);
-    if(e<=s) e+=24*60;
-    total+=e-s;
+  (Array.isArray(blocks)?blocks:[]).forEach(b=>{
+    if(!b||b.c!==catVal) return;
+    const s=toMinutes(b.s), e=toMinutes(b.e);
+    if(!isFinite(s)) return;
+    if(!isFinite(e)){ total+=60; return; }
+    if(e===s) return;
+    total += e>s ? (e-s) : ((e+1440)-s);
   });
   return total;
 }

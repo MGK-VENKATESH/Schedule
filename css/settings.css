@@ -227,6 +227,22 @@
 .st-seg-b:focus-visible, .st-btn:focus-visible, .st-nav-item:focus-visible, .st-swatch:focus-visible {
   outline: 2px solid var(--app-accent, #5ce8ff); outline-offset: 2px;
 }
+/* Round 46: the restore preview host. It sits inside the data category, so the
+   checked-file summary and the Replace/Cancel buttons appear where the user is
+   looking instead of inside a modal that no longer exists. */
+.st-row .restore-host:empty { display: none; }
+.restore-host .restore-box { margin-top: 0; }
+.restore-host .restore-box ul { margin: 8px 0 10px; padding-left: 18px; }
+.st-row .restore-host { width: 100%; }
+/* the row only exists to hold the preview: give it the full width and drop the
+   empty text column, so the summary is not squeezed into a 40% control well */
+.st-row:has(> .st-row-ctl > .restore-host) { display: block; }
+.st-row:has(> .st-row-ctl > .restore-host) .st-row-txt { display: none; }
+.st-row:has(> .st-row-ctl > .restore-host) .st-row-ctl { width: 100%; max-width: 720px; }
+
+.st-static.gcal-status.ok { color: var(--app-good, #7ef0c0); }
+.st-static.gcal-status.warn, .st-static.gcal-status.err { color: var(--app-warn, #ffcf7a); }
+.st-static.gcal-status.pending { color: var(--app-accent, #5ce8ff); }
 .st-static { font-size: 12.5px; color: var(--app-dim, #8aa6c2); }
 /* Round 44: the “Motion in use” field. It is a status, not a control, so it reads
    as a pill with a live dot rather than as another button in the row. */

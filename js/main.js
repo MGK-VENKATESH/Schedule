@@ -95,6 +95,8 @@ function init(){
   try{ if(typeof initBlockDrag==='function') initBlockDrag(); }catch(e){}
   /* Milestone 1b: start the chosen background effect (a no-op unless one is set) */
   try{ if(typeof restartAmbientEffect==='function') restartAmbientEffect(); }catch(e){}
+  /* r46: a focus session that was running when the page went away comes back. */
+  try{ if(typeof restoreFocusState==='function') restoreFocusState(); }catch(e){}
   try{ if(typeof applyWorkspace==='function') applyWorkspace(); }catch(e){}
   /* Milestone 5: a manifest shortcut arrives as ?action=… and opens exactly one
      sheet, then the parameter is removed so a refresh does not repeat it. */

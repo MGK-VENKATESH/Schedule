@@ -1140,3 +1140,72 @@ Coverage: **1745 assertions, 0 failures** — suite **BL** checks the selector r
 the computed border widths before/after under a theme, the eight distinct card
 demos, the tile counts (14 / 5 / 5), the ring and the toast after each click, and
 that no typography dropdown is left.
+
+---
+
+## 19. Round 46 — the audit list, fixed one item at a time
+
+An audit of the shipped build produced twenty numbered faults. Nineteen are fixed
+here (item 17, the heatmap's hard stop at 2030, is a product decision and was left
+alone). Every row below is a behaviour that was demonstrated to be wrong before the
+change and is asserted after it in suite **BT–CI**.
+
+### Critical — things that did nothing, or lost work
+
+| # | Was | Now |
+| --- | --- | --- |
+| 1 | Choosing a backup file previewed nothing: `#restore-preview` did not exist in the DOM, so the confirm step was unreachable and *Replace my data* could never appear | the preview is its own settings row with a live-region host; the file's date, task/group/category/one-day counts and the overwrite warning render, Cancel leaves the data untouched, Replace takes a snapshot first |
+| 2 | Two open tabs silently overwrote each other: every save writes a whole document from memory and nothing listened for the other tab | a `storage` listener reloads only the slice that changed (schedule, groups, categories, one-day tasks, completion, prefs, pins, archive) and repaints, with a toast saying another tab changed the data |
+| 3 | Typing in the journal and switching date inside 600 ms lost the text: the timer read whatever textarea was on screen when it fired | the draft is remembered **with its date**; switching date, `pagehide`, `beforeunload` and hiding the tab all flush it, and the writer never touches the DOM |
+| 4 | A running focus session vanished on reload | the session state is persisted on every change (start, pause, break, resume) and restored at boot, with a stale record (over a week old) discarded |
+
+### Dead settings — controls that promised something they did not do
+
+| # | Was | Now |
+| --- | --- | --- |
+| 5 | *Unfinished tasks → Move them to today / Skip them* changed nothing at midnight | `applyCarryForward()` runs once in the day rollover: **skip** marks the tasks skipped for that day, **reschedule** copies them onto today with a `moved` record (never moving a moved copy twice), and the ended day's score is never rewritten |
+| 6 | *Times per day* on a habit was stored and ignored, so a three-times habit was done after one tap | a tick increments a count (old `true` values count as one), the habit is done at the target, the row shows `n/target`, and one more tap resets the day |
+| 7 | Every Google Calendar authorisation/export message went to `#set-gcal-status`, which does not exist | the row renders `#gcal-status` (role=status) and remembers the last message, so re-rendering the page keeps it |
+
+### Wrong numbers
+
+| # | Was | Now |
+| --- | --- | --- |
+| 8 | A block whose end equals its start read as *crosses midnight* → 1 440 minutes; a zero-length task added a whole day to its category and every weekly total | equal times mean **no duration**; only a strictly earlier end wraps. `calcCatMinutes()` is NaN-safe and zero-length blocks add nothing |
+| 18 | `isDayKey('2024-02-30')` was accepted, so impossible dates reached the journal and one-day tasks | the key must round-trip through a real `Date` |
+
+### Background effects
+
+| # | Was | Now |
+| --- | --- | --- |
+| 9 | The effect called *None* was not none — the classic digital rain kept falling, so the switch looked broken | two honest options: **Classic rain** (the built-in backdrop, the default) and **None**, which hides the canvas as well. Coming back restores it |
+| 10 | Every `input` event on the speed/density/opacity sliders rebuilt the panel, destroying the control under your finger, and re-created the canvas — forty density changes left eighty canvases | discrete choices repaint; sliders update the running scene and commit once, 140 ms after the drag (flushed on `pagehide`) |
+| 11 | The rain ran on a bare `setInterval`, waking the CPU ~25×/s in a hidden tab, with animations off, and behind another effect's canvas | the loop is self-scheduling: it stops when there is nothing to draw (hidden tab, animations off, reduced motion, canvas hidden by another effect) and re-arms on visibility, `data-anim` or the canvas being shown again |
+
+### Integrations and edges
+
+| # | Was | Now |
+| --- | --- | --- |
+| 12 | Google events were placed by slicing characters 11–16 of the timestamp, i.e. in the calendar's own timezone | the timestamp is parsed and read on the device clock; all-day events stay whole days with no invented time |
+| 13 | An untimed block made the Google export throw (`new Date(NaN).toISOString()`) and stall the whole run | the guard is `isFinite`, not `=== null`, so untimed blocks are skipped |
+| 14 | The same mistake let a reminder fire at any hour of the day | malformed times are skipped before the window test |
+| 15 | ICS UIDs contained the block's array index and the anchor was *today*, so an export tomorrow moved every event and re-adding a task above another duplicated it | the UID is the block's own id and the anchor is the start of this week |
+| 16 | `gcalPushEvent()` was dead code with the same date/timezone bug in it | removed |
+| 19 | A deduplicated toast was removed from the DOM directly, leaving its entry in `liveToasts` for ever | it closes through `closeToast()`, which unregisters it |
+| 20 | A blocked download did nothing at all | every CSV export says *"The browser refused the download — nothing was saved."* |
+
+### What was deliberately not changed
+
+Item **17** — the heatmap stops at 2030 because `START_YEAR`/`END_YEAR` are fixed
+constants. That is a product decision about how far ahead the app plans, not a bug,
+so it is untouched.
+
+Coverage: **1850 assertions, 0 failures** — suites **BT–CI** assert the arithmetic
+(zero-length, overnight, `calcCatMinutes`, `isDayKey`), the backup preview and its
+Cancel/Replace path, the habit count, the journal draft across a date switch, focus
+restore and pause, the gcal status element surviving a re-render, all three
+carry-forward modes, a second tab's write landing here, *None* vs *Classic rain*,
+a density drag that keeps the same slider element and leaves one canvas, the toast
+registry emptying, the refused-download message, the ICS identity and anchor,
+untimed blocks in both exports, the reminder window, and the rain loop's four stop
+conditions.
