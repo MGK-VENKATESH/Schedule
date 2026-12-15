@@ -2972,15 +2972,28 @@ ok(!!$('.st-root.open .fx-controls input[type="range"]'), 'the speed/density/opa
 eq($$('.st-root.open .fx-presets .fx-preset').length, 5, 'and the five animation presets are offered');
 ok(!!$('.st-root.open .fx-toggle input[type="checkbox"]'), 'the celebration switch is there');
 eq($$('.st-root.open .fx-anims .fx-toggle input[type="checkbox"]').length, 4, 'and the four per-element animation switches');
-// a preview runs one effect briefly and leaves the saved choice alone
+// a preview runs one effect briefly and leaves the SAVED choice alone
 ev(w, "stGo('motion');setFx('effect','none')");
 ev(w, "fxPreviewEffect('digital-rain', 300)");
-eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'hovering an effect previews it');
+/* Round 44: a preview is a runtime scene. It used to call setFx(), which wrote
+   the preference, repainted the panel (so the ring followed the cursor) and could
+   be restored over the effect you had just clicked. */
+eq(ev(w, 'fxPrefs().effect'), 'none', 'hovering an effect does NOT change what is saved (r44)');
+eq(ev(w, 'fxShownEffectId()'), 'digital-rain', 'but the canvas previews it');
+eq(ev(w, 'fx && fx.scene.id'), 'digital-rain', 'and the running scene really is the preview');
 ok(ev(w, 'fxPreviewing()') === true, 'and the page knows a preview is running');
-ok(ev(w, 'fxPrefs().effect') !== 'none', 'the saved effect is temporarily replaced');
+eq(ev(w, 'document.querySelector(".st-root.open .fx-swatch.on").textContent.trim()'), 'None',
+   'the ring stays on the chosen effect while the cursor is elsewhere (r44)');
 ev(w, 'fxPreviewCancel(true)');
-eq(ev(w, 'fxPrefs().effect'), 'none', 'cancelling a preview restores the saved effect');
+eq(ev(w, 'fxPrefs().effect'), 'none', 'cancelling a preview leaves the saved effect alone');
 eq(ev(w, 'fxPreviewing()'), false, 'and ends the preview state');
+/* a click applies, confirms, and cannot be undone by the preview timer */
+ev(w, "fxPreviewEffect('snow', 200)");
+ev(w, "fxChooseEffect('snow')");
+eq(ev(w, 'fxPrefs().effect'), 'snow', 'choosing an effect saves it (r44)');
+eq(ev(w, 'fxPreviewing()'), false, 'and clears any preview');
+ev(w, 'fxPreviewCancel(true)');
+eq(ev(w, 'fxPrefs().effect'), 'snow', 'a later mouseleave/cancel cannot revert the choice (r44)');
 ev(w, 'closeSettingsPage()');
 ev(w, 'openAppearanceStudio("themes")');
 eq($$('.ap-tab').length, 7, 'the studio has six tabs plus one link to Motion');
@@ -3529,6 +3542,61 @@ ok(/\.fx-canvas \{[\s\S]{0,400}z-index: 2;/.test(AMB_CSS), 'the canvas paints ab
 ok(/\.fx-canvas \{[\s\S]{0,400}opacity: 1;/.test(AMB_CSS), 'and is no longer dimmed twice by its own opacity');
 ok(/mix-blend-mode: screen/.test(AMB_CSS), 'it adds light to the page instead of sitting as a dull layer');
 ok(/\.fx-canvas \{[\s\S]{0,400}pointer-events: none;/.test(AMB_CSS), 'while still never eating a click');
+
+/* ══════════════════════════════════════════════════════════════════════
+   R44 — what motion is in use, and a preview that stops hijacking the panel
+   ══════════════════════════════════════════════════════════════════════ */
+section('BK. Motion in use is its own field, and hovering never steals the choice');
+mount();
+ev(w, 'endBootQuiet()');
+ev(w, "openSettingsPage('motion')");
+const motionRows = $$('.st-root.open [data-set-row]').map(r => r.dataset.setRow);
+eq(motionRows[0], 'motion-panel', 'the panel row is first');
+eq(motionRows[1], 'motion-now', 'and “Motion in use” is its own field right below it (r44)');
+const nowEl = () => $('.st-root.open [data-fx-summary]');
+ok(!!nowEl(), 'the field renders');
+ok(/preset/i.test(nowEl().textContent) && /fps/i.test(nowEl().textContent), 'and states the preset and the frame rate', nowEl().textContent);
+eq(nowEl().getAttribute('role'), 'status', 'it is a live region, so a change is announced');
+ok(/data-fx-summary/.test(fs.readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8')), 'the row is wired to the live summary');
+ok(/\.st-static\.fx-now/.test(fs.readFileSync(path.join(ROOT, 'css/settings.css'), 'utf8')), 'and it is styled as a status pill, not a button');
+
+/* hovering previews on the canvas only — the ring must not move */
+ev(w, "setFx('effect','none')");
+eq(nowEl().textContent, 'Balanced preset · no background effect · 30 fps', 'the field says what is running');
+const swRain = $$('.st-root.open .fx-swatch').find(b => /Digital rain/.test(b.textContent));
+swRain.dispatchEvent(new w.MouseEvent('mouseenter'));
+eq(ev(w, 'fxPrefs().effect'), 'none', 'hovering does not change the saved effect (r44)');
+eq(ev(w, 'fxShownEffectId()'), 'digital-rain', 'but the canvas previews it');
+eq($('.st-root.open .fx-swatch.on').textContent.trim(), 'None', 'the ring stays on the chosen effect (r44)');
+eq(nowEl().textContent, 'Balanced preset · no background effect · 30 fps', 'and the field still reports the saved motion');
+swRain.dispatchEvent(new w.MouseEvent('mouseleave'));
+
+/* a click applies it, confirms it, and the field follows immediately */
+const wrap = doc.getElementById('toast-wrap'); if (wrap) wrap.innerHTML = '';
+swRain.click();
+eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'choosing an effect saves it');
+eq($('.st-root.open .fx-swatch.on').textContent.trim(), 'Digital rain', 'the ring moves to it');
+ok(/Background effect applied: Digital rain/.test(($$('#toast-wrap .toast').map(t => t.textContent).join(' '))), 'and a toast confirms the new motion (r44)');
+eq(nowEl().textContent, 'Balanced preset · Digital rain · 30 fps', 'the field updates without a reload');
+/* the old bug: the preview restore timer undid the click a second later */
+swRain.dispatchEvent(new w.MouseEvent('mouseleave'));
+ev(w, 'fxPreviewCancel(true)');
+eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'and leaving the tile cannot revert it (r44)');
+/* hovering a different tile keeps the ring where the choice is */
+const swSnow = $$('.st-root.open .fx-swatch').find(b => /Snow/.test(b.textContent));
+swSnow.dispatchEvent(new w.MouseEvent('mouseenter'));
+eq($('.st-root.open .fx-swatch.on').textContent.trim(), 'Digital rain', 'the ring still marks the chosen effect while another is hovered (r44)');
+eq(ev(w, 'fx && fx.scene.id'), 'snow', 'while the canvas shows the hovered one');
+swSnow.dispatchEvent(new w.MouseEvent('mouseleave'));
+eq(ev(w, 'fxPrefs().effect'), 'digital-rain', 'and the saved motion is untouched by the hover');
+
+/* the preset row updates the same field */
+$$('.st-root.open .fx-preset').find(b => b.textContent.trim() === 'Dynamic').click();
+ok(/^Dynamic preset/.test(nowEl().textContent), 'changing the preset updates the field in place', nowEl().textContent);
+ev(w, "setAnimPreset('off')");
+eq(nowEl().textContent, 'Animations off · nothing moves · no background effect', 'and the off preset says so plainly');
+ev(w, "setAnimPreset('balanced');setFx('effect','none')");
+ev(w, 'closeSettingsPage()');
 
 report();
 })();

@@ -81,34 +81,43 @@ function fxAccentColor(){
    so what you see is what you would get. */
 let fxPreview = null;
 let fxQuiet = false;
+/* Round 44: a preview used to call setFx(), i.e. it WROTE the preference, saved
+   it, repainted the panel and announced it. Three consequences, all reported:
+   the ring moved from your chosen effect to whatever the cursor touched, hovering
+   was enough to change what you had saved, and choosing a new effect could be
+   silently undone by the preview's restore timer. A preview is now a runtime
+   scene only: it changes what the canvas draws and nothing else. */
+let fxPreviewId = null;
+function fxShownEffectId(){ return fxPreviewId || fxPrefs().effect; }
 function fxPreviewEffect(id, ms){
   const target = ambientEffectById(id);
   if(!target) return;
   if(fxPreview) fxPreviewCancel(true);
-  const prev = fxPrefs().effect;
-  if(prev === target.id) return;
-  fxQuiet = true;
-  setFx('effect', target.id);
-  fxQuiet = false;
+  const saved = fxPrefs().effect;
+  if(saved === target.id) return;          // already what is running
+  fxPreviewId = target.id;
+  restartAmbientEffect();
   fxPreview = {
-    prev: prev,
-    timer: setTimeout(function(){
-      if(!fxPreview) return;
-      const back = fxPreview;
-      fxPreview = null;
-      fxQuiet = true; setFx('effect', back.prev); fxQuiet = false;
-    }, Math.min(6000, Math.max(800, Number(ms) || 2200)))
+    prev: saved,
+    id: target.id,
+    timer: setTimeout(function(){ fxPreviewCancel(true); }, Math.min(6000, Math.max(800, Number(ms) || 2200)))
   };
 }
 function fxPreviewCancel(silent){
-  if(!fxPreview) return;
-  clearTimeout(fxPreview.timer);
-  const back = fxPreview;
+  if(!fxPreview && !fxPreviewId) return;
+  if(fxPreview) clearTimeout(fxPreview.timer);
   fxPreview = null;
-  fxQuiet = true; setFx('effect', back.prev); fxQuiet = false;
+  fxPreviewId = null;
+  restartAmbientEffect();                  // back to the saved effect
   if(!silent && typeof toast === 'function') toast('Preview stopped — your saved effect is back.', null, null, {type:'info'});
 }
 function fxPreviewing(){ return !!fxPreview; }
+/* A click is the only thing that applies an effect: stop the preview first (so
+   the restore timer cannot undo it a second later), then save and confirm. */
+function fxChooseEffect(id){
+  fxPreviewCancel(true);
+  setFx('effect', id);
+}
 
 function setFx(key, value){
   const f = fxPrefs();
@@ -130,6 +139,7 @@ function setFx(key, value){
   applyAnimAttributes();
   applyPrefs();
   restartAmbientEffect();
+  fxRefreshSummary();
   /* one sentence per decision, and sliders speak once when you let go */
   const announce=(msg,opts)=>{ if(!fxQuiet && typeof announceAppearance==='function') announceAppearance(msg,opts); };
   if(key==='effect'){
@@ -183,6 +193,7 @@ function setAnimPreset(id){
   }
   savePrefs();   // motion lives in prefs: local + the same debounced cloud write as every preference
   applyPrefs();
+  fxRefreshSummary();
   if(document.querySelector('[data-fx-root]')) renderFxStudio();
 }
 
@@ -216,7 +227,7 @@ function stopAmbientEffect(){
 function restartAmbientEffect(){
   stopAmbientEffect();
   const f = fxPrefs();
-  const scene = ambientEffectById(f.effect);
+  const scene = ambientEffectById(fxShownEffectId());
   if(scene.kind === 'none') return false;
   if(!fxAllowed()) return false;
   const canvas = document.createElement('canvas');
@@ -446,7 +457,28 @@ function celebrate(){
 }
 
 /* ── the effects panel, inside the Appearance Studio ────────────────────── */
-/* Why an effect can be chosen and still not be drawn: a phone, a hidden tab, the
+/* Round 44: the one line that answers “what am I using right now?”. Settings
+   shows it in its own field under the motion row; the panel refreshes it live. */
+function fxSummaryText(){
+  const f = fxPrefs();
+  const e = ambientEffectById(f.effect);
+  const presetName = f.animPreset.charAt(0).toUpperCase() + f.animPreset.slice(1);
+  if(f.animPreset === 'off') return 'Animations off · nothing moves · no background effect';
+  const parts = [presetName + ' preset'];
+  parts.push(e.id === 'none' ? 'no background effect' : e.name);
+  parts.push(f.fps + ' fps');
+  const off = ['animTask','animButton','animWidget','animNav'].filter(k => !f[k]).length;
+  if(off) parts.push(off + ' element type' + (off === 1 ? '' : 's') + ' still');
+  return parts.join(' · ');
+}
+function fxRefreshSummary(){
+  if(typeof document === 'undefined') return;
+  const txt = fxSummaryText();
+  [].slice.call(document.querySelectorAll('[data-fx-summary]')).forEach(function(el){
+    if(el.textContent !== txt) el.textContent = txt;
+  });
+}
+/* Why an effect can be chosen and still not be drawn: a hidden tab, the
    system's reduced-motion preference or Animations: Off. The panel says so rather
    than letting a working setting look like a broken one. */
 function fxBlockReason(){
@@ -469,7 +501,7 @@ function fxPanelHTML(){
     (blocked ? '<p class="fx-note" role="status">' + escapeHtml(blocked) + '</p>' : '') +
     '<div class="fx-grid">' +
       AMBIENT_EFFECTS.map(e => '<button class="fx-swatch' + (e.id === f.effect ? ' on' : '') + '" type="button"' +
-        ' onclick="setFx(\'effect\',' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '"' +
+        ' onclick="fxChooseEffect(' + jsArg(e.id) + ')" aria-pressed="' + (e.id === f.effect) + '"' +
         ' onmouseenter="fxPreviewEffect(' + jsArg(e.id) + ')" onmouseleave="fxPreviewCancel(true)"' +
         ' onfocus="fxPreviewEffect(' + jsArg(e.id) + ')" onblur="fxPreviewCancel(true)"' +
         ' title="Preview: ' + escapeAttr(e.name) + '">' +
