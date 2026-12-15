@@ -242,6 +242,11 @@ function appearanceDefaults(){
     favorites:[],
     recents:[],
     custom:[],
+    /* Round 47: colour changes saved onto a PRESET theme, keyed by theme id.
+       A preset is a constant, so an edit cannot live inside it — it lives here
+       and is merged over the preset wherever the theme is read. Custom themes
+       are edited in place in `custom` instead. */
+    edits:{},
     textures:{page:'flat', card:'flat', nav:'flat', widget:'flat',
       pageOpacity:0.5, cardOpacity:0.35, widgetOpacity:0.4, navOpacity:0.35,
       pageScale:1, cardScale:1, widgetScale:1, navScale:1, grain:0},
@@ -290,6 +295,36 @@ function normalizeAppearance(raw){
   const uniq=list=>Array.isArray(list)?list.filter((x,i)=>typeof x==='string'&&allIds.includes(x)&&list.indexOf(x)===i).slice(0,40):[];
   out.favorites=uniq(raw.favorites);
   out.recents=uniq(raw.recents);
+  /* Round 47: a saved edit is either a whole palette (every THEME_COLOR_KEYS
+     entry a real colour) or it is dropped — never half applied. Only presets can
+     carry one; a custom theme is edited directly. */
+  if(raw.edits&&typeof raw.edits==='object'&&!Array.isArray(raw.edits)){
+    Object.keys(raw.edits).slice(0,APPEARANCE_MAX_THEMES).forEach(id=>{
+      if(!ids.includes(id)) return;
+      const e=raw.edits[id];
+      if(!e||typeof e!=='object') return;
+      const clean={};
+      ['c','light'].forEach(slot=>{
+        const src=e[slot];
+        if(!src||typeof src!=='object') return;
+        const c={};
+        for(const k of THEME_COLOR_KEYS){
+          const v=appearanceRgba(src[k]);
+          if(!v) return;                 // an incomplete palette is not an edit
+          c[k]=v;
+        }
+        clean[slot]=c;
+      });
+      if(e.viz&&typeof e.viz==='object'){
+        const viz={};
+        for(const k of THEME_VIZ_KEYS){ const v=appearanceRgba(e.viz[k]); if(v) viz[k]=v; }
+        if(Object.keys(viz).length) clean.viz=viz;
+      }
+      if(!clean.c&&!clean.light&&!clean.viz) return;
+      clean.at=isFinite(Number(e.at))?Number(e.at):Date.now();
+      out.edits[id]=clean;
+    });
+  }
   if(raw.textures&&typeof raw.textures==='object'){
     const texIds=APPEARANCE_TEXTURES.map(t=>t[0]);
     const tk=(v,d)=>texIds.includes(v)?v:d;
@@ -369,8 +404,27 @@ function validateThemeObject(t){
 
 /* ── resolution ─────────────────────────────────────────────────────────── */
 function appearanceState(){ return (typeof prefs!=='undefined'&&prefs.appearance)?prefs.appearance:appearanceDefaults(); }
-function allAppearanceThemes(){ const s=appearanceState(); return APPEARANCE_THEMES.concat(s.custom||[]); }
+/* Round 47: the palette a theme really has is the preset plus your saved edit.
+   Every reader (the cards, resolveAppearanceTheme, applyAppearance, the draft)
+   goes through here, so a saved edit is live everywhere and after every reload. */
+function themeWithEdits(t){
+  if(!t||t.custom) return t;
+  const s=appearanceState();
+  const e=(s.edits&&s.edits[t.id])||null;
+  if(!e) return t;
+  const out=Object.assign({}, t);
+  if(e.c) out.c=Object.assign({}, t.c, e.c);
+  if(e.light) out.light=Object.assign({}, t.light||t.c, e.light);
+  if(e.viz) out.viz=Object.assign({}, t.viz||{}, e.viz);
+  out.edited=true;
+  return out;
+}
+function allAppearanceThemes(){ const s=appearanceState(); return APPEARANCE_THEMES.map(themeWithEdits).concat(s.custom||[]); }
 function themeById(id){ return allAppearanceThemes().find(t=>t.id===id)||null; }
+function themeHasSavedEdits(id){
+  const s=appearanceState();
+  return !!(id&&s.edits&&s.edits[id]);
+}
 function minutesOfDay(d){ return d.getHours()*60+d.getMinutes(); }
 function isNightNow(){
   const s=appearanceState();
@@ -487,7 +541,7 @@ function applyAppearance(){
      palette back to the automatic accent derivation. */
   const vizKeys=['--app-chart-1','--app-chart-2','--app-heat-4','--app-heat-0','--app-heat-3','--app-heat-2','--app-heat-1'];
   vizKeys.forEach(function(k){ body.style.removeProperty(k); });
-  const viz=(palette&&palette.viz)||null;
+  const viz=(theme&&theme.viz)||null;   // r47: pinned colours live on the theme, not the palette
   if(viz && !theme.legacy){
     if(viz.chart1) body.style.setProperty('--app-chart-1', viz.chart1);
     if(viz.chart2) body.style.setProperty('--app-chart-2', viz.chart2);
@@ -549,6 +603,9 @@ function setAppearance(patch, opts){
 function setTheme(id){
   const t=themeById(id);
   if(!t) return false;
+  /* r47: a colour draft belongs to the theme it was started on; switching theme
+     starts a fresh draft from the new one rather than saving into the old */
+  if(typeof appearanceDraft!=='undefined' && appearanceDraft && appearanceDraft.themeId!==id) appearanceDraft=null;
   const s=appearanceState();
   const recents=[id].concat((s.recents||[]).filter(x=>x!==id)).slice(0,8);
   setAppearance({theme:id, recents:recents, mode:(t.mode==='auto'?'system':(t.legacy?s.mode:s.mode))});
@@ -645,7 +702,7 @@ function themeCardHTML(t){
         </span>
       </span>
       <span class="ap-theme-name">${escapeHtml(t.name)}</span>
-      <span class="ap-theme-meta">${t.custom?'Custom':(t.mode==='light'?'Light':t.mode==='auto'?'System':'Dark')}${active?' · in use':''}</span>
+      <span class="ap-theme-meta">${t.custom?'Custom':(t.mode==='light'?'Light':t.mode==='auto'?'System':'Dark')}${active?' · in use':''}${t.edited?' · your colours':''}</span>
     </button>
     <button class="ap-star${fav?' on':''}" type="button" onclick="toggleThemeFavorite('${escapeAttr(t.id)}')" aria-label="${fav?'Remove':'Add'} ${escapeAttr(t.name)} ${fav?'from':'to'} favourites" aria-pressed="${fav?'true':'false'}">${fav?'★':'☆'}</button>
     ${t.custom?`<button class="ap-del" type="button" onclick="deleteCustomTheme('${escapeAttr(t.id)}')" aria-label="Delete ${escapeAttr(t.name)}">✕</button>`:''}
@@ -706,8 +763,15 @@ function renderColoursTab(){
   const s=appearanceState();
   if(!appearanceDraft){
     const src=resolveAppearanceTheme();
-    appearanceDraft={name:src.theme.name+' (copy)', c:Object.assign({}, src.palette)};
+    /* which slot of that theme you are looking at: its dark palette or the
+       light one it switches to in Light / System / Scheduled mode */
+    const slot=(src.theme.light&&src.palette===src.theme.light)?'light':'c';
+    appearanceDraft={name:src.theme.name+' (copy)', c:Object.assign({}, src.palette), slot:slot, themeId:src.theme.id};
   }
+  const draftTheme=themeById(appearanceDraft.themeId||s.theme);
+  const draftThemeName=draftTheme?draftTheme.name:'this theme';
+  const liveTheme=themeById(s.theme)||draftTheme;
+  const showsLightSlot=(draftTheme&&draftTheme.light&&appearanceDraft.slot==='light');
   const vizRows=THEME_VIZ_KEYS.map(k=>{
     const cur=(appearanceDraft.viz&&appearanceDraft.viz[k])||(k==='chart1'?appearanceDraft.c.accent:(k==='chart2'?appearanceDraft.c.accent2:(k==='heat'?appearanceDraft.c.accent:appearanceDraft.c.surface)));
     const hex=appearanceHex(cur)||'#000000';
@@ -729,8 +793,10 @@ function renderColoursTab(){
     </div>`;
   }).join('');
   return `
-    <p class="ap-hint">Start from the live palette, change what you like, then save it as your own theme. Colour pickers and HEX values are both accepted; invalid values are refused rather than applied.</p>
-    <div class="ap-draft-name"><label>Name <input type="text" id="ap-draft-name" maxlength="40" value="${escapeAttr(appearanceDraft.name)}" oninput="appearanceDraft.name=this.value"></label></div>
+    <p class="ap-hint">These are a draft: change a colour and the page stays as it is until you save. <b>Save to “${escapeHtml(draftThemeName)}”</b> keeps the new colours with that theme — now and after every reload. <b>Save as a new theme</b> makes a separate copy instead, leaving the original alone. Colour pickers and HEX values are both accepted; invalid values are refused rather than applied.</p>
+    ${(draftTheme&&draftTheme.legacy)?'<p class="ap-hint ap-warn-note">“Legacy (current look)” applies no colours of its own, so a change cannot be saved into it — save it as a new theme instead.</p>':''}
+    ${themeHasSavedEdits(appearanceDraft.themeId)?'<p class="ap-hint ap-saved-note" id="ap-saved-note">“'+escapeHtml(draftThemeName)+'” already carries your own colours. Saving again replaces them.</p>':''}
+    <div class="ap-draft-name"><label>Name <span class="ap-label-sub">(used when you save as a new theme)</span> <input type="text" id="ap-draft-name" maxlength="40" value="${escapeAttr(appearanceDraft.name)}" oninput="appearanceDraft.name=this.value"></label></div>
     <div class="ap-colours">${rows}</div>
     <details class="ap-advanced">
       <summary>Charts &amp; heatmap colours (optional)</summary>
@@ -738,10 +804,17 @@ function renderColoursTab(){
       <div class="ap-colours">${vizRows}</div>
       <div class="ap-row"><button class="ed-mini-btn" type="button" onclick="appearanceDraftViz(null, null)">Use the automatic palette</button></div>
     </details>
-    <div class="ap-row">
-      <button class="ed-mini-btn" type="button" onclick="appearanceDraft=null;renderAppearanceStudio()">Reset draft</button>
-      <button class="ed-mini-btn" type="button" onclick="saveAppearanceDraft()">Save as my theme</button>
-    </div>`;
+    <div class="ap-row ap-save-row">
+      ${(draftTheme&&!draftTheme.legacy)
+        ? '<button class="ed-mini-btn ap-save-current" type="button" id="ap-save-theme" onclick="saveAppearanceDraftToTheme()">Save to “'+escapeHtml(draftThemeName)+'”</button>'
+        : ''}
+      <button class="ed-mini-btn" type="button" id="ap-save-new" onclick="saveAppearanceDraft()">Save as a new theme</button>
+      <button class="ed-mini-btn" type="button" id="ap-discard-draft" onclick="appearanceDraft=null;renderAppearanceStudio()">Discard draft</button>
+    </div>
+    ${themeHasSavedEdits(appearanceDraft.themeId)
+      ? '<div class="ap-row"><button class="ed-mini-btn" type="button" id="ap-revert-theme" onclick="revertCurrentThemeEdits()">Revert “'+escapeHtml(draftThemeName)+'” to its original colours</button></div>'
+      : ''}
+    ${showsLightSlot?'<p class="ap-hint">You are editing the light palette — this theme uses it in Light, System and Scheduled mode. Its dark palette is unchanged.</p>':''}`;
 }
 function colourBadge(fg,bg){
   const r=contrastRatio(appearanceHex(fg)||'#000000', appearanceHex(bg)||'#000000');
@@ -760,12 +833,99 @@ function appearanceDraftColour(key,val){
 }
 function appearanceDraftViz(key, val){
   if(!appearanceDraft) return;
-  if(key===null){ delete appearanceDraft.viz; renderAppearanceStudio(); return; }
+  if(key===null){ delete appearanceDraft.viz; appearanceDraft.vizCleared=true; renderAppearanceStudio(); return; }
+  delete appearanceDraft.vizCleared;
   const c=appearanceRgba(val);
   if(!c){ try{ toast('That is not a colour — use a HEX value like #1b2b3c.', null, null, {type:'error'}); }catch(e){} return; }
   appearanceDraft.viz=Object.assign({}, appearanceDraft.viz||{});
   appearanceDraft.viz[key]=c;
   renderAppearanceStudio(true);
+}
+/* Round 47 ── “save these colours to the theme I am using”.
+   A preset cannot be rewritten (it is a constant, and rewriting it would change
+   the theme for everybody), so the edit is stored beside it in `edits` and merged
+   over it on every read. Your own themes are updated in place instead. Either
+   way it is part of the appearance state, which lives in prefs — so it survives a
+   reload, a new tab and (once signed in) the account. */
+function appearanceDraftPalette(){
+  if(!appearanceDraft||!appearanceDraft.c) return null;
+  const c={};
+  for(const k of THEME_COLOR_KEYS){
+    const v=appearanceRgba(appearanceDraft.c[k]);
+    if(!v) return null;
+    c[k]=v;
+  }
+  return c;
+}
+function saveAppearanceDraftToTheme(){
+  if(!appearanceDraft){ return false; }
+  const s=appearanceState();
+  const id=appearanceDraft.themeId||s.theme;
+  const theme=themeById(id);
+  if(!theme){ return false; }
+  if(theme.legacy){
+    try{ toast('Legacy applies no colours of its own — save these as a new theme instead.', null, null, {type:'warn'}); }catch(e){}
+    return false;
+  }
+  const c=appearanceDraftPalette();
+  if(!c){
+    try{ toast('That palette could not be saved — every colour must be a valid HEX or rgba value.', null, null, {type:'error'}); }catch(e){}
+    return false;
+  }
+  const slot=appearanceDraft.slot==='light'?'light':'c';
+  /* undefined = leave the pinned chart colours alone; null = the user asked for
+     the automatic palette, so remove them; an object = pin these */
+  const viz=appearanceDraft.vizCleared?null:(appearanceDraft.viz?Object.assign({},appearanceDraft.viz):undefined);
+  const custom=(s.custom||[]);
+  const patch={};
+  if(custom.some(t=>t.id===id)){
+    patch.custom=custom.map(t=>{
+      if(t.id!==id) return t;
+      const next=Object.assign({},t);
+      if(slot==='light') next.light=c; else next.c=c;
+      if(viz===null) delete next.viz;
+      else if(viz) next.viz=Object.assign({},t.viz||{},viz);
+      return validateThemeObject(next)||t;
+    });
+  }else{
+    const edits=Object.assign({},s.edits||{});
+    const prev=edits[id]||{};
+    const next=Object.assign({},prev);
+    next[slot]=c;
+    if(viz===null) delete next.viz;
+    else if(viz) next.viz=Object.assign({},prev.viz||{},viz);
+    next.at=Date.now();
+    edits[id]=next;
+    patch.edits=edits;
+  }
+  setAppearance(patch);
+  appearanceDraft=null;
+  try{ toast('Saved to “'+theme.name+'”. It is applied now and stays after a reload.', null, null, {type:'success', id:'ap-theme-saved'}); }catch(e){}
+  renderAppearanceStudio();
+  if(typeof notifySettings==='function') notifySettings('appearance');
+  return true;
+}
+/* Undo: drop the saved edit and the preset is itself again. */
+function revertCurrentThemeEdits(){
+  const s=appearanceState();
+  const theme=themeById(s.theme);
+  if(!theme) return false;
+  if((s.custom||[]).some(t=>t.id===theme.id)){
+    try{ toast('This is one of your own themes — edit its colours and save to change it.'); }catch(e){}
+    return false;
+  }
+  if(!themeHasSavedEdits(theme.id)){
+    try{ toast('“'+theme.name+'” already has its original colours.'); }catch(e){}
+    return false;
+  }
+  const edits=Object.assign({},s.edits||{});
+  delete edits[theme.id];
+  setAppearance({edits:edits});
+  appearanceDraft=null;
+  try{ toast('“'+theme.name+'” is back to its original colours.', null, null, {type:'success', id:'ap-theme-reverted'}); }catch(e){}
+  renderAppearanceStudio();
+  if(typeof notifySettings==='function') notifySettings('appearance');
+  return true;
 }
 function saveAppearanceDraft(){
   if(!appearanceDraft) return;
@@ -782,6 +942,7 @@ function saveAppearanceDraft(){
   renderAppearanceStudio();
 }
 function deleteCustomTheme(id){
+  if(typeof appearanceDraft!=='undefined' && appearanceDraft && appearanceDraft.themeId===id) appearanceDraft=null;
   const s=appearanceState();
   const next=(s.custom||[]).filter(t=>t.id!==id);
   setAppearance({custom:next, theme:(s.theme===id?'legacy':s.theme)});
@@ -983,7 +1144,7 @@ function appearancePayload(themesOnly){
     ...(t.light?{light:t.light}:{}), ...(t.viz?{viz:t.viz}:{})}));
   if(themesOnly) return {schema:APPEARANCE_SCHEMA, version:APPEARANCE_VERSION, themes:custom};
   return {schema:APPEARANCE_SCHEMA, version:APPEARANCE_VERSION, themes:custom,
-    settings:{theme:s.theme, mode:s.mode, schedule:s.schedule, textures:s.textures, type:s.type, card:s.card, favorites:s.favorites}};
+    settings:{theme:s.theme, mode:s.mode, schedule:s.schedule, textures:s.textures, type:s.type, card:s.card, favorites:s.favorites, edits:s.edits||{}}};
 }
 function exportAppearance(themesOnly){
   try{
@@ -1055,6 +1216,7 @@ function importAppearanceFile(input){
       patch.type=check.settings.type;
       patch.card=check.settings.card;
       patch.schedule=check.settings.schedule;
+      patch.edits=check.settings.edits;
     }
     const first=check.themes[0];
     if(first) patch.theme=first.id;

@@ -1209,3 +1209,60 @@ a density drag that keeps the same slider element and leaves one canvas, the toa
 registry emptying, the refused-download message, the ICS identity and anchor,
 untimed blocks in both exports, the reminder window, and the rain loop's four stop
 conditions.
+
+---
+
+## 20. Round 47 — save colour edits into the theme you are using
+
+The Colours tab had exactly one way out: *Save as my theme*, which made a copy and
+switched to it. Editing the colours of **Deep Space** and wanting *Deep Space* to
+keep them was impossible — pressing nothing, or saving a differently named copy,
+and on reload the original palette came back.
+
+There are now two destinations, side by side, and the first one is the default:
+
+| Control | What it does |
+| --- | --- |
+| **Save to “Deep Space”** | keeps the new colours **with that theme** — applied at once, written to the saved preferences, and still there after a reload, in a new tab and (once signed in) in the account |
+| **Save as a new theme** | the old behaviour: a separate `custom-…` theme that leaves the original alone |
+| **Discard draft** | the old *Reset draft* |
+| **Revert “Deep Space” to its original colours** | appears only when that theme carries your colours; drops the saved edit |
+
+### How a preset can carry an edit without being rewritten
+
+The 28 presets are constants; rewriting one would change it for every user and for
+every install. So `appearance` gained an `edits` map — `{ themeId: { c, light, viz } }`
+— validated on load exactly like a custom theme (every one of the fifteen colour
+keys must be a real HEX or `rgba()` value, or the whole edit is dropped rather than
+half applied) and merged over the preset in one place, `themeWithEdits()`:
+
+* the theme cards in the grid draw the edited palette and say **· your colours**;
+* `resolveAppearanceTheme()` / `applyAppearance()` use it, so the live page shows it;
+* the Colours tab reopens with a draft built from the saved colours, not the preset.
+
+Your own themes are different: they are edited in place inside `custom`, so they
+need no override. Saving into one keeps its id, its name and its favourites.
+
+Because `edits` lives inside `prefs.appearance`, it rides along with every existing
+path: local save, the debounced account write, appearance export/import, and a
+restore from a backup file. `Appearance → Reset` still clears everything.
+
+### Three details worth naming
+
+* **Which palette you are editing** — a theme may have a separate light palette, and
+  the draft now records that it came from the dark (`c`) or light (`light`) slot, so
+  an edit made in Light mode changes the light palette and leaves the dark one alone.
+* **The legacy theme refuses** — *Legacy (current look)* applies no colours of its
+  own, so the button is not offered and the function explains why instead of
+  silently doing nothing.
+* **Pinned chart colours now reach the page** — `applyAppearance()` was reading
+  `palette.viz`, but pinned colours live on the theme, so a custom theme's pinned
+  chart/heatmap colours were never applied. It reads `theme.viz` now.
+
+Coverage: **1890 assertions, 0 failures** — suite **CJ** edits a colour (the page is
+deliberately untouched), saves it to Deep Space (CSS variable, saved edit, toast,
+“your colours” note and card label), then **boots a second document from the saved
+preferences** and checks the accent, the resolved palette and the reopened draft are
+all the saved ones while Midnight Aurora is untouched; it then reverts. Suite **CK**
+saves into a theme of your own, and checks the Legacy refusal. Suite **CL** checks
+that pinned chart colours are applied and released.
