@@ -644,34 +644,6 @@ function exportICS(){
     toast('Calendar file exported. Nothing in your data was changed.');
   }catch(e){toast('Export failed in this browser.');}
 }
-function parseICS(text){
-  if(typeof text!=='string') return [];
-  const unfolded=text.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);
-  const events=[];let cur=null;
-  unfolded.forEach(raw=>{
-    const line=raw.trim();
-    if(line==='BEGIN:VEVENT'){cur={};return;}
-    if(line==='END:VEVENT'){if(cur)events.push(cur);cur=null;return;}
-    if(!cur) return;
-    const idx=line.indexOf(':');if(idx<0) return;
-    const head=line.slice(0,idx),val=line.slice(idx+1);
-    const name=head.split(';')[0].toUpperCase();
-    cur[name]=val;
-  });
-  return events.map(ev=>{
-    let start=null,dateOnly=false;
-    const m=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(String(ev.DTSTART||''));
-    if(!m) return null;
-    if(!m[4]) dateOnly=true;
-    const Y=+m[1],M=+m[2]-1,D=+m[3],h=m[4]?+m[4]:9,mi=m[5]?+m[5]:0;
-    start=new Date(Y,M,D,h,mi);
-    let end=null;
-    const em=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(String(ev.DTEND||''));
-    if(em) end=new Date(+em[1],+em[2]-1,+em[3],em[4]?+em[4]:h+1,em[5]?+em[5]:mi);
-    return {summary:String(ev.SUMMARY||'Imported task').slice(0,200),description:String(ev.DESCRIPTION||'').slice(0,1000),
-      start,end,dateOnly,rrule:String(ev.RRULE||'')};
-  }).filter(Boolean);
-}
 let pendingICS=null;
 function importICSFile(input){
   const f=input&&input.files&&input.files[0];
@@ -682,45 +654,14 @@ function importICSFile(input){
     try{
       const events=parseICS(String(reader.result||''));
       if(!events.length){toast('No calendar events found in that file. Your data is unchanged.');input.value='';return;}
-      pendingICS=expandICSEvents(events);
+      pendingICS=freshImports(expandICSEvents(events));
+      if(!pendingICS.length){toast('No new events in the import window.');return;}
       previewICSImport();
     }catch(e){toast('That file could not be read as a calendar. Your data is unchanged.');}
     input.value='';
   };
   reader.onerror=()=>{toast('The file could not be read.');input.value='';};
   reader.readAsText(f);
-}
-function expandICSEvents(events){
-  const out=[];
-  const horizon=parseLocalDate(todayK);
-  const limit=new Date(horizon.getFullYear(),horizon.getMonth(),horizon.getDate()+56);
-  events.forEach(ev=>{
-    if(!ev.rrule){
-      out.push({dateKey:todayKey(ev.start),title:ev.summary,desc:ev.description,s:ev.start.getHours()*60+ev.start.getMinutes(),e:ev.end?ev.end.getHours()*60+ev.end.getMinutes():ev.start.getHours()*60+ev.start.getMinutes()+60,recurring:false});
-      return;
-    }
-    const rule=ev.rrule.toUpperCase();
-    const byday=/BYDAY=([A-Z,]+)/.exec(rule);
-    const days=byday?byday[1].split(',').map(d=>['SU','MO','TU','WE','TH','FR','SA'].indexOf(d)).filter(d=>d>=0):[ev.start.getDay()];
-    const daily=/FREQ=DAILY/.test(rule);
-    const cursor=new Date(ev.start.getFullYear(),ev.start.getMonth(),ev.start.getDate());
-    let guard=0;
-    while(cursor<=limit&&guard<400){
-      guard++;
-      const match=daily?true:days.includes(cursor.getDay());
-      if(match&&cursor>=new Date(horizon.getFullYear(),horizon.getMonth(),horizon.getDate())){
-        out.push({dateKey:todayKey(cursor),title:ev.summary,desc:ev.description,s:ev.start.getHours()*60+ev.start.getMinutes(),e:ev.end?ev.end.getHours()*60+ev.end.getMinutes():ev.start.getHours()*60+ev.start.getMinutes()+60,recurring:true});
-      }
-      cursor.setDate(cursor.getDate()+1);
-    }
-  });
-  // de-duplicate identical title+date+time
-  const seen={};
-  return out.filter(x=>{
-    const k=x.dateKey+'|'+x.title+'|'+x.s;
-    if(seen[k]) return false;
-    seen[k]=true;return true;
-  });
 }
 function previewICSImport(){
   const list=pendingICS||[];
@@ -742,12 +683,13 @@ function previewICSImport(){
 }
 function minutesToTime(m){const mm=((m%1440)+1440)%1440;return String(Math.floor(mm/60)).padStart(2,'0')+':'+String(mm%60).padStart(2,'0');}
 function applyICSImport(){
-  const list=pendingICS||[];
+  const list=freshImports(pendingICS||[]);
   if(!list.length){closeModal(true);return;}
+  captureSnapshot('Before calendar import');
   const added={};   // dateKey -> [task ids], so Undo removes exactly what was added
   list.forEach(x=>{
     const arr=Array.isArray(dayTasks[x.dateKey])?dayTasks[x.dateKey]:(dayTasks[x.dateKey]=[]);
-    const task={id:newTempId(),s:minutesToTime(x.s),e:minutesToTime(x.e),ti:x.title,d:x.desc||'',c:''};
+    const task={id:newTempId(),s:minutesToTime(x.s),e:minutesToTime(x.e),ti:x.title,d:x.desc||'',c:'brk',icsId:x.icsId};
     arr.push(task);
     (added[x.dateKey]=added[x.dateKey]||[]).push(task.id);
   });
@@ -906,10 +848,11 @@ let syncMeta=loadSyncMeta();
 function saveSyncMeta(){try{lsSet(SYNC_META_KEY,JSON.stringify(syncMeta));}catch(e){}}
 function persistPendingWrites(){
   try{
-    const keys=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt');
+    const durable={...sendingFields,...pendingCloudWrites};
+    const keys=Object.keys(durable).filter(k=>k!=='updatedAt');
     if(!keys.length){localStorage.removeItem(PENDING_WRITES_KEY);return;}
     const plain={};
-    keys.forEach(k=>{plain[k]=pendingCloudWrites[k];});
+    keys.forEach(k=>{plain[k]=durable[k];});
     lsSet(PENDING_WRITES_KEY,JSON.stringify(plain));
   }catch(e){}
 }
@@ -927,6 +870,7 @@ let conflictRemote=null;
 function describeSync(){
   const n=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length;
   if(!navigator.onLine) return {state:'offline',label:n?('Offline · '+n+' queued'):'Offline · local only'};
+  if(flushInFlight) return {state:"syncing",label:"Syncing…"};
   if(syncMeta.error) return {state:'err',label:'Sync issue — retry'};
   if(!dbRef) return {state:'offline',label:n?('Local only · '+n+' queued'):'Local only'};
   if(n){
@@ -954,7 +898,8 @@ function retrySyncNow(){
   if(!dbRef){toast('Cloud sync is off — sign in first. Local data is safe.');return;}
   if(!navigator.onLine){toast('Still offline. Changes stay queued and save locally.');refreshSyncChip();return;}
   syncMeta.error=null;saveSyncMeta();
-  Object.assign(pendingCloudWrites,loadPendingWrites());
+  if(flushInFlight) return;
+  pendingCloudWrites={...loadPendingWrites(),...pendingCloudWrites};
   flushCloudWrites();
   toast('Retrying sync…');
 }

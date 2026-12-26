@@ -460,6 +460,7 @@ function normalizeDayTasks(raw){
         d:String(t.d||''),
         c:String(t.c||'brk')
       };
+      if(typeof t.icsId==="string") task.icsId=t.icsId.slice(0,650);
       /* Optional round-8 fields — validated, and never dropped on reload. */
       if(typeof t.notes==='string'&&t.notes.trim()) task.notes=t.notes.slice(0,2000);
       if(Array.isArray(t.links)){

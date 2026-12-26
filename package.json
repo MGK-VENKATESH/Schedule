@@ -6,9 +6,12 @@
   "scripts": {
     "start": "python3 -m http.server 8000",
     "test": "node tests/run.js",
-    "build:bump": "node tools/bump-version.js"
+    "build:bump": "node tools/bump-version.js",
+    "test:browser": "node tests/browser.cjs"
   },
   "devDependencies": {
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.0.1",
+    "playwright-core": "^1.66.1",
+    "rrule": "^2.8.1"
   }
 }

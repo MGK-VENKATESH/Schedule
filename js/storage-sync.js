@@ -52,7 +52,7 @@ let pendingCloudWrites={}, cloudWriteTimer=null;
    the cloud (templates/reminders/skipped), which produced a new snapshot, which
    applied again… an endless write loop that left the chip on “Syncing…” for ever. */
 let applyingRemote=false;
-let flushInFlight=false;
+let flushInFlight=false, sendingFields={};
 
 /* Round 30 — the SDK is fetched in the background instead of blocking the page.
    Three synchronous <script> tags in <head> used to hold the first paint hostage:
@@ -129,7 +129,6 @@ function cloudDocSizeBytes(){
       pins:pins, focusLog:focusLog, streakRecords:streakRecords, freezes:freezes,
       ticksPacked:ticksPacked, historyMeta:historyMeta,
       habits:(typeof habits!=='undefined'?habits:[]),
-    journal:(typeof journal!=='undefined'?journal:{}),
     journal:(typeof journal!=='undefined'?journal:{})
     };
     return utf8Bytes(JSON.stringify(probe));
@@ -150,6 +149,7 @@ function flushCloudWrites(){
   clearTimeout(cloudWriteTimer);
   cloudWriteTimer=null;
   if(!dbRef){flushInFlight=false;return;}
+  if(flushInFlight) return;
   const size=cloudDocSizeBytes();
   if(size>CLOUD_DOC_SOFT_MAX){
     /* Keep everything queued: nothing is lost, and pruning makes it sendable. */
@@ -160,6 +160,8 @@ function flushCloudWrites(){
   const writes=pendingCloudWrites;
   pendingCloudWrites={};
   if(Object.keys(writes).length===0){flushInFlight=false;return;}
+  sendingFields={...writes};
+  const target=dbRef;
   writes.updatedAt=firebase.firestore.FieldValue.serverTimestamp();
   flushInFlight=true;
   setSyncStatus('syncing');
@@ -170,19 +172,23 @@ function flushCloudWrites(){
   // reload — see the FIELD-REPLACEMENT NOTE above.
   lastLocalWriteAt=Date.now();
   dbRef.set(writes,{mergeFields:Object.keys(writes)}).then(()=>{
+    if(target!==dbRef) return;
+    sendingFields={};
     flushInFlight=false;
     syncMeta.lastAt=Date.now();syncMeta.error=null;saveSyncMeta();
     persistPendingWrites();
+    if(Object.keys(pendingCloudWrites).length) return flushCloudWrites();
     setSyncStatus('synced');
     refreshSyncChip();
   }).catch(e=>{
+    if(target!==dbRef) return;
+    pendingCloudWrites={...sendingFields,...pendingCloudWrites};
+    sendingFields={};
     flushInFlight=false;
     console.error('Cloud sync failed (change is still saved locally):',e);
     setSyncStatus('err','Sync failed',(e&&e.code)?e.code:(e&&e.message)||'network');
     persistPendingWrites();
-    // Put the failed writes back so the next successful flush retries them.
-    Object.assign(pendingCloudWrites,writes);
-    delete pendingCloudWrites.updatedAt;
+    refreshSyncChip();
   });
 }
 
@@ -204,6 +210,13 @@ function reloadSliceFromStorage(key){
     else if(typeof PREFS_KEY!=='undefined' && key===PREFS_KEY){ prefs=loadPrefs(); if(typeof applyPrefs==='function') applyPrefs(); }
     else if(typeof PINS_KEY!=='undefined' && key===PINS_KEY){ pins=loadPins(); }
     else if(typeof SCORE_ARCHIVE_KEY!=='undefined' && key===SCORE_ARCHIVE_KEY){ scoreArchive=loadScoreArchive(); }
+    else if(key===HABITS_KEY){ habits=loadHabits(); renderHabitTracker(); }
+    else if(key===JOURNAL_KEY) journal=loadJournal();
+    else if(key===REMINDERS_KEY) reminders=loadReminders();
+    else if(key===SKIPPED_KEY) skipped=loadSkipped();
+    else if(key===CHECK_STATES_KEY) checkStates=loadCheckStates();
+    else if(key===FOCUS_LOG_KEY) focusLog=loadFocusLog();
+    else if(key===TEMPLATES_KEY) templates=loadTemplates();
     else return false;
     if(!dayGroups[active]) active=todayDayType;
     if(typeof renderLegend==='function'){ renderLegend(); renderTabs(); renderDateBar(); render(); renderStreak(); }
@@ -214,9 +227,10 @@ function reloadSliceFromStorage(key){
 window.addEventListener('storage',function(e){
   if(!e || !e.key) return;                       // clear() has no key: nothing to map
   if(applyingRemote) return;                     // the cloud layer is already writing
+  const changed=reloadSliceFromStorage(e.key);
+  if(!changed) return;
   clearTimeout(externalReloadTimer);
   externalReloadTimer=setTimeout(function(){
-    const changed=reloadSliceFromStorage(e.key);
     if(changed && typeof toast==='function') toast('Another tab changed your data — this tab reloaded it.', null, null, {type:'info', id:'tab-sync', duration:3200});
   },120);
 });
@@ -343,7 +357,7 @@ const APP_LOCAL_KEYS=['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','s
   'sched_reminders_v1','sched_skipped_v1','sched_check_states_v1','sched_snapshots_v1','sched_sync_meta_v1',
   'sched_pending_writes_v1','mc_quote_state_v1','sched_pins_v1','sched_focus_log_v1',
   'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1',
-  'sched_ticks_packed_v1','sched_history_meta_v1'];
+  'sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
 let importPendingUser=null;
 
 function localOwner(){
@@ -641,7 +655,7 @@ function startCloudListener(){
       return;
     }
     lastRemoteAt=Math.max(lastRemoteAt,remoteAt);
-    applyCloudData(incoming);
+    applyCloudData({...incoming,...sendingFields,...pendingCloudWrites});
     syncMeta.lastAt=Date.now();syncMeta.error=null;saveSyncMeta();refreshSyncChip();
     if(appStarted){renderLegend();renderTabs();renderDateBar();render();renderStreak();}
     /* The window is account-wide, so every device applies it after a sync. */
@@ -718,6 +732,7 @@ async function startAppForUser(user){
       try{
         const queued=loadPendingWrites();
         if(queued && queued.prefs) remote.prefs=queued.prefs;
+        Object.assign(remote,queued,pendingCloudWrites);
       }catch(e){}
       applyCloudData(remote);
       // Older accounts have no settings yet: publish this device's layout so the
@@ -728,7 +743,7 @@ async function startAppForUser(user){
     setLocalOwner(user);
     setSyncStatus('synced');
     // Anything queued while offline (or before sign-in) is flushed now.
-    Object.assign(pendingCloudWrites,loadPendingWrites());
+    pendingCloudWrites={...loadPendingWrites(),...pendingCloudWrites};
     if(Object.keys(pendingCloudWrites).some(k=>k!=='updatedAt')) flushCloudWrites();
   }catch(e){
     console.error('Cloud load failed, continuing with local data for now:',e);
@@ -862,7 +877,7 @@ function initFirebaseAuth(){
       const syncChip=document.getElementById('sync-chip');
       if(syncChip) syncChip.style.display='none';
       try{if(typeof hideConflict==='function') hideConflict();}catch(e){}
-      applyingRemote=false;flushInFlight=false;
+      applyingRemote=false;flushInFlight=false;sendingFields={};
     }
   });
 }

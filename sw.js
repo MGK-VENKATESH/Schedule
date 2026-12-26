@@ -35,7 +35,7 @@ const SHELL = [
   /* r40 — the Settings page is its own surface with its own stylesheet. */
   './css/settings.css' + Q,
   './js/storage-sync.js' + Q, './js/schedule-logic.js' + Q, './js/appearance.js' + Q,
-  './js/rendering.js' + Q, './js/features.js' + Q, './js/workspace.js' + Q, './js/scheduling.js' + Q, './js/productivity.js' + Q, './js/reports.js' + Q, './js/integrations.js' + Q, './js/ambience.js' + Q,
+  './js/rendering.js' + Q, './js/rrule.min.js' + Q, './js/calendar-import.js' + Q, './js/features.js' + Q, './js/workspace.js' + Q, './js/scheduling.js' + Q, './js/productivity.js' + Q, './js/reports.js' + Q, './js/integrations.js' + Q, './js/ambience.js' + Q,
   './js/effects.js' + Q, './js/settings.js' + Q, './js/main.js' + Q
 ];
 const NETWORK_TIMEOUT = 5000;

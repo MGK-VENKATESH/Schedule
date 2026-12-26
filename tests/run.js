@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/rrule.min.js', 'js/calendar-import.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -1012,7 +1012,8 @@ ok(doc.getElementById('qa-error').textContent.length > 0, 'an empty title is ref
 doc.getElementById('qa-title').value = 'Quick one-day';
 doc.getElementById('qa-scope').value = 'once';
 ev(w, 'quickAddSyncFields()');
-doc.getElementById('qa-date').value = '2026-12-15';
+const futureAdd = ev(w, 'todayKey(new Date(Date.now()+7*86400000))');
+doc.getElementById('qa-date').value = futureAdd;
 doc.getElementById('qa-start').value = '11:00';
 doc.getElementById('qa-end').value = '11:00';
 ev(w, 'saveQuickAdd()');
@@ -1020,9 +1021,9 @@ ok(/same time/i.test(doc.getElementById('qa-error').textContent), 'a zero-length
 doc.getElementById('qa-end').value = '12:00';
 doc.getElementById('qa-cat').value = 'study';
 ev(w, 'saveQuickAdd()');
-eq(ev(w, "(dayTasks['2026-12-15']||[]).length"), 1, 'the one-day task is written to that date');
-eq(ev(w, 'viewK'), '2026-12-15', 'and the app jumps to the date so you can see it');
-ok(ev(w, "(dayTasks['2026-12-15'][0]||{}).id !== undefined"), 'it gets a real task id');
+eq(ev(w, "(dayTasks['"+futureAdd+"']||[]).length"), 1, 'the one-day task is written to that date');
+eq(ev(w, 'viewK'), futureAdd, 'and the app jumps to the date so you can see it');
+ok(ev(w, "((dayTasks['"+futureAdd+"']||[])[0]||{}).id !== undefined"), 'it gets a real task id');
 eq(ev(w, "Number(Object.keys(dayTasks).length)"), qaBefore + 1, 'no other date was touched');
 ok(ev(w, "document.getElementById('blocks').textContent.includes('Quick one-day')"), 'the new task is on screen');
 // ── quick add: a repeating task ──
@@ -1048,7 +1049,7 @@ ev(w, "openQuickAdd()");
 doc.getElementById('qa-title').value = 'Evil <img src=x onerror="window.__xss=61">';
 doc.getElementById('qa-scope').value = 'once';
 ev(w, 'quickAddSyncFields()');
-doc.getElementById('qa-date').value = '2026-12-16';
+doc.getElementById('qa-date').value = ev(w, 'todayKey(new Date(Date.now()+8*86400000))');
 doc.getElementById('qa-start').value = '09:00';
 doc.getElementById('qa-end').value = '10:00';
 doc.getElementById('qa-cat').value = 'study';
