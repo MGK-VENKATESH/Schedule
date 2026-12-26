@@ -1367,6 +1367,20 @@ Layout: two columns at ≥900 px (the day on the left, the numbers on the right 
 rule), one column below that, and at ≤560 px the actions share the width and the
 overflow opens leftwards so it cannot fall off the screen.
 
+### Two things the card got wrong in use (r51)
+
+* **The ⋯ menu opened behind the task list.** The themed card presets put
+  `backdrop-filter` on `.plan-hero`, which makes it a stacking context — and the
+  task rows carry the same filter, so they painted over the menu. The card now
+  raises itself while a menu is open (`#today-summary:has(.po-more[open])`, with a
+  `po-open` class as the fallback for browsers without `:has`), and drops back
+  afterwards. Nothing else on the page moved.
+* **Day tabs, the filter bar and the category legend vanished on reload.** They
+  were a session-only class on `<body>`. They are now `prefs.dayTools`, so
+  `toggleDayTools()` writes the layout preference and `applyPrefs()` restores it
+  at boot — the same path as density, contrast and the hidden cards. The ⋯ item
+  reads its pressed state from the preference instead of the DOM.
+
 ### The day overview is a card too (added after the first review)
 
 The “right now / up next” panel above the day was the one piece of the dashboard
@@ -1389,7 +1403,7 @@ choice rides along with `prefs.hiddenCards`: local save, account sync, backup, a
   history cannot wedge the day.
 * **Share** never throws: `navigator.share`, then the clipboard, then a text box.
 
-Coverage: **2098 assertions, 0 failures** — suites **CM–DD** are new. They check the
+Coverage: **2118 assertions, 0 failures** — suites **CM–DD** are new. They check the
 update bar, the single now line (and that re-rendering never stacks a second one),
 duplicate/copy-day, batch done/delete, tags and `#` search, fortnightly and every-3-days
 series with end dates and counts, A/B week swapping and turning it off, the time log's
@@ -1405,5 +1419,8 @@ checks the rebuilt card: an untracked block counted in “1 of 4 done”, “Rig
 naming the running task with its minutes left and the task after it, the manual time
 log in the minutes line, the pace note and the bar's colour, Study/Review moved into
 the overflow, the “all done”, “unfinished” and “nothing scheduled” headlines, tomorrow
-appearing only under a divider, and a future date carrying no pace line.
+appearing only under a divider, and a future date carrying no pace line. **DG**
+covers the two fixes above: the card lifts only while its menu is open (both the
+`:has()` rule and the class), and the day-tools preference survives normalisation,
+a reload, and being turned back off.
 

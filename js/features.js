@@ -1168,6 +1168,9 @@ const DEFAULT_FOCUS={mode:'pomodoro', work:25, break:5, long:15, cycle:4, sound:
 
 const DEFAULT_PREFS={
   accent:'azure', fontScale:1, density:'comfortable', animations:'full', contrast:'normal',
+  /* r50: the day tabs / filter bar / category legend was a session-only toggle —
+     it vanished on every reload. It is a layout choice, so it is remembered. */
+  dayTools:false,
   sections:['stats','insights','extra'], hiddenSections:[], hiddenCards:[],
   goals:{weeklyHours:10,weeklyTasks:20}, trendWeeks:8,
   quiet:{on:false,from:'22:00',to:'07:00'}, reminders:false,
@@ -1243,6 +1246,7 @@ function normalizePrefs(raw){
   if(['compact','comfortable'].includes(raw.density)) out.density=raw.density;
   if(['full','reduced','off'].includes(raw.animations)) out.animations=raw.animations;
   if(['normal','high'].includes(raw.contrast)) out.contrast=raw.contrast;
+  out.dayTools=raw.dayTools===true;
   if(Array.isArray(raw.sections)){
     const allowed=['stats','insights','extra'];
     const seen=[];
@@ -1356,6 +1360,16 @@ function setCardHiddenFromSelect(id,el){
   toast((hidden?'Hidden: ':'Shown: ')+plainText(cardLabelFor(id),40)+' — saved to this device and your account.');
 }
 function toggleCardVisible(id){setCardHidden(id,!isCardHidden(id));}
+/* Day tabs, the category filter bar and the category legend: shown once by the
+   overview's ⋯, remembered from then on (it used to reset on every reload). */
+function toggleDayTools(force){
+  const next=(typeof force==='boolean')?force:!prefs.dayTools;
+  prefs=normalizePrefs(Object.assign({},prefs,{dayTools:next}));
+  savePrefs();
+  applyPrefs();
+  render();
+  return next;
+}
 function showAllCards(){
   prefs.hiddenCards=[];
   savePrefs();
@@ -1484,6 +1498,7 @@ function applyPrefs(){
   const body=document.body;
   body.dataset.density=prefs.density;
   body.dataset.contrast=prefs.contrast;
+  body.classList.toggle('day-tools',!!prefs.dayTools);
   const prefersReduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   body.dataset.anim=prefersReduced&&prefs.animations==='full'?'reduced':prefs.animations;
   try{
