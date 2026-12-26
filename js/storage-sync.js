@@ -114,7 +114,7 @@ function setSyncStatus(state,label,detail){
 
 /* Firestore refuses a document over 1 MiB. We stop well before that: the write
    is held (queued, never dropped) and the chip offers the history thinners. */
-const CLOUD_DOC_SOFT_MAX=950*1024;
+const CLOUD_DOC_SOFT_MAX=850*1024;
 function utf8Bytes(str){
   const s=String(str);
   try{return new TextEncoder().encode(s).length;}catch(e){return s.length;}
@@ -129,7 +129,7 @@ function cloudDocSizeBytes(){
       pins:pins, focusLog:focusLog, streakRecords:streakRecords, freezes:freezes,
       ticksPacked:ticksPacked, historyMeta:historyMeta,
       habits:(typeof habits!=='undefined'?habits:[]),
-    journal:(typeof journal!=='undefined'?journal:{})
+      journal:(typeof journal!=='undefined'?journal:{})
     };
     return utf8Bytes(JSON.stringify(probe));
   }catch(e){return 0;}
@@ -210,7 +210,7 @@ function reloadSliceFromStorage(key){
     else if(typeof PREFS_KEY!=='undefined' && key===PREFS_KEY){ prefs=loadPrefs(); if(typeof applyPrefs==='function') applyPrefs(); }
     else if(typeof PINS_KEY!=='undefined' && key===PINS_KEY){ pins=loadPins(); }
     else if(typeof SCORE_ARCHIVE_KEY!=='undefined' && key===SCORE_ARCHIVE_KEY){ scoreArchive=loadScoreArchive(); }
-    else if(key===HABITS_KEY){ habits=loadHabits(); renderHabitTracker(); }
+    else if(key===HABITS_KEY){ refreshHabitTab(); }
     else if(key===JOURNAL_KEY) journal=loadJournal();
     else if(key===REMINDERS_KEY) reminders=loadReminders();
     else if(key===SKIPPED_KEY) skipped=loadSkipped();
@@ -357,7 +357,7 @@ const APP_LOCAL_KEYS=['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','s
   'sched_reminders_v1','sched_skipped_v1','sched_check_states_v1','sched_snapshots_v1','sched_sync_meta_v1',
   'sched_pending_writes_v1','mc_quote_state_v1','sched_pins_v1','sched_focus_log_v1',
   'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1',
-  'sched_planner_v1','sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
+  'sched_focus_state_v1','sched_planner_v1','sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
 let importPendingUser=null;
 
 function localOwner(){

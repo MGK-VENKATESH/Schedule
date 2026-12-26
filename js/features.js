@@ -595,12 +595,13 @@ function buildICS(){
       /* never export NaN or a zero-length event */
       const eRaw=blockEndMin(b);
       const e=(isFinite(eRaw)&&eRaw>s)?eRaw:s+60;
-      const byday=days.map(d=>DAYCODES[d]).filter(Boolean);
+      const activeDays=Number.isInteger(b.weekday)?[b.weekday]:days;
+      const byday=activeDays.map(d=>DAYCODES[d]).filter(Boolean);
       // first occurrence on/after today that matches one of the group's days
       let first=null;
       for(let k=0;k<14;k++){
         const cand=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate()+k);
-        if(days.includes(cand.getDay())){first=cand;break;}
+        if(activeDays.includes(cand.getDay())&&(!b.from||todayKey(cand)>=b.from)){first=cand;break;}
       }
       if(!first) return;
       const st=new Date(first.getFullYear(),first.getMonth(),first.getDate(),Math.floor(s/60),s%60);
@@ -676,7 +677,7 @@ function previewICSImport(){
   const html=`<div class="ed-edit-panel" style="max-width:460px;">
     <div class="ed-list-title" style="margin-bottom:8px;">${list.length} event${list.length===1?'':'s'} found</div>
     <div class="ed-list-sub" style="margin-bottom:12px;">They would be added as one-day tasks on ${dates.length} date${dates.length===1?'':'s'}.
-      Existing tasks, categories and history are kept — nothing is replaced.</div>
+      Recurring events cover today and the next 56 days. All-day entries use a one-hour block at 9 am. Existing tasks, categories and history are kept — nothing is replaced.</div>
     <ul style="font-size:12px;color:#c8dcee;line-height:1.6;margin:0 0 12px 16px;">${sample}${list.length>5?`<li>…and ${list.length-5} more</li>`:''}</ul>
     <div class="restore-actions">
       <button class="ed-mini-btn" type="button" onclick="pendingICS=null;closeModal(true)">Cancel</button>
@@ -1585,12 +1586,11 @@ function searchPanelHTML(q){
   let shown=0;
   const repeatRows=repeat.slice(0,Math.min(repeat.length,cap)).map((r,i)=>{
     shown++;
-    const days=groupDayNames(r.group);
-    const target=nextOccurrenceForGroup(r.group);
+    const days=Number.isInteger(r.block.weekday)?planWeekdays[r.block.weekday]:groupDayNames(r.group);
     const cat=getCatByVal(r.block.c);
     return `<div class="sr-row" role="button" tabindex="0" style="--accent:${safeColor(cat.color,'#3a7ecf')}"
-      onclick="openSearchResult('repeat',${jsArg(r.group)},${i})"
-      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSearchResult('repeat',${jsArg(r.group)},${i})}"
+      onclick="openSearchResult('repeat',${jsArg(r.group)},${r.idx})"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSearchResult('repeat',${jsArg(r.group)},${r.idx})}"
       aria-label="${escapeAttr(r.block.ti+', '+fmtTime(r.block.s)+', repeats '+days)}">
       <span class="sr-time">${escapeHtml(fmtTime(r.block.s))}</span>
       <span class="sr-main"><span class="sr-title">${escapeHtml(r.block.ti)}</span>
@@ -1636,7 +1636,8 @@ function openSearchResult(kind,idOrGroup,index){
   }
   const group=String(idOrGroup||'');
   if(!dayGroups[group]) return;
-  const target=nextOccurrenceForGroup(group);
+  const weekday=D[group]?.blocks?.[index]?.weekday;
+  const target=Number.isInteger(weekday)?nextPlanWeekday(weekday):nextOccurrenceForGroup(group);
   clearTaskFilters();
   setViewDate(target);
   if(typeof setDashView==='function') setDashView('day');
@@ -1784,6 +1785,7 @@ function openQuickAdd(){
         <select id="qa-scope" onchange="quickAddSyncFields()">
           <option value="once">One-day task</option>
           <option value="repeat">Repeating task</option>
+          ${planWeekdays.map((d,i)=>`<option value="weekly${i}">Every ${d}</option>`).join('')}
         </select></div>
       <div class="qa-field" id="qa-date-field"><label for="qa-date">Date</label>
         <input type="date" id="qa-date" value="${escapeAttr(viewK)}" oninput="quickAddSyncFields()"></div>
@@ -1791,6 +1793,8 @@ function openQuickAdd(){
         <select id="qa-group">${groupOpts}</select></div>
       <div class="qa-field qa-full"><label for="qa-title">Task</label>
         <input type="text" id="qa-title" maxlength="120" placeholder="What will you do?" autocomplete="off"></div>
+      <div class="qa-full plan-ui"><button type="button" onclick="readTaskText()">Fill from task text</button>
+      <p id="qa-parse" role="status">Try “Algebra tomorrow at 6 pm for 45 minutes”</p></div>
       <div class="qa-field"><label for="qa-start">Start</label>
         <input type="time" id="qa-start" value="${escapeAttr(quickAddTime(0))}" oninput="quickAddSyncFields()"></div>
       <div class="qa-field"><label for="qa-end">End</label>
@@ -1827,7 +1831,7 @@ function openQuickAdd(){
 }
 function quickAddSyncFields(){
   const scope=(document.getElementById('qa-scope')||{}).value||'once';
-  const limits=document.getElementById('qa-limits');if(limits) limits.hidden=scope==='repeat';
+  const limits=document.getElementById('qa-limits');if(limits) limits.hidden=scope!=='once';
   const df=document.getElementById('qa-date-field');
   const gf=document.getElementById('qa-group-field');
   if(df) df.style.display=scope==='once'?'':'none';
@@ -1869,7 +1873,8 @@ function quickAddError(msg){
 }
 function saveQuickAdd(){
   const val=id=>{const el=document.getElementById(id);return el?String(el.value||''):'';};
-  const scope=val('qa-scope')==='repeat'?'repeat':'once';
+  const weekly=/^weekly[0-6]$/.test(val('qa-scope'));
+  const scope=weekly||val('qa-scope')==='repeat'?'repeat':'once';
   const title=plainText(val('qa-title').trim(),120);
   const s=val('qa-start'), e=val('qa-end');
   const cat=val('qa-cat');
@@ -1914,7 +1919,11 @@ function saveQuickAdd(){
     return true;
   }
 
-  const group=val('qa-group');
+  if(weekly){
+    extra.weekday=Number(val('qa-scope').slice(-1));
+    extra.from=nextPlanWeekday(extra.weekday);
+  }
+  const group=weekly?baseGroupForDate(extra.from):val('qa-group');
   if(!group||!dayGroups[group]) return quickAddError('Pick a day group for the repeating task.');
   const before=deepClone(D);
   if(!D[group]) D[group]={focus:'',tip:'',loopholes:[],subj:'',blocks:[]};
@@ -1923,10 +1932,10 @@ function saveQuickAdd(){
   saveSchedule();
   pushUndo('add a repeating task',()=>{D=before;saveSchedule();render();});
   closeModal(true);
-  const target=nextOccurrenceForGroup(group);
+  const target=weekly?extra.from:nextOccurrenceForGroup(group);
   setViewDate(target);
   if(typeof setDashView==='function') setDashView('day');
-  toast('Added "'+plainText(title,40)+'" to '+(groupDayNames(group)||group)+'.');
+  toast('Added "'+plainText(title,40)+'" to '+(weekly?planWeekdays[extra.weekday]:groupDayNames(group)||group)+'.');
   return true;
 }
 
@@ -2003,7 +2012,7 @@ function undoLast(){
   sweepUndo();
   const u=undoStack.pop();
   if(!u){renderToolbar();return;}
-  try{u.fn();}catch(e){console.error(e);}
+  try{if(u.fn()===false){renderToolbar();return;}}catch(e){console.error(e);toast('Could not undo this change.');return;}
   if(!undoStack.length){clearTimeout(undoTimer);undoTimer=null;}
   renderToolbar();
   toast('Undone: '+u.label);

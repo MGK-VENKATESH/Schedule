@@ -923,6 +923,7 @@ function getDayItems(dateKey, groupName){
   const items=[];
   base.forEach((b,i)=>{
     if(!b||typeof b!=='object') return;
+    if(Number.isInteger(b.weekday)&&parseLocalDate(dateKey).getDay()!==b.weekday) return;
     if(isDayKey(b.from)&&b.from>dateKey) return;
     if(isDayKey(b.until)&&b.until<dateKey) return;
     items.push({b:b,key:i,recur:true,group:g});
@@ -1056,6 +1057,8 @@ function openModal(titleText,bodyHTML,accentColor){
   document.getElementById('modal-title').textContent=titleText;
   document.getElementById('modal-title').style.color=accentColor||'var(--cyan)';
   document.getElementById('modal-body').innerHTML=bodyHTML;
+  document.getElementById('modal-body').scrollTop=0;
+  document.getElementById('modal-panel').scrollTop=0;
   const generation=bd.generation=(bd.generation||0)+1;
   bd.style.display='flex';
   requestAnimationFrame(()=>{

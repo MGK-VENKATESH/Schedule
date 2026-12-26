@@ -1,8 +1,10 @@
 # SCHEDULER — setup notes
 
+[Read the r48 release guide](RELEASES.md) for the planner, study tools, calendar import limits and browser tests.
+
 The app is a single static page plus a few small assets. Open `index.html` (or
 serve the folder) and it runs immediately in **local-only mode**: everything is
-saved in this browser's `localStorage`. Cloud sync an calendar export are
+saved in this browser's `localStorage`. Cloud sync and calendar export are
 optional and stay off until you configure them.
 
 | File | Purpose |
@@ -739,7 +741,7 @@ contain, and nothing in the UI pretends otherwise.
 The repository ships a jsdom test suite:
 
 ```bash
-npm install            # jsdom is the only dev dependency
+npm ci --ignore-scripts
 npm test
 ```
 

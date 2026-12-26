@@ -37,12 +37,17 @@ async function test(){
     await a.getByText('45m',{exact:true}).click();
     assert.equal(await a.inputValue('#qa-end'),'10:45');
     await a.locator('.qa-panel .ed-save-btn').click();
+    await b.evaluate(()=>{openHabitTracker();document.getElementById('hb-name').value='Walk';});
     await a.evaluate(()=>addHabit('Read'));
     await b.waitForFunction(()=>habits.some(h=>h.name==='Read'));
-    await b.evaluate(()=>addHabit('Walk'));
+    assert.equal(await b.inputValue('#hb-name'),'Walk');
+    await b.evaluate(()=>addHabitFromForm());
     await a.reload();
     assert.deepEqual(await a.evaluate(()=>habits.map(h=>h.name)),['Read','Walk']);
     await b.close();
+    await a.evaluate(()=>{habits[0].target=3;saveHabits();toggleHabit(habits[0].id,todayK);toggleHabit(habits[0].id,todayK);});
+    await a.reload();
+    assert.equal(await a.evaluate(()=>habitCountOn(habits[0],todayK)),2);
     assert.deepEqual(await a.evaluate(()=>{
       const d=todayK.replaceAll('-','');
       const event=(r='',start=':'+d+'T090000Z')=>expandICSEvents(parseICS(['BEGIN:VEVENT','UID:demo','DTSTART'+start,'SUMMARY:Example',r?'RRULE:'+r:'','END:VEVENT'].join('\n')));
@@ -82,7 +87,49 @@ async function test(){
       const assignments=allocatePlan([{priority:'High',minutes:70},{priority:'Normal',minutes:30,deadline:todayK}],windows,'Any');
       return [windows.map(w=>[w.s,w.e]),assignments.every(x=>!x.day)];
     },tomorrow),[[[540,600],[720,780]],true]);
-    // Workflow tests
+    const button=name=>a.getByRole('button',{name,exact:true}).first();
+    await button('Study').click();
+    await a.fill('#st-name','Finals');
+    await a.fill('#st-date',tomorrow);
+    await button('Save exam').click();
+    await a.fill('#st-score','130');await button('Record').click();
+    await a.fill('#st-topic','Fractions');await button('Add topic').click();
+    await button('Hard').click();
+    await button('Generate study plan').click();
+    assert.deepEqual(await a.evaluate(()=>[loadPlanner().exam.scores,loadPlanner().topics[0].due,loadPlanner().inbox.length]),[[130],tomorrow,3]);
+    if(process.env.PREVIEW) await a.screenshot({path:'../planner.png'});
+    await a.evaluate(()=>closeModal(true));
+    await a.locator('#phone-nav .primary').click();
+    await a.fill('#qa-title','Algebra tomorrow at 6 pm for 45 minutes');
+    await button('Fill from task text').click();
+    assert.deepEqual(await a.evaluate(()=>['title','date','start','end'].map(k=>planEl('qa-'+k).value)),['Algebra',tomorrow,'18:00','18:45']);
+    await a.fill('#qa-title','Gym every Monday at 7 AM');
+    await button('Fill from task text').click();
+    await a.locator('.qa-panel .ed-save-btn').click();
+    assert.deepEqual(await a.evaluate(()=>[0,2,7].map(i=>getDayItems(dayKeyShift(viewK,i)).some(x=>x.b.ti==='Gym'))),[true,false,true]);
+    await a.reload();
+    assert.equal(await a.evaluate(()=>collectBackup().data.planner.topics[0].title),'Fractions');
+    await button('Review').click();
+    await a.getByText(/Last 7 days · through today/).waitFor();
+    await a.evaluate(()=>closeModal(true));
+    assert.deepEqual(await a.evaluate(()=>{
+      const saved=nowMin;
+      nowMin=1200;
+      const x=planCandidates({inbox:[]}).find(t=>t.title==='Practice');
+      openPlanner(dayKeyShift(todayK,1),true);
+      const n=planDraft?.rows.length;
+      applyPlan();
+      const moved=Object.values(dayTasks).flat().find(t=>t.ti==='Practice');
+      const provenance=moved.moved?.from;
+      undoLast();nowMin=saved;goToday();
+      return [x?.minutes,n,provenance===todayK,dayTasks[todayK].some(t=>t.ti==='Practice'&&!t.moved)];
+    }),[45,1,true,true]);
+    if(process.env.PREVIEW){
+      await a.setViewportSize({width:1360,height:920});
+      await a.waitForTimeout(550);
+      await a.screenshot({path:'../desktop.png'});
+    }
+
 
     await a.waitForFunction(()=>navigator.serviceWorker.controller!==null);
     await ctx.setOffline(true);await a.reload({waitUntil:'domcontentloaded'});

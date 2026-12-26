@@ -36,8 +36,10 @@ function normalizeHabits(raw){
     seen[id] = true;
     const checks = {};
     if(h.checks && typeof h.checks === 'object' && !Array.isArray(h.checks)){
-      Object.keys(h.checks).slice(0, 800).forEach(k => {
-        if(isDayKey(k) && h.checks[k] === true) checks[k] = true;
+      Object.keys(h.checks).filter(isDayKey).sort().slice(-800).forEach(k => {
+        const value=h.checks[k];
+        if(value===true) checks[k]=true;
+        else if(Number.isInteger(value)&&value>0) checks[k]=Math.min(20,value);
       });
     }
     return {
@@ -75,7 +77,25 @@ function habitCountOn(habit, dateKey){
 function habitDoneOn(habit, dateKey){
   return habitCountOn(habit, dateKey) >= habitTarget(habit);
 }
+// A background tab may not have received its storage event yet.
+function latestHabits(){
+  try{
+    const serialized=localStorage.getItem(HABITS_KEY);
+    if(serialized!==null) habits=normalizeHabits(JSON.parse(serialized));
+  }catch(e){console.warn('Habit storage unavailable',e);}
+}
+function refreshHabitTab(){
+  const fields=Array.from(document.querySelectorAll('#habit-root input')).map(el=>({
+    id:el.id,value:el.value,checked:el.checked,focused:document.activeElement===el
+  }));
+  habits=loadHabits();renderHabitTracker();
+  for(const f of fields){
+    const el=document.getElementById(f.id);
+    if(el){el.value=f.value;el.checked=f.checked;if(f.focused)el.focus();}
+  }
+}
 function toggleHabit(id, dateKey){
+  latestHabits();
   const habit = habitById(id);
   const key = isDayKey(dateKey) ? dateKey : todayK;
   if(!habit) return false;
@@ -100,6 +120,7 @@ function toggleHabit(id, dateKey){
 function addHabit(name, icon, days, target){
   const clean = String(name || '').replace(/[<>&"]/g, '').trim().slice(0, 60);
   if(!clean) return false;
+  latestHabits();
   if(habits.length >= HABITS_MAX) return false;
   habits.push({
     id: newHabitId(), name: clean, icon: String(icon || '').slice(0, 4),
@@ -113,6 +134,7 @@ function addHabit(name, icon, days, target){
   return true;
 }
 function deleteHabit(id){
+  latestHabits();
   const gone = habitById(id);
   habits = habits.filter(h => h.id !== id);
   saveHabits();

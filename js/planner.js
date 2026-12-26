@@ -89,7 +89,7 @@ function allocatePlan(tasks,windows,peak){
 }
 let planDraft=null;
 function planRange(x){return fmtTime(minutesToTime(x.s))+' – '+fmtTime(minutesToTime(x.e));}
-function openPlanner(date=viewK<todayK?todayK:viewK){
+function openPlanner(date=viewK<todayK?todayK:viewK,replan=false){
   planDraft=null;
   const data=loadPlanner(),items=planCandidates(data),windows=freeWindows(date,data);
   const options=categories.filter(catCountsForStreak).map(c=>`<option value="${escapeAttr(c.v)}">${escapeHtml(c.label)}</option>`).join('');
@@ -113,10 +113,11 @@ function openPlanner(date=viewK<todayK?todayK:viewK){
     </form>
     <h3>Schedule inbox &amp; missed tasks</h3>
     <p>Select what to fit into the next 7 days. Existing appointments stay in place.</p>
-    ${items.map(x=>`<div class="plan-row plan-card"><label class="plan-check"><input class="pl-choice" type="checkbox" value="${escapeAttr(x.id)}" ${x.it?'':'checked'}><span>${x.it?'Missed · ':''}${escapeHtml(x.title)}<br>${x.minutes}m · ${escapeHtml(x.priority)} ${x.deadline?' · due '+escapeHtml(x.deadline):''}</span></label>
+    ${items.map(x=>`<div class="plan-row plan-card"><label class="plan-check"><input class="pl-choice" type="checkbox" value="${escapeAttr(x.id)}" ${!!x.it===replan?'checked':''}><span>${x.it?'Missed · ':''}${escapeHtml(x.title)}<br>${x.minutes}m · ${escapeHtml(x.priority)} ${x.deadline?' · due '+escapeHtml(x.deadline):''}</span></label>
       ${x.it?'':`<button onclick="editInbox(${jsArg(x.id)})">Edit</button><button onclick="removeInbox(${jsArg(x.id)})">Remove</button>`}</div>`).join('')||'<p>No tasks waiting.</p>'}
     ${items.length?'<button class="primary" onclick="previewPlan()">Preview schedule</button>':''}
     <div id="pl-preview" role="status"></div></div>`);
+  if(replan)previewPlan();
 }
 function planningSettings(){
   const data=loadPlanner(),date=planEl('pl-date').value;
@@ -203,7 +204,7 @@ function applyPlan(){
   dayTasks=updated;saveDayTasks();
   const accepted=JSON.stringify([dayTasks,loadPlanner()]);
   pushUndo('schedule plan',()=>{
-    if(JSON.stringify([dayTasks,loadPlanner()])!==accepted)return toast('New edits found. Use the earlier snapshot in Settings.');
+    if(JSON.stringify([dayTasks,loadPlanner()])!==accepted){toast('New edits found. Check snapshots in Settings.');return false;}
     dayTasks=before;saveDayTasks();savePlanner(old);render();renderTabs();renderStreak();renderInsights();
   });
   planDraft=null;closeModal(true);setViewDate(rows[0].day);clearTaskFilters();

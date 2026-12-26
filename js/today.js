@@ -53,22 +53,27 @@ function renderTodaySummary(items){
   const current=pending.find(x=>toMinutes(x.b.s)<=minute&&blockEndMin(x.b)>minute);
   const next=pending.filter(x=>toMinutes(x.b.s)>minute);
   const main=current||next.shift();
+  const missed=viewK===todayK?planCandidates({inbox:[]}).length:0;
+  const tomorrow=dayKeyShift(todayK,1);
+  const firstTomorrow=viewK===todayK&&!main?getDayItems(tomorrow).filter(x=>tracked.has(x.b.c)&&!isSkipped(tomorrow,x.key)).sort((a,b)=>toMinutes(a.b.s)-toMinutes(b.b.s))[0]:null;
   const focus=Math.round(focusLog.filter(x=>x.dateKey===viewK&&x.kind==='focus').reduce((n,x)=>n+x.activeMs,0)/60000);
   const percent=tasks.length?Math.round(count*100/tasks.length):0;
   setHTML(host,`
     ${firstSchedule()?'<div class="plan-row">Sample schedule <button onclick="chooseStart()">Choose a starting plan</button></div>':''}
     <div class="plan-hero">
-      <div class="plan-row"><strong>${count} of ${tasks.length} done · ${focus}m focused</strong>
+      <div class="plan-stats"><strong>${percent}% · ${count} of ${tasks.length} done · ${focus}m focused</strong>
         <progress aria-label="Completion" max="100" value="${percent}"></progress></div>
-      <small>${current?'Right now':main?'Up next':'Day overview'}</small>
+      <div><small>${current?'Right now':main?'Up next':'Day overview'}</small>
       <h2>${main?escapeHtml(main.b.ti):!tasks.length?'No tracked tasks':count===tasks.length?'All tasks complete':(tasks.length-count)+' unfinished'}</h2>
       ${main?`<p>${fmtTime(main.b.s)} – ${fmtTime(main.b.e)}${current?' · '+(blockEndMin(main.b)-minute)+' min left':''}</p>`:''}
+      ${firstTomorrow?`<p>Tomorrow · ${fmtTime(firstTomorrow.b.s)} · ${escapeHtml(firstTomorrow.b.ti)}</p>`:''}
       ${next.length?`<p>Then · ${fmtTime(next[0].b.s)} · ${escapeHtml(next[0].b.ti)}</p>`:''}
       <div class="plan-row">
       ${current?`<button class="primary" onclick="openFocus(${jsArg(current.key)})">Start focus</button>
         <button onclick="toggleTask(${jsArg(current.key)})">Complete</button>`:''}
+      ${missed?`<button onclick="openPlanner(todayK,true)">Replan ${missed} missed</button>`:''}
       ${typeof plannerButtons==='function'?plannerButtons():''}
       <button aria-expanded="${document.body.classList.contains('day-tools')}" onclick="document.body.classList.toggle('day-tools');render()">Day groups &amp; filters</button>
-      </div>
+      </div></div>
     </div>`);
 }
