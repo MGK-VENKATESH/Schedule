@@ -914,6 +914,88 @@ function isFrozenDay(dateKey){return !!freezes[dateKey];}
    weekday's group + the one-day tasks stored for that exact date.
    `key` is what completion is recorded against — the block index for
    recurring tasks (exactly as before) or the task id for one-day ones. */
+/* ═══════════════════════════════════════════════════════════════════════════
+   r50 — recurrence windows and alternating weeks
+   ---------------------------------------------------------------------------
+   Until now a repeating task existed on EVERY day its group covered. Two things
+   were impossible to express: "every second week" and "until 31 March".
+
+   A block may now carry an additive `rec` object:
+
+       rec:{ every:2, unit:'week', anchor:'2026-01-05', until:'2026-03-31', count:20 }
+
+   Every field is optional and any block without `rec` behaves exactly as it did
+   before, so no stored data has to be migrated. Completion is still keyed by the
+   block INDEX, so ticks, reminders and pins keep working unchanged.
+   ═══════════════════════════════════════════════════════════════════════════ */
+function normalizeBlockRec(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null;
+  const every=Math.max(1,Math.min(52,Math.round(Number(raw.every)||1)));
+  const unit=raw.unit==='day'?'day':'week';
+  const anchor=isDayKey(raw.anchor)?raw.anchor:'';
+  const until=isDayKey(raw.until)?raw.until:'';
+  const count=Math.max(0,Math.min(999,Math.round(Number(raw.count)||0)));
+  if(every===1&&unit==='week'&&!until&&!count) return null;   // the old behaviour
+  return {every:every,unit:unit,anchor:anchor,until:until,count:count};
+}
+function blockRec(b){ return normalizeBlockRec(b&&b.rec); }
+/* An absolute week number derived from the LOCAL date, so a week is Sunday→
+   Saturday exactly like the rest of the app, and no timezone can shift it. Only
+   differences between two of these numbers are ever used. */
+function weekNumberFor(dateKey){
+  const d=parseLocalDate(dateKey);
+  d.setDate(d.getDate()-d.getDay());
+  return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/604800000);
+}
+function daysBetweenKeys(a,b){
+  const A=parseLocalDate(a), B=parseLocalDate(b);
+  return Math.round((Date.UTC(B.getFullYear(),B.getMonth(),B.getDate())-Date.UTC(A.getFullYear(),A.getMonth(),A.getDate()))/86400000);
+}
+/* Does this block exist on this date? `groupName` decides which weekdays the
+   block would normally fall on (a daily-unit rule ignores the weekdays). */
+function blockOccursOn(b, dateKey, groupName){
+  const rec=blockRec(b);
+  if(!rec) return true;
+  /* An explicit anchor (or the block's own `from`) is authoritative; without
+     one the rule is anchored to a fixed Sunday so "every 2 weeks" is stable
+     across reloads instead of restarting from whenever it was first read. */
+  const explicit=rec.anchor||((b&&isDayKey(b.from))?b.from:'');
+  const anchor=explicit||'2000-01-02';
+  if(rec.until&&dateKey>rec.until) return false;
+  if(explicit&&dateKey<anchor) return false;       // a series never starts before its anchor
+  let index=0;
+  if(rec.unit==='day'){
+    const diff=daysBetweenKeys(anchor,dateKey);
+    if(diff<0||diff%rec.every!==0) return false;
+    index=diff/rec.every;
+  } else {
+    const days=(typeof dayGroups!=='undefined'&&dayGroups[groupName])?dayGroups[groupName]:[];
+    if(days.length&&days.indexOf(parseLocalDate(dateKey).getDay())===-1) return false;
+    const diff=weekNumberFor(dateKey)-weekNumberFor(anchor);
+    if(diff<0||diff%rec.every!==0) return false;
+    index=diff/rec.every;
+  }
+  if(rec.count&&index+1>rec.count) return false;
+  return true;
+}
+/* Alternating weeks ("A/B"): set from preferences by js/extras.js. When it is
+   present, the two named day groups swap on alternate weeks, so a fortnightly
+   plan needs no duplicated blocks. */
+let ALT_WEEKS=null;
+function setAltWeeks(cfg){
+  ALT_WEEKS=(cfg&&isDayKey(cfg.anchor)&&cfg.a&&cfg.b&&cfg.a!==cfg.b)
+    ? {anchor:cfg.anchor,a:String(cfg.a),b:String(cfg.b)}
+    : null;
+  return ALT_WEEKS;
+}
+function altWeekGroupFor(g,dateKey){
+  if(!ALT_WEEKS||!g) return g;
+  if(g!==ALT_WEEKS.a&&g!==ALT_WEEKS.b) return g;
+  const odd=(((weekNumberFor(dateKey)-weekNumberFor(ALT_WEEKS.anchor))%2)+2)%2===1;
+  if(!odd) return g;
+  return g===ALT_WEEKS.a?ALT_WEEKS.b:ALT_WEEKS.a;
+}
+
 function getDayItems(dateKey, groupName){
   const g=groupName||baseGroupForDate(dateKey);
   const base=(g&&D[g]&&Array.isArray(D[g].blocks))?D[g].blocks:[];
@@ -927,6 +1009,10 @@ function getDayItems(dateKey, groupName){
     if(Number.isInteger(b.weekday)&&parseLocalDate(dateKey).getDay()!==b.weekday) return;
     if(isDayKey(b.from)&&b.from>dateKey) return;
     if(isDayKey(b.until)&&b.until<dateKey) return;
+    /* r50: a recurrence window ("every 2 weeks", "until 31 March", "20 times")
+       is evaluated here, so every view — day list, week, search, score, heatmap —
+       agrees without a second implementation. */
+    if(!blockOccursOn(b,dateKey,g)) return;
     items.push({b:b,key:i,recur:true,group:g});
   });
   tempTasksFor(dateKey).forEach(t=>{items.push({b:t,key:t.id,recur:false,group:g});});
@@ -943,7 +1029,10 @@ function getDayItems(dateKey, groupName){
 }
 function baseGroupForDate(dateKey){
   const dt=parseLocalDate(dateKey);
-  return DAY_TYPE[dt.getDay()]||getKeys()[0];
+  /* r50: when alternating weeks are configured, the weekday's group is swapped
+     for its partner on every other week. Deterministic from the anchor date, so
+     history is never rewritten when the setting is turned on. */
+  return altWeekGroupFor(DAY_TYPE[dt.getDay()]||getKeys()[0],dateKey);
 }
 
 function todayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}

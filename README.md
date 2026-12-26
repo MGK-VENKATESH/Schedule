@@ -1268,3 +1268,104 @@ preferences** and checks the accent, the resolved palette and the reopened draft
 all the saved ones while Midnight Aurora is untouched; it then reverts. Suite **CK**
 saves into a theme of your own, and checks the Legacy refusal. Suite **CL** checks
 that pinned chart colours are applied and released.
+
+## 21. Round 50 — the thirty things the audit said were missing
+
+Round 49 was an audit, not a change: thirty-one things a person installing this as
+an app would expect and would not find. They are all in now. Nothing about the
+existing behaviour was replaced — every new capability is opt-in, and an old
+schedule opens exactly as before.
+
+### What was added, and where it lives
+
+| # | What you expect | Where it is |
+| --- | --- | --- |
+| 1 | *There is a new version* → a prompt to reload | a bar at the top; the worker broadcasts `UPDATE_READY`, **Reload** posts `SKIP_WAITING` |
+| 2 | Where “now” is on the day | a single red line with the time, in the day view |
+| 3 | Duplicate a task / copy a day | row menu **Duplicate**, and **Copy a day** in the day menu |
+| 4 | Tick several tasks, then act once | **Select** in the day controls: done / move / delete / tag |
+| 5 | Tags as well as categories | row menu **Tags**; chips on the row; `#tag` in the search box |
+| 6 | Repeat every N days or weeks, until a date | row menu **Repeat**: every, unit, anchor, until, count |
+| 7 | Alternate A/B weeks | Schedule settings → **Alternating weeks**; swaps the group on odd weeks |
+| 8 | Drag a task to another day | drag any week-board item onto another column |
+| 9 | Log time without starting a timer | row menu **Log time**; total shown as `⏱ 45m` |
+| 10 | Skip a habit day (holiday, illness) | **Skip** on the habit row; neutral in the streak |
+| 11 | A reminder for a habit, not just a task | **Bell** on the habit row (time of day) |
+| 12 | A note per habit per day | **Note** on the habit row, kept per date |
+| 13 | Deleting a journal entry must not come back | deleting cancels the pending autosave and the draft |
+| 14 | No journal entries in the future | the writer, the picker and the mood setter all refuse |
+| 15 | Search the journal | the search box in the journal header |
+| 16 | Export / print the journal | **Export .md**, **Print** — and the journal is in the backup |
+| 17 | Prompts, and “start from yesterday” | a prompt chip and **Start from yesterday** |
+| 18 | A daily target per category | Goals settings → **Daily targets**, progress under the day |
+| 19 | A task bell that works with reminders off | setting one turns the master switch on, and says so |
+| 20 | Reminders with the app closed | Background reminders in Notifications (needs Chromium's `periodicsync`) |
+| 21 | Reminders for other days and other groups | yes — the check walks every date, not just today |
+| 22 | Snooze a notification | **Snooze 10 min** in the notification, and in the row menu |
+| 23 | A backup that includes habits and journal | `collectBackup` now carries habits, journal, time log and habit meta |
+| 24 | A notification history | Notifications settings → **Reminder history** |
+| 25 | Automatic backups | once a day, keeping the previous copy; restore from Data settings |
+| 26 | A layout that survives a phone | widths, tap targets and the batch bar at ≤560 px |
+| 27 | A lock on the journal | a PIN (PBKDF2-SHA256, 120k rounds), 10-minute unlock window |
+| 28 | Share a day or a week | **Share** — `navigator.share`, clipboard, or a text box to copy |
+| 29 | The focus overlay traps focus | focus moves in, Tab cycles, Escape closes and hands it back |
+| 30 | Keyboard: `j` `k` `x`, and a list of them | `?` opens the sheet; `n`, `b`, `t`, `f`, `g`, `1-4`, `Esc` |
+| 31 | An `h1` and a skip link | a screen-reader `h1` and a `.skip-link` to `#blocks` |
+
+### The three that needed real engineering
+
+**Recurrence is a rule on the block, not a copy per date.** `b.rec` is
+`{every, unit:'day'|'week', anchor, until, count}`, normalised by
+`normalizeBlockRec()` and evaluated by `blockOccursOn()`. A rule with no anchor is
+anchored to Sunday 2000-01-02 so that “every 2 weeks” means the same weeks on every
+install; an explicit anchor wins, so moving a task re-anchors the series rather than
+silently shifting every past date. A block with no `rec` takes the old path — that
+is what keeps 4,000 existing schedules byte-identical.
+
+**Alternating weeks are a view of the group, not a second schedule.** `altWeeks`
+holds `{a, b, anchor}`; `altWeekGroupFor()` swaps `a` for `b` on odd weeks inside
+`baseGroupForDate()`, so every existing reader — day list, week board, streaks,
+backup — sees the right week without knowing the feature exists. Turning it off
+deletes the preference and re-resolves, rather than leaving a stale mapping.
+
+**Reminders with the app closed cannot be done without a server.** There is no
+push service here and no FCM key, so the app writes the next 24 hours of reminders
+into a Cache entry (`/__sched_reminder_plan`) that the service worker reads on a
+`periodicsync` event, keeping the last 45 minutes' worth and remembering what it
+already showed in `/__sched_reminder_sent`. Chromium fires `periodicsync` on its
+own schedule — as often as every few minutes for an installed app, but never
+sooner than the browser decides. The app says exactly that in Notifications
+instead of promising more.
+
+### The journal lock is a gate, not encryption
+
+The PIN is stretched with PBKDF2-SHA256 (120,000 rounds, 16-byte salt) where
+`crypto.subtle` exists, with a plain FNV fallback for `file://`, and stored as
+`{salt, hash}` in `sched_journal_lock_v1`. It hides the journal in the app and
+requires the PIN to open it again, for ten minutes at a time. It does not encrypt
+what is in `localStorage`: anyone with DevTools can still read it. That is stated
+on the settings row rather than implied otherwise.
+
+### Things that stayed honest
+
+* **Time log** is minutes against a task key, capped at a day; it appears on the row
+  and in the backup, and the timer still exists for those who want it.
+* **Tags** are capped at five per task, trimmed, and de-duplicated case-insensitively;
+  a `#` prefix in the search box searches tags alone.
+* **Copy a day** refuses to duplicate what is already there, and “include the
+  repeating schedule” makes one-day copies so the copy can be edited on its own.
+* **Automatic backups** skip themselves when the JSON is over 900 KB, so a huge
+  history cannot wedge the day.
+* **Share** never throws: `navigator.share`, then the clipboard, then a text box.
+
+Coverage: **2049 assertions, 0 failures** — suites **CM–DD** are new. They check the
+update bar, the single now line (and that re-rendering never stacks a second one),
+duplicate/copy-day, batch done/delete, tags and `#` search, fortnightly and every-3-days
+series with end dates and counts, A/B week swapping and turning it off, the time log's
+caps, habit skip being neutral in a streak, habit reminders firing once and never on a
+skipped day, the journal's future guards and cancelled autosave, search, Markdown, the
+PIN gate, a backup that carries habits/journal/time log, snooze keeping a reminder out
+of the worker plan, per-category targets, share text, `j`/`x`/`?` and typing never
+stealing them, and the focus overlay's Escape. **DD** also asserts the page has exactly
+one `h1`, a skip link, and that every new settings row is present.
+

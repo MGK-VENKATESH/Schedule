@@ -145,6 +145,8 @@ function init(){
   document.addEventListener('keydown',function(e){
     if(typeof paletteKeyHandler==='function') paletteKeyHandler(e);
   });
+  /* r50: update banner, now line, automatic backups, keyboard shortcuts. */
+  try{ if(typeof initExtras==='function') initExtras(); }catch(e){}
   setInterval(tick,1000);
   /* Round 30: no work at all while the tab is hidden — a phone in a pocket used
      to re-render the whole dashboard every 30 s, and render() itself now skips

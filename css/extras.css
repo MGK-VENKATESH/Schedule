@@ -1,0 +1,207 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   extras.css — round 50
+   Everything added this round that needs more than a class or two: the update
+   banner, the "now" line, batch selection, tags, the small modal forms, the
+   journal tools, the habit buttons and the category-target bars.
+
+   The colours come from the same variables as the rest of the app (--cyan,
+   --text, --glass …), so a theme change reaches all of it without a second
+   palette. Motion is opted out of under a reduced-motion preference, and every
+   control keeps a visible focus ring.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── skip link ──────────────────────────────────────────────────────────── */
+.skip-link{
+  position:fixed; left:12px; top:-60px; z-index:9999;
+  padding:10px 16px; border-radius:10px;
+  background:var(--cyan); color:#04121f; font-weight:700; text-decoration:none;
+  transition:top .15s ease;
+}
+.skip-link:focus{ top:12px; outline:2px solid #04121f; outline-offset:2px; }
+
+/* ── update banner ──────────────────────────────────────────────────────── */
+.update-bar{
+  position:fixed; left:50%; transform:translateX(-50%);
+  bottom:calc(18px + env(safe-area-inset-bottom,0px));
+  z-index:9000;
+  display:none; align-items:center; gap:10px;
+  padding:10px 12px; max-width:min(560px,92vw);
+  border-radius:14px;
+  border:1px solid var(--glass-border);
+  background:var(--glass);
+  backdrop-filter:blur(var(--glass-blur,12px));
+  -webkit-backdrop-filter:blur(var(--glass-blur,12px));
+  box-shadow:0 12px 40px rgba(0,0,0,.45);
+  color:var(--text);
+}
+.update-bar[style*="flex"]{ display:flex; }
+.ub-dot{ width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 0 4px rgba(42,220,158,.18); flex:0 0 auto; }
+.ub-text{ font-size:12.5px; line-height:1.35; }
+.ub-btn{
+  margin-left:auto; padding:8px 14px; border-radius:9px; cursor:pointer;
+  border:1px solid rgba(92,232,255,.45); background:rgba(92,232,255,.16);
+  color:var(--cyan); font-weight:700; font-size:12.5px;
+}
+.ub-btn:hover{ background:rgba(92,232,255,.26); }
+.ub-dismiss{ border:0; background:transparent; color:var(--text-dim); cursor:pointer; font-size:14px; padding:4px 6px; }
+
+/* ── the "now" line ─────────────────────────────────────────────────────── */
+.now-line{
+  position:relative; display:flex; align-items:center; gap:8px;
+  margin:2px 0 2px; padding:0; height:16px; pointer-events:none;
+}
+.now-line::after{
+  content:""; position:absolute; left:0; right:0; top:50%; height:1px;
+  background:linear-gradient(90deg, rgba(255,106,138,.85), rgba(255,106,138,.15));
+}
+.nl-dot{
+  position:relative; z-index:1; width:8px; height:8px; border-radius:50%;
+  background:var(--red); box-shadow:0 0 0 4px rgba(255,106,138,.16);
+}
+.nl-label{
+  position:relative; z-index:1; margin-left:auto;
+  padding:1px 7px; border-radius:999px;
+  background:rgba(255,106,138,.14); border:1px solid rgba(255,106,138,.35);
+  color:#ff9db2; font-size:10px; font-weight:700; letter-spacing:.04em;
+  text-transform:uppercase; white-space:nowrap;
+}
+
+/* ── batch selection ────────────────────────────────────────────────────── */
+.batch-box{
+  width:22px; height:22px; accent-color:var(--cyan); cursor:pointer;
+  margin:0 10px 0 2px; flex:0 0 auto;
+}
+.bl.batch-on{ outline:1px solid rgba(92,232,255,.5); outline-offset:-1px; border-radius:12px; }
+.batch-bar{
+  position:fixed; left:50%; transform:translateX(-50%);
+  bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:8500;
+  display:none; flex-wrap:wrap; align-items:center; gap:8px;
+  padding:10px 12px; max-width:min(760px,94vw);
+  border-radius:14px; border:1px solid var(--glass-border);
+  background:var(--glass); backdrop-filter:blur(var(--glass-blur,12px));
+  box-shadow:0 14px 44px rgba(0,0,0,.5); color:var(--text);
+}
+.bb-count{ font-size:12px; font-weight:700; color:var(--cyan); min-width:74px; }
+.bb-btn{
+  padding:8px 12px; border-radius:9px; cursor:pointer; font-size:12.5px;
+  border:1px solid var(--glass-border); background:rgba(255,255,255,.05); color:var(--text);
+}
+.bb-btn:hover:not(:disabled){ background:rgba(255,255,255,.12); }
+.bb-btn:disabled{ opacity:.45; cursor:not-allowed; }
+.bb-btn.danger{ border-color:rgba(255,106,138,.45); color:#ff9db2; }
+.bb-btn.quiet{ margin-left:auto; }
+.bb-move{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-dim); }
+.bb-move input{ padding:6px 8px; border-radius:8px; border:1px solid var(--glass-border); background:rgba(0,0,0,.25); color:var(--text); }
+
+/* ── tags and new badges ────────────────────────────────────────────────── */
+.tag-bdg{
+  border:1px solid rgba(92,232,255,.35); color:var(--cyan);
+  background:rgba(92,232,255,.08); cursor:pointer; font-weight:600;
+}
+.tag-bdg:hover{ background:rgba(92,232,255,.2); }
+.rec-bdg{ border-color:rgba(170,140,255,.45); color:#c3b0ff; }
+.time-bdg{ border-color:rgba(42,220,158,.4); color:#7ff0c4; }
+
+/* ── small forms used by every new dialog ───────────────────────────────── */
+.ex-form{ display:flex; flex-direction:column; gap:12px; }
+.ex-lead{ margin:0; font-size:12.5px; line-height:1.5; color:var(--text-dim); }
+.ex-hint{ margin:0; font-size:11.5px; line-height:1.45; color:var(--text-dim); opacity:.9; }
+.ex-field{ display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--text-dim); }
+.ex-field input, .ex-field select, .ex-field textarea{
+  padding:10px 12px; border-radius:10px; font-size:14px;
+  border:1px solid var(--glass-border); background:rgba(0,0,0,.28); color:var(--text);
+}
+.ex-field input:focus-visible, .ex-field select:focus-visible, .ex-field textarea:focus-visible{
+  outline:2px solid var(--cyan); outline-offset:1px;
+}
+.ex-row{ display:flex; gap:10px; flex-wrap:wrap; }
+.ex-row .ex-field{ flex:1 1 140px; }
+.ex-check{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--text-dim); }
+.ex-check input{ width:18px; height:18px; accent-color:var(--cyan); }
+.ex-actions{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.ex-actions.col{ flex-direction:column; align-items:stretch; }
+.ex-actions.wrap{ gap:6px; }
+.ex-summary{ display:flex; flex-direction:column; gap:3px; }
+.ex-empty{ padding:14px; text-align:center; font-size:12.5px; color:var(--text-dim); }
+.ex-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+.ex-chip{
+  padding:5px 10px; border-radius:999px; cursor:pointer; font-size:11.5px;
+  border:1px solid var(--glass-border); background:rgba(255,255,255,.05); color:var(--text-dim);
+}
+.ex-chip:hover{ color:var(--cyan); border-color:rgba(92,232,255,.4); }
+.ex-share-text{
+  width:100%; padding:12px; border-radius:10px; font-size:13px; line-height:1.5;
+  border:1px solid var(--glass-border); background:rgba(0,0,0,.3); color:var(--text);
+  resize:vertical;
+}
+.ex-log{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; max-height:46vh; overflow:auto; }
+.ex-log li{ display:flex; justify-content:space-between; gap:10px; padding:8px 10px; border-radius:9px; background:rgba(255,255,255,.04); font-size:12.5px; }
+.ex-log-w{ color:var(--text-dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ex-keys{ margin:0; display:flex; flex-direction:column; gap:6px; }
+.ex-key-row{ display:flex; align-items:center; gap:10px; }
+.ex-key-row dt{ flex:0 0 130px; }
+.ex-key-row dd{ margin:0; font-size:12.5px; color:var(--text-dim); }
+.ex-keys kbd{
+  display:inline-block; padding:2px 7px; border-radius:6px; font-size:11.5px;
+  border:1px solid var(--glass-border); background:rgba(255,255,255,.07); color:var(--text);
+}
+
+/* ── journal tools ──────────────────────────────────────────────────────── */
+.jr-tools{ display:flex; flex-direction:column; gap:10px; margin-top:14px; }
+.jr-actions{ display:flex; flex-wrap:wrap; gap:8px; }
+.jr-search{ display:flex; flex-direction:column; gap:8px; }
+.jr-search-out{ display:flex; flex-direction:column; gap:6px; max-height:34vh; overflow:auto; }
+.jr-hit{
+  display:flex; flex-direction:column; gap:2px; text-align:left; cursor:pointer;
+  padding:9px 11px; border-radius:9px; border:1px solid var(--glass-border);
+  background:rgba(255,255,255,.04); color:var(--text);
+}
+.jr-hit:hover{ background:rgba(92,232,255,.1); border-color:rgba(92,232,255,.3); }
+.jr-hit-d{ font-size:11px; color:var(--cyan); font-weight:700; }
+.jr-hit-s{ font-size:12.5px; color:var(--text-dim); line-height:1.45; }
+.jr-hit-empty{ font-size:12px; color:var(--text-dim); padding:8px 2px; }
+.jr-lock{ padding:3px 8px; border-radius:7px; font-size:11px; cursor:pointer; border:1px solid var(--glass-border); background:transparent; color:var(--text-dim); }
+.jr-lock-note{ font-size:11px; color:var(--amber); display:flex; align-items:center; gap:8px; }
+
+/* ── habits: skipped, note, new buttons ─────────────────────────────────── */
+.hb-row.skipped{ opacity:.72; }
+.hb-row.skipped .hb-name small{ color:var(--amber); }
+.hb-note{ display:block; margin-top:2px; font-size:11px; font-style:normal; color:var(--text-dim); }
+.hb-dot.skip{ border-style:dashed; opacity:.55; }
+.hb-skip.on{ border-color:rgba(255,193,94,.55); color:var(--amber); }
+.hb-remind.on{ border-color:rgba(92,232,255,.5); color:var(--cyan); }
+
+/* ── category targets ───────────────────────────────────────────────────── */
+.cat-targets{ display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 2px; }
+.ct-item{
+  display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:10px;
+  border:1px solid var(--glass-border); background:rgba(255,255,255,.03);
+  border-left:3px solid var(--accent, var(--cyan));
+}
+.ct-name{ font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.05em; }
+.ct-bar{ display:inline-block; width:86px; height:6px; border-radius:999px; background:rgba(255,255,255,.1); overflow:hidden; }
+.ct-bar > span{ display:block; height:100%; background:var(--accent, var(--cyan)); border-radius:999px; }
+.ct-v{ font-size:11px; color:var(--text); font-variant-numeric:tabular-nums; white-space:nowrap; }
+
+/* ── keyboard focus ring on a row ───────────────────────────────────────── */
+.bl.kb-focus{ outline:2px solid var(--cyan); outline-offset:2px; border-radius:12px; }
+
+/* ── week board: draggable tasks ────────────────────────────────────────── */
+.wk-item{ cursor:grab; }
+.wk-item:active{ cursor:grabbing; }
+.wk-col.drag-over{ outline:2px dashed rgba(92,232,255,.45); outline-offset:-3px; border-radius:12px; }
+
+/* ── mobile: the new controls have to fit a phone ───────────────────────── */
+@media (max-width: 560px){
+  .batch-bar, .update-bar{ left:8px; right:8px; transform:none; max-width:none; }
+  .bb-move{ width:100%; }
+  .bb-move input{ flex:1; }
+  .ct-bar{ width:58px; }
+  .ex-key-row{ flex-direction:column; align-items:flex-start; gap:2px; }
+  .ex-key-row dt{ flex:none; }
+}
+@media (prefers-reduced-motion: reduce){
+  .skip-link{ transition:none; }
+  .nl-dot{ box-shadow:none; }
+}

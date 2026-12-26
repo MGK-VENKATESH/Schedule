@@ -187,6 +187,7 @@ function journalEntry(key){
 }
 function setJournalText(key, text){
   if(!isDayKey(key)) return false;
+  if(key > todayK) return false;          // r50: no entries for days that have not happened
   const t = String(text == null ? '' : text).slice(0, JOURNAL_MAX_TEXT);
   const e = Object.assign({}, journalEntry(key), { text:t, updatedAt:Date.now() });
   if(!t && !e.mood && !e.energy){ delete journal[key]; }
@@ -196,6 +197,7 @@ function setJournalText(key, text){
 }
 function setJournalScale(key, field, value){
   if(!isDayKey(key) || (field !== 'mood' && field !== 'energy')) return false;
+  if(key > todayK) return false;          // r50: same rule as the text
   const v = Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
   const e = Object.assign({}, journalEntry(key), { [field]:v, updatedAt:Date.now() });
   if(!e.text && !e.mood && !e.energy){ delete journal[key]; }
@@ -210,12 +212,25 @@ let journalSaveTimer = null;
    date, closing the page or leaving the tab flushes it first. */
 let journalDraft = null;
 function openJournalPage(dateKey){
-  journalDate = isDayKey(dateKey) ? dateKey : (isDayKey(viewK) ? viewK : todayK);
-  openModal('JOURNAL', '<div id="jr-root" class="jr-body"></div>');
-  renderJournalPage();
+  const open=function(){
+    journalDate = isDayKey(dateKey) ? dateKey : (isDayKey(viewK) ? viewK : todayK);
+    if(journalDate > todayK) journalDate = todayK;
+    openModal('JOURNAL', '<div id="jr-root" class="jr-body"></div>');
+    renderJournalPage();
+  };
+  /* r50: a PIN, when one is set, stands between the click and the page. */
+  if(typeof journalLockGate === 'function'){ journalLockGate(open, dateKey); return; }
+  open();
 }
 function setJournalDate(key){
   if(!isDayKey(key)) return;
+  /* r50: a journal is a record of days that happened. A future date is refused
+     instead of being stored, and the field snaps back to the current entry. */
+  if(key > todayK){
+    if(typeof toast === 'function') toast('The journal is for days that have happened — pick today or earlier.', null, null, {type:'warn'});
+    renderJournalPage();
+    return;
+  }
   flushJournalDraft();          // r46: never lose the last 600 ms of typing
   journalDate = key;
   renderJournalPage();
@@ -235,8 +250,9 @@ function renderJournalPage(){
 
   setHTML(host,
     '<div class="jr-top">' +
-      '<label class="jr-date">Date <input type="date" value="' + escapeAttr(key) + '" onchange="setJournalDate(this.value)" aria-label="Journal date"></label>' +
+      '<label class="jr-date">Date <input type="date" value="' + escapeAttr(key) + '" max="' + escapeAttr(todayK) + '" onchange="setJournalDate(this.value)" aria-label="Journal date (today or earlier)"></label>' +
       '<span class="jr-saved" id="jr-saved" role="status" aria-live="polite">' + (e.updatedAt ? 'saved' : 'new entry') + '</span>' +
+      (typeof journalLockEnabled === 'function' && journalLockEnabled() ? '<button class="jr-lock" type="button" onclick="lockJournalNow()" aria-label="Lock the journal now">Lock</button>' : '') +
     '</div>' +
     scale('mood', 'Mood', e.mood) +
     scale('energy', 'Energy', e.energy) +
@@ -247,7 +263,9 @@ function renderJournalPage(){
       '<button class="ed-mini-btn" type="button" onclick="deleteJournalEntry()">Delete this entry</button></div>' +
     (recent.length ? '<div class="jr-recent"><div class="jr-recent-t">Recent entries</div>' +
       recent.map(k => '<button class="jr-chip" type="button" onclick="setJournalDate(' + jsArg(k) + ')" aria-label="Open the entry for ' + escapeAttr(k) + '">' + escapeHtml(k) +
-        (journal[k].mood ? ' · mood ' + journal[k].mood : '') + '</button>').join('') + '</div>' : ''));
+        (journal[k].mood ? ' · mood ' + journal[k].mood : '') + '</button>').join('') + '</div>' : '') +
+    /* r50: prompts, "start from yesterday", export, print, search. */
+    (typeof journalExtrasHTML === 'function' ? journalExtrasHTML() : ''));
 }
 function journalTyping(text){
   const count = document.getElementById('jr-count');
@@ -285,6 +303,11 @@ try{
 }catch(e){}
 function deleteJournalEntry(){
   const key = journalDate || todayK;
+  /* r50: cancel the pending write first. Before this, typing and then pressing
+     Delete wrote the text back 600 ms later, so the entry "undeleted itself". */
+  clearTimeout(journalSaveTimer);
+  journalSaveTimer = null;
+  journalDraft = null;
   delete journal[key];
   saveJournal();
   renderJournalPage();

@@ -166,6 +166,8 @@ function checkReminders(){
     for(const it of getDayItems(date)){
       const k=reminderKey(date,it.key),rec=reminders[k];
       if(!rec||rec.sent||reminderInFlight.has(k)||remindedHere(k,rec))continue;
+      /* r50: a snoozed reminder stays quiet until its own moment comes back. */
+      if(rec.snoozeUntil&&Date.now()<Number(rec.snoozeUntil))continue;
       if(store[date]?.[it.key]===true||isSkipped(date,it.key)||!it.b.s)continue;
       const start=startMomentFor(date,it.b),end=endMomentFor(date,it.b);
       if(!start||!end||end<=clock||clock<+start-300000||clock>+start+2700000)continue;
@@ -182,7 +184,14 @@ function checkReminders(){
     }
   }
 }
-setInterval(checkReminders,30000);
+/* r50: habits keep their own reminder time; the same permission, quiet hours and
+   master switch apply, and a skipped or completed habit is not reminded. */
+function checkRemindersWithHabits(){
+  try{ checkReminders(); }catch(e){}
+  try{ if(typeof checkHabitReminders==='function') checkHabitReminders(new Date()); }catch(e){}
+  try{ if(typeof writeReminderPlan==='function'&&prefs.reminders) writeReminderPlan(); }catch(e){}
+}
+setInterval(checkRemindersWithHabits,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkReminders();});
 window.addEventListener('pageshow',()=>setTimeout(checkReminders,1000));
 
@@ -224,6 +233,7 @@ function showFocusOverlay(){
   if(!focusState) return;
   const ov=document.getElementById('focus-overlay');
   if(ov) ov.style.display='flex';
+  if(typeof extrasFocusOpened==='function'){ try{ extrasFocusOpened(); }catch(e){} }
   const t=document.getElementById('focus-task');
   if(t) t.textContent=focusState.title;
   const p=document.getElementById('focus-pause');
@@ -302,6 +312,8 @@ function closeFocus(){
   clearFocusStateStorage();
   const ov=document.getElementById('focus-overlay');
   if(ov) ov.style.display='none';
+  /* r50: keyboard focus belongs back on the row that started the session. */
+  if(typeof extrasFocusClosed==='function'){ try{ extrasFocusClosed(); }catch(e){} }
 }
 function focusTogglePause(){
   if(!focusState){toast('Pick a task first — press Focus on any open task.');return;}
@@ -1526,7 +1538,12 @@ function taskMatchesQuery(b,q){
   const needle=String(q||'').trim().toLowerCase();
   if(!needle) return false;
   const catLabel=(typeof b.c==='string'&&b.c)?getCatByVal(b.c).label:'';
-  const hay=[b.ti,b.d,b.notes||'',catLabel].join(' ').toLowerCase();
+  /* r50: tags are part of what a task IS, so they are part of what search finds.
+     A query that starts with "#" searches the tags alone, which is what the
+     tag chips on a row do. */
+  const tags=(typeof normalizeTags==='function')?normalizeTags(b.tags):[];
+  if(needle.charAt(0)==='#') return tags.some(t=>t.toLowerCase().indexOf(needle.slice(1).trim())!==-1);
+  const hay=[b.ti,b.d,b.notes||'',catLabel,tags.join(' ')].join(' ').toLowerCase();
   if(hay.includes(needle)) return true;
   if((Array.isArray(b.links)?b.links:[]).some(l=>(String(l&&l.label||'')+' '+String(l&&l.url||'')).toLowerCase().includes(needle))) return true;
   return (Array.isArray(b.checklist)?b.checklist:[]).some(c=>String(c&&c.t||c||'').toLowerCase().includes(needle));
@@ -1716,9 +1733,11 @@ function renderWeekView(){
       const st=statusFor(k,it.key,it.b,g);
       const cls=(st==='done'||st==='done-late'||st==='done-locked')?'done':((st==='missed'||st==='missed-late')?'missed':'');
       const cat=getCatByVal(it.b.c);
-      return `<div class="wk-item ${cls}" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><span class="t">${fmtTime(it.b.s)} · ${escapeHtml(cat.label)}</span>${escapeHtml(it.b.ti)}</div>`;
+      /* r50: a task can be dragged from one column onto another day. */
+      const wkRef=(typeof taskRefOf==='function')?taskRefOf(it):'';
+      return `<div class="wk-item ${cls}" draggable="true" data-ref="${escapeAttr(wkRef)}" ondragstart="weekDragStart(event,${jsArg(wkRef)})" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><span class="t">${fmtTime(it.b.s)} · ${escapeHtml(cat.label)}</span>${escapeHtml(it.b.ti)}</div>`;
     }).join('')+(shown.length>12?`<button class="wk-more" type="button" onclick="setViewDate('${k}')">+${shown.length-12} more</button>`:'')):`<div class="wk-empty">${items.length?'No matches':'Nothing planned'}</div>`;
-    return `<div class="wk-col${isToday?' is-today':''}">
+    return `<div class="wk-col${isToday?' is-today':''}" ondragover="weekDragOver(event)" ondrop="weekDrop(event,${jsArg(k)})">
       <button class="wk-head" type="button" onclick="setViewDate('${k}')" aria-label="Open ${escapeAttr(fmtDateLabel(k))}">
         <span class="wk-day">${WEEKDAY_NAMES[parseLocalDate(k).getDay()]}</span>
         <span class="wk-date">${parseLocalDate(k).getDate()} ${MONTH_LONG[parseLocalDate(k).getMonth()]}</span>
@@ -2173,6 +2192,11 @@ function togglePin(dateKey,key){
 }
 function rowToolsHTML(it,dateKey,groupName,status,readOnly){
   if(readOnly) return '';   // a thinned historical day has no actions left
+  /* r50: in batch mode the row offers one thing — a selection box. */
+  if(typeof batchCheckboxHTML==='function'){
+    const box=batchCheckboxHTML(it,dateKey);
+    if(box!==null) return box;
+  }
   const isToday=dateKey===todayK;
   const open=status==='open';
   const done=(status==='done'||status==='done-late'||status==='done-locked');
@@ -2213,6 +2237,13 @@ function rowToolsHTML(it,dateKey,groupName,status,readOnly){
     if(prog.total) tools.push(`<button class="mini-tool nudge-tool" type="button" onclick="nudgeTask(${jsArg(ref)},15)" aria-label="Move ${escapeAttr(taskTitleOf(it))} 15 minutes later">+15m</button>`);
   }
   if(isSkipped(dateKey,it.key)) tools.unshift('<span class="mini-tool" style="cursor:default;opacity:.7;">Skipped</span>');
+  /* r50: duplicate, tags, repeat, log time, snooze and "move to" live behind one
+     button, so the row does not grow a second line of controls. */
+  /* Only where the row already has something to act on, so a finished or
+     untracked row stays as clean as it was. */
+  if(tools.length&&typeof openTaskMenu==='function'){
+    tools.push(`<button class="mini-tool more-tool" type="button" onclick="openTaskMenu(${jsArg(dateKey)},${jsArg(it.key)})" aria-label="More actions for ${escapeAttr(taskTitleOf(it))}" title="Duplicate, tags, repeat, log time, move">More</button>`);
+  }
   if(!tools.length) return '';   // nothing useful to offer on this row
   return `<div class="row-tools">${tools.join('')}</div>`;
 }
@@ -2644,6 +2675,7 @@ function applyTemplate(id){
 
 function tick(){
   now=new Date();
+  if(typeof extrasTick==='function'){ try{ extrasTick(); }catch(e){} }
   const newTodayK=todayKey(now);
   if(newTodayK!==todayK){
     // If the user was sitting on "today", follow the date rollover. If they

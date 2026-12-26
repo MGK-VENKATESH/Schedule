@@ -150,6 +150,13 @@ function habitStreak(habit, uptoKey){
   let cursor = isDayKey(uptoKey) ? uptoKey : todayK;
   let n = 0, guard = 0;
   while(guard++ < 400){
+    /* r50: a skipped day (holiday, illness) is neutral — it neither counts nor
+       breaks the run, the same way a rest day does not. */
+    if(typeof habitSkipped==='function' && habitSkipped(habit.id, cursor)){
+      cursor = dayKeyShift(cursor, -1);
+      if(cursor < dayKeyShift(uptoKey || todayK, -365)) break;
+      continue;
+    }
     if(habitDueOn(habit, cursor)){
       if(habitDoneOn(habit, cursor)) n++;
       else if(cursor !== (uptoKey || todayK)) return n;   // a missed scheduled day ends it
@@ -165,7 +172,9 @@ function habitWeek(habit, uptoKey){
   const out = [];
   for(let i = 6; i >= 0; i--){
     const key = dayKeyShift(uptoKey || todayK, -i);
-    out.push({ key, due:habitDueOn(habit, key), done:habitDoneOn(habit, key) });
+    out.push({ key, due:habitDueOn(habit, key), done:habitDoneOn(habit, key),
+      skipped:(typeof habitSkipped==='function') && habitSkipped(habit.id, key),
+      note:(typeof habitNoteFor==='function') ? habitNoteFor(habit.id, key) : '' });
   }
   return out;
 }
@@ -192,22 +201,31 @@ function renderHabitTracker(){
     const due = habitDueOn(h, todayK);
     const done = habitDoneOn(h, todayK);
     const week = habitWeek(h, todayK);
-    return '<div class="hb-row' + (due ? '' : ' rest') + '">' +
+    const skipToday=(typeof habitSkipped==='function') && habitSkipped(h.id, todayK);
+    const noteToday=(typeof habitNoteFor==='function') ? habitNoteFor(h.id, todayK) : '';
+    const remind=(typeof habitMeta!=='undefined' && habitMeta[h.id] && habitMeta[h.id].remind) || '';
+    return '<div class="hb-row' + (due ? '' : ' rest') + (skipToday ? ' skipped' : '') + '">' +
       '<span class="hb-icon" aria-hidden="true">' + escapeHtml(h.icon || '•') + '</span>' +
       '<span class="hb-name">' + escapeHtml(h.name) +
-        '<small>' + (due ? (done ? 'done today' : 'due today') : 'rest day') +
+        '<small>' + (skipToday ? 'skipped today' : (due ? (done ? 'done today' : 'due today') : 'rest day')) +
         (habitTarget(h) > 1 ? ' · ' + habitCountOn(h, todayK) + '/' + habitTarget(h) : '') +
-        ' · streak ' + habitStreak(h) + '</small></span>' +
+        ' · streak ' + habitStreak(h) +
+        (remind ? ' · ⏰ ' + escapeHtml(remind) : '') + '</small>' +
+        (noteToday ? '<em class="hb-note">' + escapeHtml(noteToday) + '</em>' : '') + '</span>' +
       '<span class="hb-week" role="group" aria-label="Last seven days">' +
-        week.map(d => '<button class="hb-dot' + (d.done ? ' on' : '') + (d.due ? '' : ' off') + '" type="button"' +
+        week.map(d => '<button class="hb-dot' + (d.done ? ' on' : '') + (d.due ? '' : ' off') + (d.skipped ? ' skip' : '') + '" type="button"' +
           ' onclick="toggleHabit(' + jsArg(h.id) + ',' + jsArg(d.key) + ')"' +
-          ' aria-label="' + escapeAttr(d.key + (d.done ? ': done' : ': not done')) + '"' +
-          ' aria-pressed="' + (d.done ? 'true' : 'false') + '" title="' + escapeAttr(d.key) + '">' +
+          ' aria-label="' + escapeAttr(d.key + (d.skipped ? ': skipped' : (d.done ? ': done' : ': not done')) + (d.note ? ' — ' + d.note : '')) + '"' +
+          ' aria-pressed="' + (d.done ? 'true' : 'false') + '" title="' + escapeAttr(d.key + (d.note ? ' — ' + d.note : '')) + '">' +
           escapeHtml(dayNames[parseLocalDate(d.key).getDay()][0]) + '</button>').join('') +
       '</span>' +
       '<button class="hb-check' + (done ? ' on' : '') + '" type="button" onclick="toggleHabit(' + jsArg(h.id) + ',' + jsArg(todayK) + ')"' +
         ' aria-pressed="' + (done ? 'true' : 'false') + '" aria-label="' + escapeAttr((done ? 'Undo ' : 'Complete ') + h.name + ' today') + '">' +
         (done ? '✓' : '○') + '</button>' +
+      '<button class="ws-btn hb-skip' + (skipToday ? ' on' : '') + '" type="button" onclick="toggleHabitSkip(' + jsArg(h.id) + ',' + jsArg(todayK) + ')"' +
+        ' aria-pressed="' + (skipToday ? 'true' : 'false') + '" aria-label="' + escapeAttr((skipToday ? 'Un-skip ' : 'Skip ') + h.name + ' today') + '" title="Skip today — the streak is not broken">Skip</button>' +
+      '<button class="ws-btn hb-note-btn" type="button" onclick="openHabitNote(' + jsArg(h.id) + ',' + jsArg(todayK) + ')" aria-label="Add a note to ' + escapeAttr(h.name) + ' for today" title="Add a note for today">Note</button>' +
+      '<button class="ws-btn hb-remind' + (remind ? ' on' : '') + '" type="button" onclick="openHabitReminder(' + jsArg(h.id) + ')" aria-label="Set a reminder for ' + escapeAttr(h.name) + '" title="Remind me at a set time">⏰</button>' +
       '<button class="ws-btn" type="button" onclick="deleteHabit(' + jsArg(h.id) + ')" aria-label="Delete habit ' + escapeAttr(h.name) + '">✕</button>' +
     '</div>';
   }).join('') : '<p class="hb-empty"><b>No habits yet.</b> A habit is something you do most days — reading, a walk, twenty minutes of revision. Type a name in the field below, tick the days it applies to, and press <b>Add habit</b>. It gets its own streak and never mixes with your tasks.</p>';

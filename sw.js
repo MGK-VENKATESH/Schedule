@@ -21,7 +21,7 @@
        are gone.
      • notificationclick focuses the open app (or opens it) — reminders raised by
        the worker need somewhere to go. */
-const BUILD = 'r49';
+const BUILD = 'r50';
 const CACHE = 'scheduler-shell-' + BUILD;
 const Q = '?v=' + BUILD;
 const SHELL = [
@@ -36,7 +36,11 @@ const SHELL = [
   './css/settings.css' + Q,
   './js/storage-sync.js' + Q, './js/schedule-logic.js' + Q, './js/appearance.js' + Q,
   './js/rendering.js' + Q, './js/rrule.min.js' + Q, './js/calendar-import.js' + Q, './js/features.js' + Q, './js/workspace.js' + Q, './js/scheduling.js' + Q, './js/productivity.js' + Q, './js/reports.js' + Q, './js/integrations.js' + Q, './js/ambience.js' + Q,
-  './js/effects.js' + Q, './js/settings.js' + Q, './js/today.js' + Q, './js/planner.js' + Q, './js/study.js' + Q, './js/main.js' + Q
+  './js/effects.js' + Q, './js/settings.js' + Q, './js/today.js' + Q, './js/planner.js' + Q, './js/study.js' + Q,
+  /* r50 — the round that added the update banner, the now line, batch actions,
+     journal tools and background reminders. Cached like everything else. */
+  './css/extras.css' + Q, './js/extras.js' + Q,
+  './js/main.js' + Q
 ];
 const NETWORK_TIMEOUT = 5000;
 
@@ -151,4 +155,71 @@ self.addEventListener('notificationclick', event => {
       if (self.clients.openWindow) return self.clients.openWindow(target);
     })
   );
+});
+
+/* ── r50: updates the user can see, and reminders that can fire when the tab
+   is closed ──────────────────────────────────────────────────────────────
+   The page asks for SKIP_WAITING when the user presses Reload on the update
+   banner; the new worker then takes over and the page reloads once. */
+self.addEventListener('message', event => {
+  const data = event.data || {};
+  if (data && data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+/* The page writes the plan (today and tomorrow's due reminders, as absolute
+   timestamps) into a cache because a service worker cannot read localStorage.
+   On a periodic sync the worker looks at it and raises whatever is due. */
+const PLAN_CACHE = 'sched-reminders-v1';
+const PLAN_URL = '/__sched_reminder_plan';
+const NOTIFIED_CACHE = 'sched-reminders-sent-v1';
+const NOTIFIED_URL = '/__sched_reminder_sent';
+
+async function readJson(cacheName, url, fallback) {
+  try {
+    const cache = await caches.open(cacheName);
+    const res = await cache.match(url);
+    if (!res) return fallback;
+    return await res.json();
+  } catch (e) { return fallback; }
+}
+async function writeJson(cacheName, url, value) {
+  try {
+    const cache = await caches.open(cacheName);
+    await cache.put(url, new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (e) {}
+}
+async function runReminderPlan() {
+  const plan = await readJson(PLAN_CACHE, PLAN_URL, null);
+  if (!plan || !Array.isArray(plan.entries)) return 0;
+  const sent = await readJson(NOTIFIED_CACHE, NOTIFIED_URL, {});
+  const now = Date.now();
+  let fired = 0;
+  for (const item of plan.entries) {
+    if (!item || !item.at) continue;
+    if (item.at > now || now - item.at > 45 * 60 * 1000) continue;   // not yet, or stale
+    if (sent[item.tag]) continue;
+    try {
+      await self.registration.showNotification(item.title || 'Reminder', {
+        body: item.body || 'Starting soon.',
+        tag: item.tag,
+        icon: 'icon.svg',
+        badge: 'icon.svg',
+        data: { url: './index.html' }
+      });
+      sent[item.tag] = now;
+      fired++;
+    } catch (e) {}
+  }
+  if (fired) await writeJson(NOTIFIED_CACHE, NOTIFIED_URL, sent);
+  return fired;
+}
+self.addEventListener('periodicsync', event => {
+  if (event.tag !== 'sched-reminders') return;
+  event.waitUntil(runReminderPlan());
+});
+/* one-shot sync, where it exists, is the cheap fallback */
+self.addEventListener('sync', event => {
+  if (event.tag === 'sched-reminders') event.waitUntil(runReminderPlan());
 });
