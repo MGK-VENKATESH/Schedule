@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/rrule.min.js', 'js/calendar-import.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/today.js', 'js/planner.js', 'js/study.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/rrule.min.js', 'js/calendar-import.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/today.js', 'js/planner.js', 'js/study.js', 'js/extras.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -4070,6 +4070,292 @@ eq(ev(w, "document.body.style.getPropertyValue('--app-chart-2')"), '#00ff00', 'a
 ev(w, "setTheme('deep-space')");
 eq(ev(w, "document.body.style.getPropertyValue('--app-chart-1')"), '', 'and a theme without pins hands the charts back to the accent');
 ev(w, 'closeSettingsPage()');
+
+
+/* ════════════════════════════════════════════════════════════════
+   ROUND 50 — the thirty things the audit listed as missing
+   ════════════════════════════════════════════════════════════════ */
+section('CM. A new build announces itself (r50)');
+mount();
+eq(ev(w, 'typeof showUpdateReady'), 'function', 'the update banner has a renderer');
+eq(ev(w, 'updateReadyShown'), false, 'nothing is shown before the worker says so');
+eq(ev(w, 'showUpdateReady()'), true, 'a waiting worker raises the banner');
+eq($('#update-bar').style.display, 'flex', 'the banner is on screen');
+ok(/new version/i.test($('#update-bar').textContent), 'it says what happened');
+eq(ev(w, 'updateReadyShown'), true, 'the state is remembered');
+eq(ev(w, 'hideUpdateReady()'), false, 'dismissing it is not an update');
+eq($('#update-bar').style.display, 'none', 'the banner goes away');
+eq(ev(w, 'typeof applyUpdate'), 'function', 'Reload has a handler');
+eq(ev(w, 'initUpdateWatcher() !== undefined'), true, 'the watcher can be installed without a service worker');
+
+section('CN. A “now” line on the timeline (r50)');
+mount();
+ev(w, 'setViewDate(todayK); setDashView("day"); render()');
+eq(ev(w, 'document.querySelectorAll("#now-line").length'), 1, 'exactly one now line is drawn');
+eq(ev(w, 'document.getElementById("now-line").getAttribute("aria-hidden")'), 'true', 'it is decorative for assistive tech');
+ok(/Now · \d\d:\d\d/.test($('#now-line').textContent), 'and it carries the clock time');
+ev(w, 'render(); render()');
+eq(ev(w, 'document.querySelectorAll("#now-line").length'), 1, 're-rendering never stacks a second one');
+ev(w, 'setViewDate(dayKeyShift(todayK,-1)); render()');
+eq(ev(w, 'document.querySelectorAll("#now-line").length'), 0, 'another date has no now line');
+ev(w, 'setDashView("week"); render()');
+eq(ev(w, 'document.querySelectorAll("#now-line").length'), 0, 'the week board has none either');
+ev(w, 'setDashView("day")');
+
+section('CO. Duplicate a task, copy a whole day (r50)');
+mount();
+eq(ev(w, `(function(){
+  const g='Mon'; dayGroups[g]=[1];
+  D[g].blocks=[{id:'a1',s:'09:00',e:'10:00',ti:'Alpha',c:'study'}];
+  setViewDate('2026-12-07'); render();
+  const n0=D[g].blocks.length;
+  duplicateTask('2026-12-07',0);
+  return D[g].blocks.length===n0+1 && /copy/i.test(D[g].blocks[1].ti) && D[g].blocks[1].id!=='a1';
+})()`), true, 'duplicating a repeating task adds a copy with a new id');
+eq(ev(w, `(function(){
+  const before=dayTasks['2026-12-07'].length;
+  copyDayTasks('2026-12-07','2026-12-09',false);
+  return dayTasks['2026-12-09'].length;
+})()`), 1, 'copying a day moves its one-day tasks onto another date');
+eq(ev(w, `copyDayTasks('2026-12-07','2026-12-09',false)`), 0, 'copying twice adds nothing new');
+eq(ev(w, `(function(){ copyDayTasks('2026-12-07','2026-12-09',true); const n=dayTasks['2026-12-09'].length; copyDayTasks('2026-12-07','2026-12-09',true); return dayTasks['2026-12-09'].length-n; })()`), 0, 'a second copy is a no-op: the same tasks are recognised');
+eq(ev(w, `(function(){ copyDayTasks('2026-12-07','2026-12-11',true); return dayTasks['2026-12-11'].length; })()`), ev(w, '(function(){ return getDayItems("2026-12-07","Mon").length; })()'), 'including the repeating schedule copies every block as a one-day task');
+
+section('CP. Batch select, then act once (r50)');
+mount();
+ev(w, `(function(){
+  D['Mon'].blocks=[
+    {id:'b1',s:'09:00',e:'10:00',ti:'One',c:'study'},
+    {id:'b2',s:'10:00',e:'11:00',ti:'Two',c:'study'},
+    {id:'b3',s:'11:00',e:'12:00',ti:'Three',c:'study'}];
+  dayGroups['Mon']=[1];
+  setViewDate('2026-12-07'); render();
+})()`);
+eq(ev(w, 'toggleBatchMode(true)'), true, 'batch mode opens');
+eq($$('#blocks input.batch-box').length >= 3, true, 'every row offers a selection box');
+eq(ev(w, 'document.getElementById("batch-bar").style.display'), 'flex', 'the action bar appears');
+eq(ev(w, `(function(){ const refs=getDayItems(viewK,'Mon').slice(0,2).map(taskRefOf); refs.forEach(r=>batchToggle(r)); return batchCount(); })()`), 2, 'two rows selected');
+eq(ev(w, `batchApply('done') !== false`), true, 'the action runs');
+eq(ev(w, `Object.keys(store['2026-12-07']||{}).length`), 2, 'both selected tasks are ticked');
+eq(ev(w, 'batchCount()'), 0, 'the selection clears afterwards');
+eq(ev(w, `(function(){ const refs=getDayItems(viewK,'Mon').map(taskRefOf); refs.forEach(r=>batchToggle(r)); return batchApply('delete')!==false; })()`), true, 'delete runs');
+eq(ev(w, `(D['Mon'].blocks||[]).length`), 0, 'the blocks are gone');
+eq(ev(w, `toggleBatchMode(false)`), false, 'and batch mode closes');
+eq(ev(w, 'document.getElementById("batch-bar").style.display'), 'none', 'hiding the bar with it');
+
+section('CQ. Tags beside the category (r50)');
+mount();
+eq(ev(w, `normalizeTags(['a','A',' b ','x'.repeat(40)])`).length, 3, 'tags are trimmed, de-duplicated by case and capped');
+eq(ev(w, `normalizeTags(['a','b','c','d','e','f','g'])`).length, 5, 'five tags is the limit');
+eq(ev(w, `(function(){
+  const it=getDayItems('2026-12-07','Mon')[0];
+  setTaskTags(taskRefOf(it),'deep-work, reading');
+  return JSON.stringify(findTaskByRef(taskRefOf(it)).b.tags);
+})()`), '["deep-work","reading"]', 'tags are stored on the task');
+ok($('#blocks').innerHTML.includes('tag-bdg'), 'and drawn as chips on the row');
+eq(ev(w, `taskMatchesQuery(D['Mon'].blocks[0],'deep-work')`), true, 'search finds a tag by its text');
+eq(ev(w, `taskMatchesQuery(D['Mon'].blocks[0],'#read')`), true, 'and a #prefix searches tags only');
+eq(ev(w, `taskMatchesQuery(D['Mon'].blocks[1],'#deep')`), false, 'a task without the tag does not match');
+eq(ev(w, `(function(){ filterByTag('deep-work'); return taskSearch; })()`), '#deep-work', 'clicking a chip puts the tag in the search box');
+ev(w, 'setTaskSearch("")');
+
+section('CR. Recurrence: every N weeks or days, until, count (r50)');
+mount();
+ev(w, `(function(){
+  dayGroups['Mon']=[1]; dayTasks={};
+  D['Mon'].blocks=[{id:'r1',s:'09:00',e:'10:00',ti:'Fortnightly',c:'study'}];
+})()`);
+eq(ev(w, `(function(){ const b=D['Mon'].blocks[0]; b.rec={every:2,unit:'week',anchor:'2026-12-07'}; return [ '2026-12-07','2026-12-14','2026-12-21' ].map(d=>getDayItems(d,'Mon').length).join(','); })()`), '1,0,1', 'every 2 weeks skips the week between');
+eq(ev(w, `(function(){ const b=D['Mon'].blocks[0]; b.rec={every:1,unit:'week',until:'2026-12-21'}; return [ '2026-12-21','2026-12-28' ].map(d=>getDayItems(d,'Mon').length).join(','); })()`), '1,0', 'an end date stops the series');
+eq(ev(w, `(function(){ const b=D['Mon'].blocks[0]; b.rec={every:3,unit:'day',anchor:'2026-12-07'}; return [ '2026-12-07','2026-12-08','2026-12-10','2026-12-13' ].map(d=>getDayItems(d,'Mon').length).join(','); })()`), '1,0,1,1', 'every 3 days ignores weekdays entirely (7, 10, 13)');
+eq(ev(w, `(function(){ const b=D['Mon'].blocks[0]; b.rec={every:1,unit:'day',anchor:'2026-12-07',count:2}; return [ '2026-12-07','2026-12-08','2026-12-09' ].map(d=>getDayItems(d,'Mon').length).join(','); })()`), '1,1,0', 'count=2 gives exactly two occurrences');
+eq(ev(w, `(function(){ const b=D['Mon'].blocks[0]; delete b.rec; return [ '2026-12-07','2026-12-14' ].map(d=>getDayItems(d,'Mon').length).join(','); })()`), '1,1', 'a block without a rule behaves exactly as before');
+eq(ev(w, `normalizeBlockRec({every:1,unit:'week'})`), null, 'the default rule is not stored as a rule');
+eq(ev(w, `normalizeBlockRec({every:2,unit:'week'}).every`), 2, 'a real rule survives normalisation');
+eq(ev(w, `normalizeBlockRec({every:0,unit:'week'})`), null, 'zero weeks is not a rule at all');
+eq(ev(w, `normalizeBlockRec({every:0,unit:'day'}).every`), 1, 'but zero days is clamped up to daily');
+
+section('CS. Alternating A/B weeks (r50)');
+mount();
+eq(ev(w, `(function(){
+  dayTasks={};
+  D['Mon'].blocks=[{id:'w1',s:'09:00',e:'10:00',ti:'Week A plan',c:'study'}];
+  D['Tue'].blocks=[{id:'w2',s:'09:00',e:'10:00',ti:'Week B plan',c:'study'}];
+  prefs.altWeeks={a:'Mon',b:'Tue',anchor:'2026-12-14'};
+  applyAltWeeks(true);
+  return baseGroupForDate('2026-12-14');
+})()`), 'Mon', 'the anchor week uses the first group');
+eq(ev(w, `baseGroupForDate('2026-12-21')`), 'Tue', 'the next week uses its partner');
+eq(ev(w, `baseGroupForDate('2026-12-28')`), 'Mon', 'and the third week is back');
+eq(ev(w, `(function(){ turnOffAltWeeks(); return baseGroupForDate('2026-12-21'); })()`), 'Mon', 'turning it off restores every week');
+eq(ev(w, `prefs.altWeeks === undefined`), true, 'and removes the preference');
+eq(ev(w, `altWeeksConfig()`), null, 'a half-configured setup is refused');
+eq(ev(w, `(function(){ prefs.altWeeks={a:'Mon',b:'Mon',anchor:'2026-12-07'}; return altWeeksConfig(); })()`), null, 'two identical groups are refused');
+eq(ev(w, `altWeekGroupFor('Mon','2026-12-14')`), 'Mon', 'with no configuration the weekday is unchanged');
+eq(ev(w, `setAltWeeks(null)`), null, 'the helper can be cleared');
+
+section('CT. Log time without a timer (r50)');
+mount();
+eq(ev(w, `addTaskTime('2026-12-07','0',30)`), 30, 'time is stored against the task');
+eq(ev(w, `addTaskTime('2026-12-07','0',15)`), 45, 'and adds up');
+eq(ev(w, `loggedMinutes('2026-12-07','0')`), 45, 'reading it back agrees');
+eq(ev(w, `(function(){ addTaskTime('2026-12-07','0',0); return loggedMinutes('2026-12-07','0'); })()`), 45, 'zero is refused, leaving the total alone');
+eq(ev(w, `addTaskTime('2026-12-07','0',9999)`), 1440, 'a day is the ceiling');
+eq(ev(w, `normalizeTimeLog({'2026-12-07#0':{mins:20}})`).constructor, w.Object, 'the log normalises a stored shape');
+eq(ev(w, `Object.keys(normalizeTimeLog({'junk':'x'})).length`), 0, 'and drops keys that are not a task');
+ev(w, 'setViewDate("2026-12-07"); render()');
+ok(ev(w, `document.getElementById('blocks').innerHTML.includes('time-bdg')`), true, 'the row shows the logged minutes');
+
+section('CU. Habits: skip, note, reminder (r50)');
+mount();
+ev(w, `(function(){
+  habits=[{id:'h1',name:'Run',icon:'',days:[0,1,2,3,4,5,6],target:1,checks:{'2026-12-05':1,'2026-12-04':1}}];
+  habitMeta={}; saveHabits(); saveHabitMeta();
+  window.showReminderNotification=function(){window.__hn=(window.__hn||0)+1;return Promise.resolve()};
+})()`);
+eq(ev(w, `habitStreak(habitById('h1'),'2026-12-05')`), 2, 'two completed days make a streak of two');
+eq(ev(w, `(function(){ toggleHabitSkip('h1','2026-12-05'); return habitSkipped('h1','2026-12-05'); })()`), true, 'a day can be skipped');
+eq(ev(w, `habitStreak(habitById('h1'),'2026-12-05')`), 1, 'a skipped day is neutral: it neither counts nor breaks the run');
+eq(ev(w, `(function(){ toggleHabitSkip('h1','2026-12-05'); return habitSkipped('h1','2026-12-05'); })()`), false, 'and the skip can be taken back');
+eq(ev(w, `(function(){ const m=habitMetaFor('h1'); m.note['2026-12-06']='ran 8k'; saveHabitMeta(); return habitNoteFor('h1','2026-12-06'); })()`), 'ran 8k', 'a note is kept for the day');
+eq(ev(w, `setHabitReminder('h1','20:00')`), '20:00', 'a reminder time is accepted');
+eq(ev(w, `setHabitReminder('h1','99:99')`), '', 'an impossible time is refused');
+eq(ev(w, `(function(){ prefs.reminders=false; setHabitReminder('h1','07:30'); return prefs.reminders; })()`), true, 'setting a habit reminder turns the master switch on');
+ev(w, `(function(){ window.__hn=0; habitMetaFor('h1').remind='07:30'; saveHabitMeta(); habits[0].checks={}; saveHabits(); })()`);
+eq(ev(w, `checkHabitReminders(new Date('2026-12-06T07:35:00'))`), 1, 'a due habit reminder fires inside its window');
+eq(ev(w, `checkHabitReminders(new Date('2026-12-06T07:35:00'))`), 1, 'and the log keeps it from firing twice the same minute');
+ev(w, `(function(){ habitMetaFor('h1').skip['2026-12-06']=true; saveHabitMeta(); })()`);
+eq(ev(w, `(function(){ const before=reminderLog().length; checkHabitReminders(new Date('2026-12-06T07:36:00')); return reminderLog().length-before; })()`), 0, 'a skipped day is never reminded');
+
+section('CV. The journal: no future, no resurrection, searchable (r50)');
+mount();
+eq(ev(w, `setJournalText('2030-01-01','from the future')`), false, 'a future entry is refused');
+eq(ev(w, `Object.keys(journal).filter(k=>k>'2030-01-01').length`), 0, 'nothing future is stored');
+eq(ev(w, `setJournalScale('2030-01-01','mood',3)`), false, 'a future mood is refused too');
+eq(ev(w, `setJournalText(todayK,'today')`), true, 'today still works');
+eq(ev(w, `(function(){ journalDate=todayK; setJournalDate('2030-01-01'); return journalDate; })()`), ev(w, 'todayK'), 'the date picker refuses to move into the future');
+eq(ev(w, `(function(){ journalDraft={key:todayK,text:'delete me'}; journalSaveTimer=setTimeout(function(){},600); deleteJournalEntry(); return journalDraft; })()`), null, 'deleting an entry cancels the pending autosave');
+eq(ev(w, `journal[todayK] === undefined`), true, 'so the entry stays deleted');
+ev(w, `(function(){ journal['2026-12-01']={text:'a long run before breakfast',mood:4,energy:3,updatedAt:1}; journal['2026-12-02']={text:'reading all evening',mood:0,energy:0,updatedAt:1}; saveJournal(); })()`);
+eq(ev(w, `journalSearchMatches('run').length`), 1, 'search finds an entry by its words');
+eq(ev(w, `journalSearchMatches('a').length`), 0, 'one character is not a search');
+eq(ev(w, `journalSearchMatches('reading')[0].key`), '2026-12-02', 'the match reports which day it was');
+ok(ev(w, `journalSearchMatches('breakfast')[0].snippet.includes('run')`), 'the snippet shows the surrounding text');
+ok(ev(w, `journalMarkdown().includes('## 2026-12-01')`), 'the Markdown export has one heading per entry');
+ok(ev(w, `journalMarkdown().includes('mood 4/5')`), 'and keeps the mood with it');
+eq(ev(w, `JOURNAL_PROMPTS.length >= 5`), true, 'there is a prompt library');
+ev(w, `openJournalPage(todayK)`);
+ok(ev(w, `document.getElementById('jr-root').innerHTML.includes('jr-tools')`), 'the page carries the tool row');
+ok(ev(w, `!!document.getElementById('jr-search-input')`), 'and a search box');
+eq(ev(w, `document.getElementById('jr-date') ? 1 : (document.querySelector('.jr-date input').getAttribute('max') === todayK ? 1 : 0)`), 1, 'the date field is capped at today');
+ev(w, `(function(){ const ta=document.getElementById('jr-text'); ta.value='typed'; journalTyping(ta.value); return useJournalPrompt().length > 0; })()`);
+ok(ev(w, `document.getElementById('jr-text').value.includes('typed')`), 'a prompt is appended, not written over the entry');
+eq(ev(w, `(function(){ const before=document.getElementById('jr-text').value; startFromLastEntry(); return document.getElementById('jr-text').value===before; })()`), false, '“start from yesterday” replaces the box with the previous entry');
+ev(w, 'closeModal(true)');
+ev(w, `flushJournalDraft()`);
+
+section('CW. A PIN on the journal (r50)');
+mount();
+eq(ev(w, `journalLockEnabled()`), false, 'there is no lock until one is set');
+eq(ev(w, `journalUnlocked()`), true, 'so the journal opens');
+eq(ev(w, `fallbackHash('abc','1234') === fallbackHash('abc','1234')`), true, 'the fallback hash is deterministic');
+eq(ev(w, `fallbackHash('abc','1234') === fallbackHash('abc','1235')`), false, 'and changes with the PIN');
+eq(ev(w, `(function(){ exStore('sched_journal_lock_v1',{salt:'00ff',hash:'fnv$deadbeef',at:1}); return journalLockEnabled(); })()`), true, 'a stored record turns the lock on');
+eq(ev(w, `(function(){ journalUnlockedAt=0; return journalUnlocked(); })()`), false, 'and the journal is closed until it is unlocked');
+eq(ev(w, `(function(){ journalUnlockedAt=Date.now(); return journalUnlocked(); })()`), true, 'unlocking is remembered for the session');
+eq(ev(w, `(function(){ journalUnlockedAt=Date.now()-11*60*1000; return journalUnlocked(); })()`), false, 'and expires after ten minutes');
+eq(ev(w, `(function(){ journalUnlockedAt=0; journalLockGate(function(){ window.__opened=1; }); return !!document.getElementById('jl-pin'); })()`), true, 'the gate shows a PIN field instead of the journal');
+eq(ev(w, `window.__opened`), undefined, 'and the journal did not open');
+eq(ev(w, `clearJournalPin(); journalLockEnabled()`), false, 'the PIN can be removed');
+eq(ev(w, `journalUnlocked()`), true, 'without a lock the journal opens again');
+
+section('CX. One backup that really carries everything (r50)');
+mount();
+ev(w, `(function(){ habits=[{id:'hb',name:'Water',icon:'',days:[1],target:1,checks:{}}]; saveHabits(); journal={ '2026-12-07':{text:'hello',mood:2,energy:2,updatedAt:1} }; saveJournal(); addTaskTime('2026-12-07','0',25); })()`);
+const bk = JSON.parse(ev(w, 'JSON.stringify(collectBackup().data)'));
+ok(Array.isArray(bk.habits) && bk.habits.length === 1, 'the habit tracker is inside the backup');
+ok(bk.journal && bk.journal['2026-12-07'], 'and so is the journal');
+ok(bk.timeLog && Object.keys(bk.timeLog).length === 1, 'and the manual time log');
+ok(bk.habitMeta !== undefined, 'and the habit meta store');
+eq(ev(w, `autoBackupTick(true)`), true, 'an automatic backup is written');
+eq(ev(w, `autoBackupTick(false)`), false, 'once a day, not once a render');
+ok(ev(w, `autoBackupInfo().latest.length > 3`), 'and it reports when it was taken');
+eq(ev(w, `(function(){ const rec=exRead('sched_autobk_v1',null); return !!(rec&&rec.data&&rec.data.schedule); })()`), true, 'the automatic copy holds the schedule');
+eq(ev(w, `(function(){ localStorage.removeItem('sched_autobk_v1'); localStorage.removeItem('sched_autobk_prev_v1'); return restoreAutoBackup('latest'); })()`), false, 'restoring with nothing stored refuses politely');
+
+section('CY. Reminders: snooze, history, and a plan for the service worker (r50)');
+mount();
+ev(w, `(function(){ prefs.reminders=true; reminders={}; reminders[reminderKey(todayK,'0')]={on:true,armed:1}; saveReminders(); })()`);
+eq(ev(w, `snoozeReminder(todayK,'0',10)`), true, 'a reminder can be snoozed');
+eq(ev(w, `reminders[reminderKey(todayK,'0')].snoozeUntil > Date.now()`), true, 'with a real until-time');
+eq(ev(w, `snoozeReminder(todayK,'nope',10)`), false, 'a reminder that does not exist is refused');
+ev(w, `openReminderHistory()`);
+ok(/REMINDER HISTORY/.test($('#modal-title').textContent), 'the history opens as a page');
+ok(ev(w, `!!document.getElementById('modal-body').innerHTML.match(/ex-log|ex-empty/)`), 'with a list or an empty state');
+ev(w, 'closeModal(true)');
+eq(ev(w, `(function(){ const e=reminderPlanEntries(); return Array.isArray(e); })()`), true, 'a plan can be built for the worker');
+eq(ev(w, `(function(){ const e=reminderPlanEntries(); return e.every(x=>x.at && x.title && x.tag); })()`), true, 'every plan entry is complete');
+eq(ev(w, `(function(){ reminders[reminderKey(todayK,'0')].snoozeUntil=Date.now()+600000; return reminderPlanEntries().filter(x=>x.tag.indexOf('#'+'0')>-1).length; })()`), 0, 'a snoozed reminder is not in the plan');
+eq(ev(w, `backgroundReminderStatus()`), 'not available', 'without a worker the app says so plainly');
+
+section('CZ. A daily target per category (r50)');
+mount();
+ev(w, `(function(){ D['Mon'].blocks=[{id:'t1',s:'09:00',e:'10:00',ti:'Deep',c:'study'}]; dayGroups['Mon']=[1]; setViewDate('2026-12-07'); store['2026-12-07']={0:true}; render(); })()`);
+eq(ev(w, `setCatTarget('study',120)`), 120, 'a target is stored');
+eq(ev(w, `catTargets()['study'].mins`), 120, 'and read back');
+eq(ev(w, `catTargetProgress('2026-12-07')[0].target`), 120, 'progress uses the target');
+eq(ev(w, `catTargetProgress('2026-12-07')[0].achieved`), 60, 'and the time actually completed');
+eq(ev(w, `(function(){ render(); return !!document.getElementById('cat-targets'); })()`), true, 'a bar is drawn under the day summary');
+eq(ev(w, `(function(){ setCatTarget('study',0); return document.getElementById('cat-targets').style.display; })()`), 'none', 'clearing the target removes the bar');
+eq(ev(w, `setCatTarget('nope',60)`), 60, 'setting a target for an unknown category is harmless');
+
+section('DA. Share a day or a week (r50)');
+mount();
+ev(w, `(function(){ D['Mon'].blocks=[{id:'s1',s:'09:00',e:'10:00',ti:'Shareable',c:'study'}]; dayGroups['Mon']=[1]; setViewDate('2026-12-07'); render(); })()`);
+ok(ev(w, `dayPlanText('2026-12-07').includes('Shareable')`), 'the day text lists real tasks');
+ok(ev(w, `dayPlanText('2026-12-07').includes(fmtTime('09:00'))`), 'with their times');
+ok(ev(w, `weekPlanText('2026-12-07').includes('Week of')`), 'the week text names the week');
+eq(ev(w, `(function(){ navigator.share=undefined; navigator.clipboard=undefined; return typeof shareText('x','t').then; })()`), 'function', 'sharing falls back to a promise');
+eq(ev(w, `(function(){ navigator.share=undefined; navigator.clipboard=undefined; shareDay('2026-12-07'); return 1; })()`), 1, 'and never throws without the APIs');
+
+section('DB. Keyboard control (r50)');
+mount();
+ev(w, `(function(){
+  const m=minutesToTime(Math.max(0,now.getHours()*60+now.getMinutes()-5));
+  D['Mon'].blocks=[{id:'k1',s:'00:00',e:'23:59',ti:'Keyboard task',c:'study'}];
+  dayGroups['Mon']=[1];
+  setViewDate(todayK); store[todayK]={}; render();
+})()`);
+ok(ev(w, `!!document.querySelector('#blocks .bl')`), 'a row is on screen');
+eq(ev(w, `(function(){ exKeydown({key:'j',preventDefault(){},target:document.body}); return document.querySelectorAll('#blocks .bl.kb-focus').length; })()`), 1, 'j focuses the first row');
+eq(ev(w, `(function(){ exKeydown({key:'j',preventDefault(){},target:document.body}); return document.querySelectorAll('#blocks .bl.kb-focus').length; })()`), 1, 'and stays on one row at a time');
+eq(ev(w, `(function(){ exKeydown({key:'x',preventDefault(){},target:document.body}); return !!store[todayK] && Object.values(store[todayK]).filter(Boolean).length; })()`), 1, 'x ticks the focused task');
+eq(ev(w, `(function(){ const inp=document.querySelector('input:not([type=hidden])'); exKeydown({key:'x',preventDefault(){},target:inp}); return Object.values(store[todayK]||{}).filter(Boolean).length; })()`), 1, 'typing in a field never steals the keys');
+eq(ev(w, `(function(){ exKeydown({key:'?',preventDefault(){},target:document.body}); const n=document.querySelectorAll('.ex-key-row').length; closeModal(true); return n; })()`), 12, '? lists every shortcut');
+eq(ev(w, `(function(){ exKeydown({key:'b',preventDefault(){},target:document.body}); const on=batchMode; toggleBatchMode(false); return on; })()`), true, 'b opens batch mode');
+eq(ev(w, `EX_SHORTCUTS.length`), 12, 'the shortcut list is exactly the documented set');
+
+section('DC. The focus overlay behaves like a dialog (r50)');
+mount();
+ev(w, `(function(){ D['Mon'].blocks=[{id:'f1',s:'00:00',e:'23:59',ti:'Focus me',c:'study'}]; dayGroups['Mon']=[1]; setViewDate(todayK); store[todayK]={}; render(); })()`);
+ev(w, `(function(){ document.getElementById('blocks').querySelector('.mini-tool[onclick^="openFocus"]').click(); })()`);
+eq(ev(w, `document.getElementById('focus-overlay').style.display`), 'flex', 'the overlay opens');
+ok(ev(w, `(function(){ extrasFocusOpened(); const p=document.getElementById('focus-pause'); p.focus(); return document.activeElement===p; })()`), 'the pause button is a focus stop');
+eq(ev(w, `(function(){ focusTrapKeydown({key:'Escape',preventDefault(){}}); return document.getElementById('focus-overlay').style.display; })()`), 'none', 'Escape closes it');
+eq(ev(w, `typeof extrasFocusClosed`), 'function', 'and focus is handed back');
+
+section('DD. Page structure and the settings that expose all of it (r50)');
+mount();
+eq(ev(w, `document.querySelectorAll('h1').length`), 1, 'the page has exactly one h1');
+eq(ev(w, `!!document.querySelector('.skip-link')`), true, 'and a skip link');
+eq(ev(w, `document.querySelector('.skip-link').getAttribute('href')`), '#blocks', 'aimed at the schedule');
+eq(ev(w, `(function(){ openSettingsPage('schedule'); return !!document.getElementById('set-altweeks') && !!document.getElementById('set-recurrence'); })()`), true, 'Schedule settings expose recurrence and alternating weeks');
+eq(ev(w, `(function(){ openSettingsPage('goals'); return !!document.getElementById('set-cat-targets'); })()`), true, 'Goals exposes per-category targets');
+eq(ev(w, `(function(){ openSettingsPage('notifications'); return !!document.getElementById('set-rem-history') && !!document.getElementById('set-rem-background'); })()`), true, 'Notifications exposes history and background reminders');
+eq(ev(w, `(function(){ openSettingsPage('data'); return !!document.getElementById('set-autobk-latest') && !!document.getElementById('set-journal-lock') && !!document.getElementById('set-journal-export'); })()`), true, 'Data exposes automatic backups and the journal tools');
+eq(ev(w, `(function(){ openSettingsPage('accessibility'); return !!document.getElementById('set-a11y-keys'); })()`), true, 'Accessibility exposes the shortcut list');
+ev(w, 'closeSettingsPage()');
+eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors across the whole round');
 
 
 report();

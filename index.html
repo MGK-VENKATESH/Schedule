@@ -18,19 +18,20 @@
 <meta name="apple-mobile-web-app-title" content="Scheduler">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="css/styles.css?v=r49">
+<link rel="stylesheet" href="css/styles.css?v=r50">
 <!-- Milestone 1 — the appearance layer. Inert until body[data-appearance="themed"]. -->
-<link rel="stylesheet" href="css/themes.css?v=r49">
-<link rel="stylesheet" href="css/textures.css?v=r49">
-<link rel="stylesheet" href="css/appearance-studio.css?v=r49">
-<link rel="stylesheet" href="css/workspace.css?v=r49">
-<link rel="stylesheet" href="css/scheduling.css?v=r49">
-<link rel="stylesheet" href="css/productivity.css?v=r49">
-<link rel="stylesheet" href="css/reports.css?v=r49">
-<link rel="stylesheet" href="css/integrations.css?v=r49">
+<link rel="stylesheet" href="css/themes.css?v=r50">
+<link rel="stylesheet" href="css/textures.css?v=r50">
+<link rel="stylesheet" href="css/appearance-studio.css?v=r50">
+<link rel="stylesheet" href="css/workspace.css?v=r50">
+<link rel="stylesheet" href="css/scheduling.css?v=r50">
+<link rel="stylesheet" href="css/productivity.css?v=r50">
+<link rel="stylesheet" href="css/reports.css?v=r50">
+<link rel="stylesheet" href="css/integrations.css?v=r50">
 <!-- r40 — the Settings page (its own surface, its own rail, mobile list→detail). -->
-<link rel="stylesheet" href="css/settings.css?v=r49">
-<link rel="stylesheet" href="css/ambience.css?v=r49">
+<link rel="stylesheet" href="css/settings.css?v=r50">
+<link rel="stylesheet" href="css/ambience.css?v=r50">
+<link rel="stylesheet" href="css/extras.css?v=r50">
 
 <!-- ══ FIREBASE (Cloud Sync) ══
      Fill in YOUR_FIREBASE_CONFIG below with the values from
@@ -42,9 +43,14 @@
      blank until they timed out. The app runs fully without them — cloud sync simply
      switches on when they arrive. Add `integrity`/`crossorigin` here if you pin the
      SDK through your own build. -->
-<link rel="stylesheet" href="css/planning.css?v=r49">
+<link rel="stylesheet" href="css/planning.css?v=r50">
 </head>
 <body>
+
+<!-- r50: the first thing a keyboard or screen-reader user meets is a way past
+     the header, and the page finally has a real h1. -->
+<a class="skip-link" href="#blocks">Skip to the schedule</a>
+<h1 class="sr-only">Scheduler — daily schedule, streaks, habits and progress</h1>
 
 <div class="auth-overlay" id="auth-overlay" style="display:none;">
   <div class="auth-card glass">
@@ -238,24 +244,25 @@
   </div>
 </div>
 
-<script src="js/storage-sync.js?v=r49"></script>
-<script src="js/schedule-logic.js?v=r49"></script>
-<script src="js/appearance.js?v=r49"></script>
-<script src="js/rendering.js?v=r49"></script>
-<script src="js/rrule.min.js?v=r49"></script>
-<script src="js/calendar-import.js?v=r49"></script>
-<script src="js/features.js?v=r49"></script>
-<script src="js/workspace.js?v=r49"></script>
-<script src="js/scheduling.js?v=r49"></script>
-<script src="js/productivity.js?v=r49"></script>
-<script src="js/reports.js?v=r49"></script>
-<script src="js/integrations.js?v=r49"></script>
-<script src="js/ambience.js?v=r49"></script>
-<script src="js/settings.js?v=r49"></script>
-<script src="js/effects.js?v=r49"></script>
-<script src="js/today.js?v=r49"></script>
-<script src="js/planner.js?v=r49"></script>
-<script src="js/study.js?v=r49"></script>
-<script src="js/main.js?v=r49"></script>
+<script src="js/storage-sync.js?v=r50"></script>
+<script src="js/schedule-logic.js?v=r50"></script>
+<script src="js/appearance.js?v=r50"></script>
+<script src="js/rendering.js?v=r50"></script>
+<script src="js/rrule.min.js?v=r50"></script>
+<script src="js/calendar-import.js?v=r50"></script>
+<script src="js/features.js?v=r50"></script>
+<script src="js/workspace.js?v=r50"></script>
+<script src="js/scheduling.js?v=r50"></script>
+<script src="js/productivity.js?v=r50"></script>
+<script src="js/reports.js?v=r50"></script>
+<script src="js/integrations.js?v=r50"></script>
+<script src="js/ambience.js?v=r50"></script>
+<script src="js/settings.js?v=r50"></script>
+<script src="js/effects.js?v=r50"></script>
+<script src="js/today.js?v=r50"></script>
+<script src="js/planner.js?v=r50"></script>
+<script src="js/study.js?v=r50"></script>
+<script src="js/extras.js?v=r50"></script>
+<script src="js/main.js?v=r50"></script>
 </body>
 </html>

@@ -347,7 +347,7 @@ function render(){
     }
     const dragRef=(typeof taskRefOf==='function')?taskRefOf(it):'';
     const grips=dragRef?`<span class="bl-grip" role="button" tabindex="0" aria-label="Drag ${escapeAttr(b.ti)} onto another task to move it" title="Drag onto another task to move this one">⋮⋮</span>`:'';
-    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${b.priority&&b.priority!=='Normal'?'<span class="bdg">'+escapeHtml(b.priority)+'</span>':''}${b.deadline?'<span class="bdg">Due '+escapeHtml(b.deadline)+'</span>':''}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${b.priority&&b.priority!=='Normal'?'<span class="bdg">'+escapeHtml(b.priority)+'</span>':''}${b.deadline?'<span class="bdg">Due '+escapeHtml(b.deadline)+'</span>':''}${(typeof taskTagsHTML==='function')?taskTagsHTML(b):''}${(typeof blockRec==='function'&&blockRec(b))?'<span class="bdg rec-bdg" title="Repeats on a custom rule">&#8635; '+blockRec(b).every+' '+blockRec(b).unit+(blockRec(b).every===1?'':'s')+'</span>':''}${(typeof loggedMinutes==='function'&&loggedMinutes(viewK,it.key))?'<span class="bdg time-bdg" title="Time logged on this task">&#9201; '+loggedMinutes(viewK,it.key)+'m</span>':''}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
   /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
      from EVERY repeating block and EVERY one-day task (not just the day on
@@ -358,6 +358,8 @@ function render(){
     globalSearchActive()
       ? searchPanelHTML(taskSearch.trim().toLowerCase())+'<div class="search-day-label">This day</div>'+dayListHTML
       : (packedBits?thinnedDayHTML(viewK):'')+dayListHTML);
+  /* r50: the "now" line is drawn inside the list, so it follows a render. */
+  if(typeof extrasAfterBlocksRender==='function'){ try{ extrasAfterBlocksRender(); }catch(e){} }
 
   const dayViewEl=document.getElementById('day-view');
   const weekEl=document.getElementById('week-view');
@@ -394,6 +396,8 @@ function render(){
      renderInsights() and render() rebuild the nodes the layout orders. It is a
      no-op while the Balanced layout is active. */
   if(typeof applyWorkspace==='function'){ try{ applyWorkspace(); }catch(e){} }
+  /* r50: category targets and the batch bar are re-painted with the dashboard. */
+  if(typeof extrasAfterRender==='function'){ try{ extrasAfterRender(); }catch(e){} }
 }
 
 function renderFilterBar(shown,total){
@@ -2104,7 +2108,10 @@ function collectBackup(){
       planner:loadPlanner(),habits:habits,journal:journal,
       focusLog:focusLog,
       streakRecords:streakRecords,
-      freezes:freezes
+      freezes:freezes,
+      /* r50: the two stores added this round travel with the rest. */
+      timeLog:(typeof timeLog!=='undefined'?timeLog:{}),
+      habitMeta:(typeof habitMeta!=='undefined'?habitMeta:{})
     }
   };
 }
@@ -2247,6 +2254,9 @@ function applyRestore(){
     if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLog();}
     if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecords();}
     if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezes();}
+    /* r50 additions — applied only when the file carries them. */
+    if(data.timeLog&&typeof data.timeLog==='object'){timeLog=normalizeTimeLog(data.timeLog);saveTimeLog();}
+    if(data.habitMeta&&typeof data.habitMeta==='object'){habitMeta=normalizeHabitMeta(data.habitMeta);saveHabitMeta();}
     /* Round-17 additions: absent in an older file → keep what is here. */
     if(data.ticksPacked&&typeof data.ticksPacked==='object'&&!Array.isArray(data.ticksPacked)){ticksPacked=normalizePackedTicks(data.ticksPacked);savePackedTicks();}
     if(data.historyMeta!==undefined){historyMeta=normalizeHistoryMeta(data.historyMeta);saveHistoryMeta();}

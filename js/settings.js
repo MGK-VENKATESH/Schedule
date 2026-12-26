@@ -768,6 +768,13 @@ function stSchedule(){
         '<button class="st-btn" type="button" onclick="openSaveTemplate()">Save current routine…</button>', {keywords:'template routine save apply exam holiday'})
       + tpl
     )
+    + stGroup('Recurrence',
+      stRow('recurrence','Repeat rules','Any repeating task can be narrowed to every N weeks, every N days, until a date, or a fixed number of times — from the task\'s More menu at the bottom of its row.',
+        '<span class="st-static">More → Repeat</span>', {keywords:'repeat recurrence every week fortnight until interval'})
+      + stRow('altweeks','Alternating weeks','Two weekly plans that swap on alternate weeks — A this week, B the next — without duplicating a single task.',
+        '<button class="st-btn" type="button" onclick="openAltWeeksEditor()">Set up…</button>',
+        {keywords:'alternate A/B weeks fortnight rotation biweekly'})
+    )
     + stGroup('Carried-forward work',
       stSelect('carry','Unfinished tasks', prefs.carryForward,
         [['leave','Leave them on the day they were planned'],['reschedule','Move them to today'],['skip','Skip them']],
@@ -797,6 +804,11 @@ function stGoals(){
         '<input class="st-num" id="st-goal-tasks" type="number" min="0" max="500" step="1" value="' + stAttr(prefs.goals.weeklyTasks) + '" aria-label="Weekly task target">', {keywords:'tasks weekly target goal'})
       + stRow('goal-save','Save the targets','Values are checked before they are stored; an impossible 200-hour week is refused.',
         '<button class="st-btn is-primary" type="button" onclick="stSaveGoals()">Save goals</button>', {keywords:'save goals'})
+    )
+    + stGroup('Per-category targets',
+      stRow('cat-targets','Daily minutes per category','“2h of code a day”, beside the weekly total. A thin bar under the day summary shows today\'s progress; nothing is locked or punished.',
+        '<button class="st-btn" type="button" onclick="openCatTargets()">Set targets…</button>',
+        {keywords:'category target daily minutes per category goal'})
     )
     + stGroup('Streak',
       stRow('streak-now','Current streak', 'Days in a row that met the day\'s completion. Computed from your ticks — it is not a number stored by hand.',
@@ -866,6 +878,16 @@ function stNotifications(){
         '<button class="st-btn" type="button" onclick="sendTestNotification()">Send a test</button>')
       + stRow('rem-waiting','Waiting on tasks','Reminders scheduled but not yet fired.',
         '<span class="st-static">' + waiting + '</span>')
+      + stRow('rem-history','Reminder history','Every reminder raised on this device, newest first. Delivery is per device, so each one keeps its own list.',
+        '<button class="st-btn" type="button" onclick="openReminderHistory()">Open history</button>',
+        {keywords:'history log notifications sent delivered'})
+    )
+    + stGroup('Alerts while the app is closed',
+      stRow('rem-background','Background reminders','The browser can wake the app every 15 minutes to raise a due reminder. Support is Chromium-only; where it is missing, reminders keep firing while Scheduler is open, and this row says so instead of pretending.',
+        '<button class="st-btn" type="button" onclick="enableBackgroundReminders()">Try to enable</button>',
+        {keywords:'background periodic sync closed app push reminder'})
+      + stRow('rem-background-state','Background support','What this browser reports right now.',
+        '<span class="st-static">' + stEsc(backgroundReminderStatus()) + '</span>')
     )
     + stGroup('Quiet hours',
       stSwitch('quiet-on','Quiet hours', prefs.quiet.on, 'stSetQuietOn',
@@ -996,6 +1018,26 @@ function stData(){
       + stRow('backup-restore-preview','', '', '<div id="restore-preview" class="restore-host" aria-live="polite"></div>')
       + stRow('backup-msg','', '', '<span class="st-static" id="backup-msg" role="status" aria-live="polite"></span>')
     )
+    + stGroup('Automatic backups',
+      stRow('autobk-latest','Kept automatically','One copy a day, written when the app opens. The previous one is kept beside it.',
+        '<span class="st-static">' + stEsc(autoBackupInfo().latest || 'not yet') + '</span>',
+        {keywords:'automatic backup daily automatic rolling'})
+      + stRow('autobk-restore','Restore the automatic copy','Puts back the most recent automatic backup. A checkpoint is taken first, exactly like every other restore.',
+        '<button class="st-btn" type="button" onclick="restoreAutoBackup(\'latest\')">Restore latest</button>' +
+        (autoBackupInfo().prev ? ' <button class="st-btn is-quiet" type="button" onclick="restoreAutoBackup(\'prev\')">Previous</button>' : ''),
+        {keywords:'automatic backup restore yesterday previous'})
+    )
+    + stGroup('Journal',
+      stRow('journal-export','Export the journal','A Markdown file with every entry, mood and energy. The journal is also inside the JSON backup.',
+        '<button class="st-btn" type="button" onclick="exportJournalMarkdown()">Export Markdown</button>',
+        {keywords:'journal export markdown print diary'})
+      + stRow('journal-print','Print the journal','A clean print view of every entry, for a paper copy or a PDF.',
+        '<button class="st-btn" type="button" onclick="printJournal()">Print…</button>',
+        {keywords:'journal print pdf paper'})
+      + stRow('journal-lock','Journal PIN','A PIN gate on this device. It stops a passer-by; it is not encryption, and this row says so plainly.',
+        '<button class="st-btn" type="button" onclick="openJournalSecurity()">' + (journalLockEnabled() ? 'Change or remove' : 'Set a PIN') + '</button>',
+        {keywords:'journal pin lock privacy password'})
+    )
     + stGroup('Snapshots',
       stRow('snap-now','Save a checkpoint','Automatic checkpoints are also taken before a reset, a restore and a template change.',
         '<button class="st-btn" type="button" onclick="captureSnapshot(\'Manual checkpoint\');toast(\'Checkpoint saved.\',null,null,{type:\'success\'});renderSettingsPage();">Save checkpoint</button>')
@@ -1029,6 +1071,9 @@ function stAccessibility(){
         '<span class="st-static">Always visible</span>')
       + stRow('a11y-targets','Touch targets', 'Controls are at least 44 px tall on a touch screen, and dialogs are full-height sheets with 16 px fields.',
         '<span class="st-static">≥ 44 px</span>')
+      + stRow('a11y-keys','Keyboard shortcuts','j/k to move between tasks, x to tick, e for details, n to add, d to duplicate, b for batch selection, / to search, t for today, w for the week board, and ? for the full list.',
+        '<button class="st-btn" type="button" onclick="openShortcutsHelp()">Show the list</button>',
+        {keywords:'keyboard shortcuts keys hotkeys accessibility j k x e n'})
     )
     + stGroup('Motion',
       stSeg('a11y-motion','Motion', fxPrefs().animPreset, [['off','Off'],['subtle','Subtle'],['balanced','Balanced'],['dynamic','Dynamic']],
