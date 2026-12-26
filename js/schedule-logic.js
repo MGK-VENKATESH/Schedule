@@ -1052,9 +1052,11 @@ function openModal(titleText,bodyHTML,accentColor){
   document.getElementById('modal-title').textContent=titleText;
   document.getElementById('modal-title').style.color=accentColor||'var(--cyan)';
   document.getElementById('modal-body').innerHTML=bodyHTML;
+  const generation=bd.generation=(bd.generation||0)+1;
   bd.style.display='flex';
   requestAnimationFrame(()=>{
     requestAnimationFrame(()=>{
+      if(generation!==bd.generation) return;
       bd.classList.add('open');
       /* Round 30: the scroll lock moved here — it used to be applied before the
          sheet was visible, so a throttled requestAnimationFrame (background tab)
@@ -1084,6 +1086,7 @@ function closeModal(force){
   try{ if(editorOpen) editorDiscardDrafts(); }catch(e){}
   const bd=document.getElementById('modal-backdrop');
   if(!bd) return true;
+  const generation=bd.generation=(bd.generation||0)+1;
   bd.classList.remove('open');
   /* The sheet is no longer painted once .open is gone (see styles.css), so the
      page behind it must become usable again immediately — not after a timer. */
@@ -1100,6 +1103,7 @@ function closeModal(force){
   const body=document.getElementById('modal-body');
   setTimeout(()=>{
     try{
+      if(generation!==bd.generation) return;
       bd.style.display='none';
       if(body) body.innerHTML='';
       document.body.style.overflow='';

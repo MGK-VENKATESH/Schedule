@@ -892,7 +892,8 @@ function refreshSyncChip(){
   chip.style.display='flex';
   chip.className='sync-chip '+d.state;
   lbl.textContent=d.label;
-  chip.title=syncMeta.error?('Last error: '+syncMeta.error+' — click to retry'):(syncMeta.lastAt?('Last successful sync '+new Date(syncMeta.lastAt).toLocaleString()):'Not synced yet');
+  chip.setAttribute('aria-label',d.label+(dbRef?' · Retry sync':' · Saved in this browser'));
+  chip.title=!dbRef?'Saved in this browser. Export a backup in Settings or sign in for cloud sync.':syncMeta.error?('Last error: '+syncMeta.error+' — click to retry'):(syncMeta.lastAt?('Last successful sync '+new Date(syncMeta.lastAt).toLocaleString()):'Not synced yet');
 }
 function retrySyncNow(){
   if(!dbRef){toast('Cloud sync is off — sign in first. Local data is safe.');return;}
@@ -1775,7 +1776,6 @@ function openQuickAdd(){
   const groupOpts=groups.map(g=>`<option value="${escapeAttr(g)}">${escapeHtml(g)}</option>`).join('');
   const html=`<div class="qa-panel">
     <div class="ed-list-title" style="margin-bottom:6px;">Add a task</div>
-    <div class="ed-list-sub" style="margin-bottom:12px;">A <b>one-day</b> task exists only on the date you pick. A <b>repeating</b> task lives on a day group and comes back every week — exactly like the ones in the editor.</div>
     <div class="qa-grid">
       <div class="qa-field qa-full"><label for="qa-scope">Type</label>
         <select id="qa-scope" onchange="quickAddSyncFields()">
@@ -1795,6 +1795,10 @@ function openQuickAdd(){
       <div class="qa-field qa-full"><div class="qa-hint" id="qa-overnight-note" role="status" aria-live="polite"></div></div>
       <div class="qa-field qa-full"><label for="qa-cat">Category</label>
         <select id="qa-cat">${cats||'<option value="">No categories yet</option>'}</select></div>
+      <div class="plan-ui qa-full plan-row" aria-label="Duration">
+        ${[15,30,45,60,120].map(n=>`<button type="button" onclick="quickDuration(${n})">${n<60?n+'m':n/60+'h'}</button>`).join('')}
+      </div>
+      <details class="qa-full qa-more"><summary>More options</summary>
       <div class="qa-field qa-full"><label for="qa-notes">Notes <span class="qa-opt">optional</span></label>
         <textarea id="qa-notes" rows="2" maxlength="2000" placeholder="Anything you want to remember for this task"></textarea></div>
       <div class="qa-field qa-full"><label for="qa-links">Links &amp; resources <span class="qa-opt">optional · one per line, label | https://…</span></label>
@@ -1802,6 +1806,7 @@ function openQuickAdd(){
         <div class="qa-hint">Only http:// and https:// links become clickable.</div></div>
       <div class="qa-field qa-full"><label for="qa-checklist">Checklist <span class="qa-opt">optional · one item per line</span></label>
         <textarea id="qa-checklist" rows="2" maxlength="2000" placeholder="Read chapter 4"></textarea></div>
+      </details>
     </div>
     <div class="qa-error" id="qa-error" role="alert"></div>
     <div class="ed-backup-row" style="margin-top:12px;">

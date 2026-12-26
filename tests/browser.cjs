@@ -16,6 +16,7 @@ async function test(){
     const ctx=await browser.newContext({timezoneId:'Asia/Kolkata',viewport:{width:375,height:812},isMobile:true,hasTouch:true});
     const url='http://127.0.0.1:'+server.address().port;
     await ctx.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
+    ctx.setDefaultTimeout(5500);
     const errors=[];
     const open=async()=>{
       const p=await ctx.newPage();
@@ -25,6 +26,17 @@ async function test(){
       return p;
     };
     const a=await open(),b=await open();
+    if(process.env.PREVIEW) await a.screenshot({path:'../preview.png'});
+    assert.equal(await a.evaluate(()=>document.documentElement.scrollWidth),375);
+    await a.getByText('Choose a starting plan').click({timeout:3000});
+    await a.getByText('Empty schedule',{exact:true}).click({timeout:3000});
+    await a.waitForFunction(()=>!document.querySelector('#modal-backdrop').classList.contains('open'));
+    await a.locator('#phone-nav .primary').click();
+    await a.fill('#qa-title','Practice');
+    await a.fill('#qa-start','10:00');
+    await a.getByText('45m',{exact:true}).click();
+    assert.equal(await a.inputValue('#qa-end'),'10:45');
+    await a.locator('.qa-panel .ed-save-btn').click();
     await a.evaluate(()=>addHabit('Read'));
     await b.waitForFunction(()=>habits.some(h=>h.name==='Read'));
     await b.evaluate(()=>addHabit('Walk'));
@@ -51,7 +63,7 @@ async function test(){
       return [queued.journal.test,queued.habits.length,Object.keys(loadPendingWrites()).length];
     }),[2,2,0]);
     // Workflow tests
-    await a.evaluate(()=>navigator.serviceWorker.ready);
+    await a.waitForFunction(()=>navigator.serviceWorker.controller!==null);
     await ctx.setOffline(true);await a.reload({waitUntil:'domcontentloaded'});
     assert.equal(await a.evaluate(()=>habits.length),2);
     assert.deepEqual(errors,[]);

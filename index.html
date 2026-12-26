@@ -42,6 +42,7 @@
      blank until they timed out. The app runs fully without them — cloud sync simply
      switches on when they arrive. Add `integrity`/`crossorigin` here if you pin the
      SDK through your own build. -->
+<link rel="stylesheet" href="css/planning.css?v=r47">
 </head>
 <body>
 
@@ -142,6 +143,7 @@
   </div>
   <div class="hist-banner" id="hist-banner" style="display:none;"></div>
 
+  <section id="today-summary" class="plan-ui" aria-label="Day overview"></section>
   <div class="tabs" id="tabs"></div>
   <div class="filter-bar" id="cat-filter-bar" style="display:none;"></div>
 
@@ -209,6 +211,13 @@
   <div class="conflict-banner" id="conflict-banner" style="display:none;" role="alert"></div>
 </div>
 
+<nav id="phone-nav" aria-label="Shortcuts">
+  <button onclick="goToday();setDashView('day');clearTaskFilters();window.scrollTo(0,0)">Today</button>
+  <button onclick="setDashView('calendar');window.scrollTo(0,0)">Calendar</button>
+  <button class="primary" onclick="openQuickAdd()">＋ Add</button>
+  <button onclick="openHabitTracker()">Habits</button>
+  <button onclick="openAnalyticsPage()">Insights</button>
+</nav>
 <div class="toast-wrap" id="toast-wrap" aria-live="polite" aria-atomic="false"></div>
 
 <div class="focus-overlay" id="focus-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="focus-title">
@@ -244,6 +253,7 @@
 <script src="js/ambience.js?v=r47"></script>
 <script src="js/settings.js?v=r47"></script>
 <script src="js/effects.js?v=r47"></script>
+<script src="js/today.js?v=r47"></script>
 <script src="js/main.js?v=r47"></script>
 </body>
 </html>

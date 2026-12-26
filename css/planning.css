@@ -1,0 +1,42 @@
+.plan-ui,#phone-nav,.qa-more summary{
+  color:var(--app-text,#e0efff);font:500 14px/1.5 system-ui,sans-serif;
+  overflow-wrap:anywhere;letter-spacing:normal;text-transform:none
+}
+.plan-hero,.plan-card{
+  padding:16px;margin:10px 0;border-radius:16px;background:var(--app-surface,#0c1c37);
+  border:1px solid color-mix(in srgb,currentColor 16%,transparent)
+}
+.plan-hero{background:linear-gradient(115deg,#26ddbc14,transparent 75%),var(--app-surface,#0c1c37)}
+.plan-ui h2{font:700 21px/1.25 system-ui;margin:5px 0}
+.plan-ui h3{font:650 16px/1.4 system-ui;margin:14px 0 5px}
+.plan-ui p{margin:5px 0 10px}
+.plan-ui small{display:block;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;margin-top:12px}
+.plan-ui progress{accent-color:#26bb9d;flex:1;min-width:50px;max-width:260px;height:10px}
+.plan-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:8px 0}
+.plan-ui label{display:grid;gap:4px;flex:1;min-width:105px;max-width:100%}
+.plan-ui button,.plan-ui input,.plan-ui select,#phone-nav button{
+  color:inherit;background:var(--app-panel,#08152e);border:1px solid color-mix(in srgb,currentColor 28%,transparent);
+  padding:9px 11px;border-radius:10px;font:600 13px/1.4 system-ui;min-height:40px;min-width:0;max-width:100%;
+  box-sizing:border-box
+}
+.plan-ui input,.plan-ui select{width:100%;font-size:16px}
+.plan-ui button,#phone-nav button,.qa-more summary{cursor:pointer}
+.plan-ui button:hover,.plan-ui button[aria-pressed=true]{border-color:#33c9ae;box-shadow:inset 0 0 0 1px #33c9ae}
+.plan-ui .primary,#phone-nav .primary{color:#042321;background:#63e5c9;border-color:transparent}
+.plan-ui :focus-visible,#phone-nav :focus-visible{outline:3px solid #e6af48;outline-offset:2px}
+.qa-more summary{padding:10px 0}
+.qa-more .qa-field{margin:10px 0}
+body:not(.day-tools) #tabs,body:not(.day-tools) #cat-filter-bar,body:not(.day-tools) #legend{display:none!important}
+#phone-nav{display:none}
+@media(max-width:760px){
+  body:not([data-nav-pos]),body[data-nav-pos=""]{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  body:not([data-nav-pos]) #phone-nav,body[data-nav-pos=""] #phone-nav{
+    position:fixed;display:flex;inset:auto 0 0;z-index:1100;justify-content:space-evenly;
+    background:var(--app-panel,#08152e);padding:8px 2px calc(8px + env(safe-area-inset-bottom));
+    border-top:1px solid #8ba7c344
+  }
+  #phone-nav button{font-size:12px;padding:6px 4px;border:0;min-height:44px;flex:1}
+  body[data-nav-pos=""] .ha-add,body[data-nav-pos=""] .ha-habits,body[data-nav-pos=""] .ha-appearance{display:none!important}
+  .plan-ui button{min-height:44px}
+  .toast-wrap{bottom:calc(74px + env(safe-area-inset-bottom))}
+}

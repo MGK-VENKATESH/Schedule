@@ -259,6 +259,7 @@ function render(){
   const shortQuote=quote.length>38?quote.slice(0,36)+'…':quote;
   // recurring blocks + one-day tasks of THIS date
   const allItems=getDayItems(viewK,groupName);
+  renderTodaySummary(allItems);
   if(catFilter&&!categories.some(c=>c.v===catFilter)) catFilter=null;
   const items=filterDayItems(allItems,viewK,groupName);
   const filtersOn=!!catFilter||!!taskSearch.trim()||statusFilter!=='all';
