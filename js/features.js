@@ -1230,7 +1230,7 @@ function normalizeHiddenCards(raw){
   if(!Array.isArray(raw)) return out;
   raw.forEach(x=>{
     const id=String(x==null?'':x).slice(0,80);
-    const ok=id==='fuel'||/^cat:.{1,60}$/.test(id)||/^ins:(kpi|tasks|time|cats|balance|weekday|goals|trend|deep)$/.test(id);
+    const ok=id==='fuel'||id==='overview'||/^cat:.{1,60}$/.test(id)||/^ins:(kpi|tasks|time|cats|balance|weekday|goals|trend|deep)$/.test(id);
     if(ok&&out.indexOf(id)===-1) out.push(id);
   });
   return out.slice(0,80);
@@ -1321,11 +1321,13 @@ function isCardHidden(id){return Array.isArray(prefs.hiddenCards)&&prefs.hiddenC
 let lastCardsApply=0;
 function cardLabelFor(id){
   if(id==='fuel') return "Today's Fuel";
+  if(id==='overview') return 'Day overview';
   if(id.indexOf('cat:')===0){const c=getCatByVal(id.slice(4));return c?c.label:'Category';}
   if(id.indexOf('ins:')===0){const f=INSIGHT_CARD_LABELS.find(([i])=>'ins:'+i===id);return f?f[1]:'Insight';}
   return id;
 }
-function cardsTotal(){return 1+categories.length+INSIGHT_CARD_LABELS.length;}
+/* r50: the day overview is a card like any other, so it counts here too. */
+function cardsTotal(){return 2+categories.length+INSIGHT_CARD_LABELS.length;}
 /* Persist + repaint the dashboard. Deliberately does NOT rebuild the settings
    panel, so the row you just changed keeps its focus, scroll position and its
    own confirmation line. */
@@ -1390,11 +1392,12 @@ function openCardPicker(){
     <div class="ed-list-title" style="margin-bottom:6px;">Choose the cards you want</div>
     <div class="ed-list-sub" style="margin-bottom:12px;">Tick the cards you want on the home page and untick the rest. Nothing is deleted — only the card is hidden. Your choice is saved on this device and uploaded to your account, so the same layout follows you to your other devices.</div>
     <div class="pick-group">Summary cards</div>
+    ${row('overview','Day overview — the “right now / up next” panel')}
     ${row('fuel',"Today's Fuel")}
     ${catRows}
     <div class="pick-group">Insight cards</div>
     ${INSIGHT_CARD_LABELS.map(([id,label])=>row('ins:'+id,label)).join('')}
-    <div class="pick-note">The streak heatmap is part of the core dashboard and always stays visible.</div>
+    <div class="pick-note">The day overview only appears in Day view. The streak heatmap is part of the core dashboard and always stays visible.</div>
     <div class="ed-backup-row" style="margin-top:12px;">
       <button class="mini-tool" type="button" onclick="pickAllCards(false)">Clear all</button>
       <button class="mini-tool" type="button" onclick="pickAllCards(true)">Select all</button>

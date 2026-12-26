@@ -747,6 +747,14 @@ function addTaskTime(dateKey, key, minutes){
   saveTimeLog();
   return timeLog[k].mins;
 }
+/* All manual time recorded for one date — the day overview adds this to focus
+   minutes, so the card and the ⏱ badges on the rows cannot disagree. */
+function timeLogMinutesForDate(dateKey){
+  const prefix=String(dateKey||'')+'#';
+  let n=0;
+  Object.keys(timeLog).forEach(function(k){ if(k.indexOf(prefix)===0) n+=timeLog[k].mins||0; });
+  return n;
+}
 function logTaskTime(dateKey, key){
   const group = baseGroupForDate(dateKey);
   const it = getDayItems(dateKey, group).filter(function(x){ return String(x.key) === String(key); })[0];
@@ -1726,8 +1734,27 @@ function initExtras(){
   try{ document.addEventListener('keydown', focusTrapKeydown); }catch(e){}
   try{ document.addEventListener('keydown', exKeydown); }catch(e){}
   try{ bindSkipLink(); }catch(e){}
+  /* the day overview's ⋯ is a native <details>: opening it is free, closing it
+     by clicking elsewhere is not, so do that here once. */
+  try{ bindOverviewMenu(); }catch(e){}
   /* the journal's own tools only exist while its modal is open */
   try{ renderCatTargets(); }catch(e){}
+}
+function bindOverviewMenu(){
+  if(window.__poMenuBound) return true;
+  window.__poMenuBound = true;
+  document.addEventListener('click', function(e){
+    const menus = document.querySelectorAll('#today-summary details.po-more[open]');
+    Array.prototype.forEach.call(menus, function(d){
+      if(!d.contains(e.target)) d.open = false;
+    });
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    const open = document.querySelector('#today-summary details.po-more[open]');
+    if(open){ open.open = false; if(open.querySelector('summary')) open.querySelector('summary').focus(); }
+  });
+  return true;
 }
 /* The skip link must move real focus, not just scroll. */
 function bindSkipLink(){

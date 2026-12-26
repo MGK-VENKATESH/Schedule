@@ -1285,6 +1285,11 @@ body[data-contrast="high"] .rec-sub,body[data-contrast="high"] .rec-empty{color:
   .modal-panel{
     width:100%;max-width:none;
     height:100vh;height:100dvh;max-height:100dvh;
+    /* r50: 100dvh can resolve larger than the visible viewport under mobile
+       emulation and pinch-zoom, which made a tall dialog's buttons sit outside
+       the screen with no way to scroll to them. The backdrop is inset:0, so
+       clamping to it costs nothing and makes the sheet reachable. */
+    max-height:100%;
     border:0;border-radius:0;
   }
   .modal-drag{display:none;}

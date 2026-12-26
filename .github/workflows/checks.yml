@@ -14,4 +14,21 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm test
-      - run: npm run test:browser
+      - name: Browser test
+        run: |
+          set -o pipefail
+          npm run test:browser 2>&1 | tee /tmp/browser.log
+      # A failed browser test otherwise leaves only "exit code 1" behind: the
+      # job log lives on a host some networks cannot reach. The last lines are
+      # pushed into a check annotation, which the API and the PR page both show.
+      - name: Report browser failure
+        if: failure()
+        run: |
+          node -e '
+            const fs=require("fs");
+            let log="";
+            try{ log=fs.readFileSync("/tmp/browser.log","utf8"); }catch(e){}
+            const tail=log.split("\n").map(l=>l.trim()).filter(Boolean).slice(-18).join(" | ");
+            const msg=(tail||"no log captured").replace(/%/g,"%25").replace(/\r/g,"").slice(0,1200);
+            console.log("::error title=Browser test failed::"+msg);
+          '
