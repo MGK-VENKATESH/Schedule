@@ -113,7 +113,7 @@ function renderTodaySummary(items){
   /* Plan day only — Study and Review moved into the overflow, and
      plannerButtons() would have brought Study back with it. */
   const planBtn=(typeof openPlanner==='function')
-    ? `<button onclick="openPlanner()">Plan day${(typeof loadPlanner==='function'&&loadPlanner().inbox.length)?' · '+loadPlanner().inbox.length:''}</button>`:'';
+    ? `<button class="primary" onclick="openPlanner()">Plan day${(typeof loadPlanner==='function'&&loadPlanner().inbox.length)?' · '+loadPlanner().inbox.length:''}</button>`:'';
 
   const overflow=[
     typeof openStudy==='function'?`<button type="button" onclick="openStudy()">Study</button>`:'',

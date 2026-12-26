@@ -88,7 +88,12 @@ async function test(){
       return [windows.map(w=>[w.s,w.e]),assignments.every(x=>!x.day)];
     },tomorrow),[[[540,600],[720,780]],true]);
     const button=name=>a.getByRole('button',{name,exact:true}).first();
+    /* Study and Review moved into the day-overview ⋯ menu in r50, so the flow
+       is the same as a person's: open the menu, then press the button. */
+    const overviewMenu=()=>a.evaluate(()=>{const d=document.querySelector('#today-summary .po-more');if(d)d.open=true;});
+    await overviewMenu();
     await button('Study').click();
+    await a.evaluate(()=>{const d=document.querySelector('#today-summary .po-more');if(d)d.open=false;});
     await a.fill('#st-name','Finals');
     await a.fill('#st-date',tomorrow);
     await button('Save exam').click();
@@ -109,6 +114,7 @@ async function test(){
     assert.deepEqual(await a.evaluate(()=>[0,2,7].map(i=>getDayItems(dayKeyShift(viewK,i)).some(x=>x.b.ti==='Gym'))),[true,false,true]);
     await a.reload();
     assert.equal(await a.evaluate(()=>collectBackup().data.planner.topics[0].title),'Fractions');
+    await overviewMenu();
     await button('Review').click();
     await a.getByText(/Last 7 days · through today/).waitFor();
     await a.evaluate(()=>closeModal(true));

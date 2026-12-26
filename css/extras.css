@@ -213,6 +213,10 @@
    Scoped with #today-summary because planning.css loads after this file. */
 #today-summary .po-hero{display:block}
 #today-summary .po-main{min-width:0}
+#today-summary .po-label{flex-wrap:wrap}
+#today-summary .po-actions{min-width:0}
+#today-summary .po-side{min-width:0}
+#today-summary .po-menu{max-width:calc(100vw - 24px)}
 #today-summary .po-label{display:flex;align-items:center;gap:7px;margin:2px 0 0;text-transform:uppercase;
   letter-spacing:1.4px;font-weight:700;font-size:.75em;opacity:.85}
 #today-summary .po-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--po-cat,var(--plan-accent))}
