@@ -29,7 +29,14 @@ async function test(){
     if(process.env.PREVIEW) await a.screenshot({path:'../preview.png'});
     assert.equal(await a.evaluate(()=>document.documentElement.scrollWidth),375);
     await a.getByText('Choose a starting plan').click({timeout:3000});
-    await a.getByText('Empty schedule',{exact:true}).click({timeout:3000});
+    await a.waitForSelector('#modal-backdrop.open',{timeout:4000});
+    /* the sheet is scrolled to the button, not the page: on a phone the panel is
+       the scroller, and a tall first-run dialog must still be reachable */
+    await a.evaluate(()=>{
+      const b=[...document.querySelectorAll('#modal-body button')].find(x=>x.textContent.trim()==='Empty schedule');
+      if(b) b.scrollIntoView({block:'center'});
+    });
+    await a.getByText('Empty schedule',{exact:true}).click({timeout:8000});
     await a.waitForFunction(()=>!document.querySelector('#modal-backdrop').classList.contains('open'));
     await a.locator('#phone-nav .primary').click();
     await a.fill('#qa-title','Practice');
