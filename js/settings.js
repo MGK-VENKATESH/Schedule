@@ -704,6 +704,7 @@ function stCardsHTML(){
     ? categories.map(function(c){ return row('cat:' + c.v, c.label); }).join('')
     : '<div class="st-empty-inline">No categories yet.</div>';
   return '<div class="st-group-t">Summary cards</div>' +
+      row('overview', 'Day overview') +
       row('fuel', "Today's Fuel") + cats +
     '<div class="st-group-t">Insight cards</div>' +
       INSIGHT_CARD_LABELS.map(function(p){ return row('ins:' + p[0], p[1]); }).join('') +

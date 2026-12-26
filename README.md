@@ -1346,6 +1346,16 @@ requires the PIN to open it again, for ten minutes at a time. It does not encryp
 what is in `localStorage`: anyone with DevTools can still read it. That is stated
 on the settings row rather than implied otherwise.
 
+### The day overview is a card too (added after the first review)
+
+The “right now / up next” panel above the day was the one piece of the dashboard
+that *Customise cards* could not touch. It is now a card of its own — `overview` —
+listed first under **Summary cards** in both places that own the layout: the
+**⚙ Customise cards** picker at the top of the day, and **Settings → Dashboard →
+Cards on the dashboard**. Unticking it removes the panel (not an empty box) and the
+choice rides along with `prefs.hiddenCards`: local save, account sync, backup, and
+“Show all cards”. It still only appears in Day view.
+
 ### Things that stayed honest
 
 * **Time log** is minutes against a task key, capped at a day; it appears on the row
@@ -1358,7 +1368,7 @@ on the settings row rather than implied otherwise.
   history cannot wedge the day.
 * **Share** never throws: `navigator.share`, then the clipboard, then a text box.
 
-Coverage: **2049 assertions, 0 failures** — suites **CM–DD** are new. They check the
+Coverage: **2072 assertions, 0 failures** — suites **CM–DD** are new. They check the
 update bar, the single now line (and that re-rendering never stacks a second one),
 duplicate/copy-day, batch done/delete, tags and `#` search, fortnightly and every-3-days
 series with end dates and counts, A/B week swapping and turning it off, the time log's
@@ -1367,5 +1377,7 @@ skipped day, the journal's future guards and cancelled autosave, search, Markdow
 PIN gate, a backup that carries habits/journal/time log, snooze keeping a reminder out
 of the worker plan, per-category targets, share text, `j`/`x`/`?` and typing never
 stealing them, and the focus overlay's Escape. **DD** also asserts the page has exactly
-one `h1`, a skip link, and that every new settings row is present.
+one `h1`, a skip link, and that every new settings row is present. **DE** checks the
+day overview as a card: shown by default, removed with no empty box when unticked,
+written with the layout, listed in both pickers and restorable from either.
 

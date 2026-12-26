@@ -43,8 +43,12 @@ function startWith(choice){
 }
 function renderTodaySummary(items){
   const host=document.getElementById('today-summary');
-  host.hidden=dashView!=='day';
-  if(host.hidden) return;
+  /* r50: the overview is a card, so Customise cards can switch it off. It was
+     already limited to Day view; hiding it now means exactly that, with the
+     section removed rather than an empty box. */
+  const hiddenCard=typeof isCardHidden==='function'&&isCardHidden('overview');
+  host.hidden=dashView!=='day'||hiddenCard;
+  if(host.hidden){ if(hiddenCard) setHTML(host,''); return; }
   const tracked=getTrackedCats(),done=store[viewK]||{};
   const tasks=items.filter(x=>tracked.has(x.b.c)&&!isSkipped(viewK,x.key)).sort((a,b)=>toMinutes(a.b.s)-toMinutes(b.b.s));
   const count=tasks.filter(x=>done[x.key]===true).length;

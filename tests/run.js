@@ -4358,6 +4358,43 @@ ev(w, 'closeSettingsPage()');
 eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors across the whole round');
 
 
+section('DE. The day overview is a card you can switch off (r50)');
+mount();
+ev(w, `(function(){ dayTasks={}; setViewDate(todayK); setDashView('day'); render(); })()`);
+eq(ev(w, `document.getElementById('today-summary').hidden`), false, 'the overview is shown in day view');
+ok(ev(w, `document.getElementById('today-summary').innerHTML.length > 50`), 'and it has content');
+eq(ev(w, `normalizeHiddenCards(['overview','nope','fuel'])`).join(','), 'overview,fuel', 'the preference accepts "overview" and still drops junk');
+eq(ev(w, `cardLabelFor('overview')`), 'Day overview', 'it has a name for the toasts and labels');
+eq(ev(w, `cardsTotal()`), ev(w, `2+categories.length+INSIGHT_CARD_LABELS.length`), 'it counts as a card');
+eq(ev(w, `isCardHidden('overview')`), false, 'shown by default');
+ev(w, `setCardHidden('overview',true,{silent:true})`);
+eq(ev(w, `document.getElementById('today-summary').hidden`), true, 'hiding it removes the panel');
+eq(ev(w, `document.getElementById('today-summary').innerHTML`), '', 'and leaves no empty box behind');
+eq(ev(w, `isCardHidden('overview')`), true, 'the choice is remembered');
+eq(ev(w, `JSON.parse(localStorage.getItem('sched_prefs_v1')).hiddenCards.indexOf('overview') > -1`), true, 'and written with the rest of the layout');
+ev(w, `setDashView('week'); render(); setDashView('day'); render();`);
+eq(ev(w, `document.getElementById('today-summary').hidden`), true, 're-rendering keeps it hidden');
+ev(w, `openCardPicker()`);
+eq(ev(w, `!!document.querySelector('#modal-body .pick-box[data-card="overview"]')`), true, 'the picker lists it');
+ok(ev(w, `document.querySelector('#modal-body .pick-box[data-card="overview"]').closest('label').textContent.indexOf('Day overview') > -1`), 'under its own name');
+eq(ev(w, `document.querySelector('#modal-body .pick-box[data-card="overview"]').checked`), false, 'unticked while hidden');
+eq(ev(w, `document.querySelectorAll('#modal-body .pick-box').length`), ev(w, `cardsTotal()`), 'and the picker lists one box per card');
+ev(w, `closeModal(true)`);
+ev(w, `openSettingsPage('dashboard')`);
+eq(ev(w, `!!document.querySelector('[data-set-row="card-overview"]')`), true, 'Settings → Dashboard has a row for it');
+eq(ev(w, `document.querySelector('#set-card-overview select').value`), 'hidden', 'reading “Hidden” with the rest of the layout');
+ev(w, `(function(){ const sel=document.querySelector('#set-card-overview select'); sel.value='shown'; sel.dispatchEvent(new window.Event('change',{bubbles:true})); })()`);
+eq(ev(w, `isCardHidden('overview')`), false, 'the select shows it again');
+eq(ev(w, `document.getElementById('today-summary').hidden`), false, 'the panel comes back on the page');
+ok(ev(w, `document.getElementById('today-summary').innerHTML.length > 50`), 'with its content');
+ev(w, `closeSettingsPage()`);
+ev(w, `toggleCardVisible('overview')`);
+eq(ev(w, `isCardHidden('overview')`), true, 'the one-click toggle works');
+ev(w, `showAllCards()`);
+eq(ev(w, `document.getElementById('today-summary').hidden`), false, '“show all cards” brings it back too');
+eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors');
+
+
 report();
 })();
 
