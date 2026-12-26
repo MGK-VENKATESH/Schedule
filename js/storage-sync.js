@@ -357,7 +357,7 @@ const APP_LOCAL_KEYS=['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','s
   'sched_reminders_v1','sched_skipped_v1','sched_check_states_v1','sched_snapshots_v1','sched_sync_meta_v1',
   'sched_pending_writes_v1','mc_quote_state_v1','sched_pins_v1','sched_focus_log_v1',
   'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1',
-  'sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
+  'sched_planner_v1','sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
 let importPendingUser=null;
 
 function localOwner(){

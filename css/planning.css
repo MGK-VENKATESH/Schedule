@@ -40,3 +40,7 @@ body:not(.day-tools) #tabs,body:not(.day-tools) #cat-filter-bar,body:not(.day-to
   .plan-ui button{min-height:44px}
   .toast-wrap{bottom:calc(74px + env(safe-area-inset-bottom))}
 }
+.plan-ui .plan-check{display:flex;align-items:center;gap:10px;cursor:pointer}
+.plan-ui input[type=checkbox]{width:20px;min-height:20px;flex-shrink:0}
+.plan-ui .plan-card{padding:12px}
+.plan-ui form{margin:12px 0}

@@ -26,7 +26,7 @@ function loadSnapshots(){
 function captureSnapshot(reason){
   try{
     const snap={id:'s'+Date.now().toString(36),at:new Date().toISOString(),reason:plainText(reason||'Manual',70),
-      data:{schedule:deepClone(D),dayGroups:deepCloneGroups(dayGroups),categories:deepClone(categories),
+      data:{planner:loadPlanner(),habits:deepClone(habits),journal:deepClone(journal),schedule:deepClone(D),dayGroups:deepCloneGroups(dayGroups),categories:deepClone(categories),
             dayTasks:deepClone(dayTasks),completion:deepClone(store),scoreArchive:deepClone(scoreArchive),
             /* Round-11 additions: additive only, so an old snapshot still
                restores exactly as before (missing keys leave live data as is). */
@@ -48,6 +48,9 @@ function restoreSnapshot(id){
   const snap=loadSnapshots().find(x=>x.id===id);
   if(!snap) return;
   const d=snap.data||{};
+  if(d.planner) savePlanner(normalizePlanner(d.planner));
+  if(Array.isArray(d.habits)){habits=normalizeHabits(d.habits);saveHabits();}
+  if(d.journal){journal=normalizeJournal(d.journal);saveJournal();}
   if(d.schedule) D=deepClone(d.schedule);
   if(d.dayGroups){dayGroups=deepCloneGroups(d.dayGroups);DAY_TYPE=buildDayTypeMap(dayGroups);todayDayType=DAY_TYPE[now.getDay()]||Object.keys(dayGroups)[0];}
   if(Array.isArray(d.categories)) categories=d.categories.map(normalizeCategory);
@@ -1799,6 +1802,9 @@ function openQuickAdd(){
         ${[15,30,45,60,120].map(n=>`<button type="button" onclick="quickDuration(${n})">${n<60?n+'m':n/60+'h'}</button>`).join('')}
       </div>
       <details class="qa-full qa-more"><summary>More options</summary>
+      <div class="qa-field" id="qa-limits"><label for="qa-priority">Priority</label>
+      <select id="qa-priority"><option>Normal</option><option>High</option><option>Low</option></select>
+      <label for="qa-deadline">Deadline for one-day task</label><input type="date" id="qa-deadline"></div>
       <div class="qa-field qa-full"><label for="qa-notes">Notes <span class="qa-opt">optional</span></label>
         <textarea id="qa-notes" rows="2" maxlength="2000" placeholder="Anything you want to remember for this task"></textarea></div>
       <div class="qa-field qa-full"><label for="qa-links">Links &amp; resources <span class="qa-opt">optional · one per line, label | https://…</span></label>
@@ -1821,6 +1827,7 @@ function openQuickAdd(){
 }
 function quickAddSyncFields(){
   const scope=(document.getElementById('qa-scope')||{}).value||'once';
+  const limits=document.getElementById('qa-limits');if(limits) limits.hidden=scope==='repeat';
   const df=document.getElementById('qa-date-field');
   const gf=document.getElementById('qa-group-field');
   if(df) df.style.display=scope==='once'?'':'none';
@@ -1885,6 +1892,11 @@ function saveQuickAdd(){
 
   if(scope==='once'){
     const date=val('qa-date');
+    extra.priority=val('qa-priority')||'Normal';
+    if(val('qa-deadline')){
+      extra.deadline=val('qa-deadline');
+      if(date>extra.deadline) return quickAddError('The task is after its deadline.');
+    }
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return quickAddError('Pick a date for the one-day task.');
     /* A task written into the past can never be ticked and would change the
        score that day already recorded, so it is refused here. */

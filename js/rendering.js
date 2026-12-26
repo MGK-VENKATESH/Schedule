@@ -347,7 +347,7 @@ function render(){
     }
     const dragRef=(typeof taskRefOf==='function')?taskRefOf(it):'';
     const grips=dragRef?`<span class="bl-grip" role="button" tabindex="0" aria-label="Drag ${escapeAttr(b.ti)} onto another task to move it" title="Drag onto another task to move this one">⋮⋮</span>`:'';
-    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${b.priority&&b.priority!=='Normal'?'<span class="bdg">'+escapeHtml(b.priority)+'</span>':''}${b.deadline?'<span class="bdg">Due '+escapeHtml(b.deadline)+'</span>':''}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
   /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
      from EVERY repeating block and EVERY one-day task (not just the day on
@@ -2101,6 +2101,7 @@ function collectBackup(){
       /* Round-11 additions — additive keys; an older app ignores them, and a
          backup without them restores exactly as it always did. */
       pins:pins,
+      planner:loadPlanner(),habits:habits,journal:journal,
       focusLog:focusLog,
       streakRecords:streakRecords,
       freezes:freezes
@@ -2240,6 +2241,9 @@ function applyRestore(){
     /* Round-11 additions: applied only when the file actually carries them, so
        restoring an old backup never wipes pins/history/freezes. */
     if(data.pins&&typeof data.pins==='object'&&!Array.isArray(data.pins)){pins=normalizePins(data.pins);savePins();}
+    if(data.planner) savePlanner(normalizePlanner(data.planner));
+    if(Array.isArray(data.habits)){habits=normalizeHabits(data.habits);saveHabits();}
+    if(data.journal){journal=normalizeJournal(data.journal);saveJournal();}
     if(Array.isArray(data.focusLog)){focusLog=normalizeFocusLog(data.focusLog);saveFocusLog();}
     if(data.streakRecords&&typeof data.streakRecords==='object'&&!Array.isArray(data.streakRecords)){streakRecords=normalizeStreakRecords(data.streakRecords);saveStreakRecords();}
     if(data.freezes&&typeof data.freezes==='object'&&!Array.isArray(data.freezes)){freezes=normalizeFreezes(data.freezes);saveFreezes();}

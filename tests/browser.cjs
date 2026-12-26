@@ -62,7 +62,28 @@ async function test(){
       await new Promise(r=>setTimeout(r,30));dbRef=null;
       return [queued.journal.test,queued.habits.length,Object.keys(loadPendingWrites()).length];
     }),[2,2,0]);
+    await a.getByRole('button',{name:'Plan day'}).click();
+    const tomorrow=await a.evaluate(()=>dayKeyShift(todayK,1));
+    await a.fill('#pl-date',tomorrow);
+    await a.fill('#pl-title','Geometry');
+    await a.selectOption('#pl-priority','High');
+    await a.selectOption('#pl-peak','Evening');
+    await a.getByText('Add to inbox',{exact:true}).click();
+    await a.getByText('Preview schedule',{exact:true}).click();
+    assert.equal(await a.evaluate(()=>loadPlanner().inbox.length),1);
+    await a.getByText('Accept schedule',{exact:true}).click();
+    assert.deepEqual(await a.evaluate(()=>[loadPlanner().inbox.length,dayTasks[viewK][0].ti,dayTasks[viewK][0].s]),[0,'Geometry','17:00']);
+    await a.reload();
+    assert.equal(await a.evaluate(d=>dayTasks[d][0].priority,tomorrow),'High');
+    assert.deepEqual(await a.evaluate(d=>{
+      const saved=dayTasks;dayTasks={[todayK]:[{s:'23:00',e:'09:00'}],[d]:[{s:'10:00',e:'11:00'},{s:'10:30',e:'12:00'}]};
+      const windows=freeWindows(d,{start:'07:00',end:'13:00'});
+      dayTasks=saved;
+      const assignments=allocatePlan([{priority:'High',minutes:70},{priority:'Normal',minutes:30,deadline:todayK}],windows,'Any');
+      return [windows.map(w=>[w.s,w.e]),assignments.every(x=>!x.day)];
+    },tomorrow),[[[540,600],[720,780]],true]);
     // Workflow tests
+
     await a.waitForFunction(()=>navigator.serviceWorker.controller!==null);
     await ctx.setOffline(true);await a.reload({waitUntil:'domcontentloaded'});
     assert.equal(await a.evaluate(()=>habits.length),2);
