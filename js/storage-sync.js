@@ -53,6 +53,7 @@ let pendingCloudWrites={}, cloudWriteTimer=null;
    applied again… an endless write loop that left the chip on “Syncing…” for ever. */
 let applyingRemote=false;
 let flushInFlight=false, sendingFields={};
+let awaitingServer=false;
 
 /* Round 30 — the SDK is fetched in the background instead of blocking the page.
    Three synchronous <script> tags in <head> used to hold the first paint hostage:
@@ -125,7 +126,7 @@ function cloudDocSizeBytes(){
       categories:categories.map(normalizeCategory),
       dayGroups:dayGroups, schedule:D, completion:store, dayTasks:dayTasks,
       scoreArchive:scoreArchive, lateMarks:lateMarks, quote:getQuoteState(),
-      prefs:prefs, templates:templates, reminders:reminders, skipped:skipped,
+      calendarLinks, prefs:prefs, templates:templates, reminders:reminders, skipped:skipped,
       pins:pins, focusLog:focusLog, streakRecords:streakRecords, freezes:freezes,
       ticksPacked:ticksPacked, historyMeta:historyMeta,
       habits:(typeof habits!=='undefined'?habits:[]),
@@ -210,6 +211,7 @@ function reloadSliceFromStorage(key){
     else if(typeof PREFS_KEY!=='undefined' && key===PREFS_KEY){ prefs=loadPrefs(); if(typeof applyPrefs==='function') applyPrefs(); }
     else if(typeof PINS_KEY!=='undefined' && key===PINS_KEY){ pins=loadPins(); }
     else if(typeof SCORE_ARCHIVE_KEY!=='undefined' && key===SCORE_ARCHIVE_KEY){ scoreArchive=loadScoreArchive(); }
+    else if(key===CALENDAR_LINK_KEY) calendarLinks=loadCalendarLinks();
     else if(key===HABITS_KEY){ refreshHabitTab(); }
     else if(key===JOURNAL_KEY) journal=loadJournal();
     else if(key===REMINDERS_KEY) reminders=loadReminders();
@@ -323,7 +325,11 @@ function applyCloudDataInner(data){
   if(Array.isArray(data.habits)&&typeof normalizeHabits==='function'){
     habits=normalizeHabits(data.habits);
     try{lsSet('sched_habits_v1',JSON.stringify(habits));}catch(e){}
-    if(typeof renderHabitTracker==='function') renderHabitTracker();
+    if(document.getElementById('habit-root'))refreshHabitTab();
+  }
+  if(data.calendarLinks&&typeof data.calendarLinks==='object'){
+    calendarLinks=normalizeCalendarLinks(data.calendarLinks);
+    lsSetWithRetry(CALENDAR_LINK_KEY,JSON.stringify(calendarLinks));
   }
   if(data.journal&&typeof data.journal==='object'&&typeof normalizeJournal==='function'){
     journal=normalizeJournal(data.journal);
@@ -357,7 +363,7 @@ const APP_LOCAL_KEYS=['sched_tracker_v4','sched_data_v1','sched_day_tasks_v1','s
   'sched_reminders_v1','sched_skipped_v1','sched_check_states_v1','sched_snapshots_v1','sched_sync_meta_v1',
   'sched_pending_writes_v1','mc_quote_state_v1','sched_pins_v1','sched_focus_log_v1',
   'sched_streak_records_v1','sched_freezes_v1','sched_reminder_log_v1',
-  'sched_focus_state_v1','sched_planner_v1','sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
+  'sched_calendar_links_v1','sched_focus_state_v1','sched_planner_v1','sched_habits_v1','sched_journal_v1','sched_ticks_packed_v1','sched_history_meta_v1'];
 let importPendingUser=null;
 
 function localOwner(){
@@ -458,6 +464,7 @@ function buildBlankCloudDoc(){
     lateMarks:{},
     quote:getQuoteState(),
     prefs:prefs,
+    calendarLinks:{},
     templates:[],
     reminders:{},
     skipped:{},
@@ -522,6 +529,7 @@ function buildInitialCloudDoc(){
     quote:getQuoteState(),
     // Settings travel with the account so a second device matches this one.
     prefs:prefs,
+    calendarLinks,
     templates:templates,
     reminders:reminders,
     skipped:skipped,
@@ -614,7 +622,7 @@ function confirmRestoreDeviceBackup(){
     ['reminders','sched_reminders_v1'],['skipped','sched_skipped_v1'],['pins','sched_pins_v1'],
     ['focusLog','sched_focus_log_v1'],['streakRecords','sched_streak_records_v1'],['freezes','sched_freezes_v1'],
     ['quote','mc_quote_state_v1'],['ticksPacked','sched_ticks_packed_v1'],['historyMeta','sched_history_meta_v1'],
-    ['habits','sched_habits_v1'],['journal','sched_journal_v1']];
+    ['calendarLinks','sched_calendar_links_v1'],['habits','sched_habits_v1'],['journal','sched_journal_v1']];
   APP_LOCAL_KEYS.forEach(k=>{
     if(k==='sched_pending_writes_v1'||k==='sched_sync_meta_v1'||k===LOCAL_OWNER_KEY||k==='sched_snapshots_v1') return;
     if(typeof b.data[k]==='string'){try{lsSet(k,b.data[k]);}catch(e){}}
@@ -638,7 +646,11 @@ function confirmRestoreDeviceBackup(){
 
 function startCloudListener(){
   if(unsubscribeSnapshot) unsubscribeSnapshot();
+  const listeningTo=dbRef;
   unsubscribeSnapshot=dbRef.onSnapshot({includeMetadataChanges:true},doc=>{
+    if(listeningTo!==dbRef)return;
+    awaitingServer=!!doc.metadata.fromCache;
+    if(awaitingServer){refreshSyncChip();return;}
     if(!doc.exists) return;
     if(doc.metadata.hasPendingWrites) return; // this is our own optimistic write echoing back — already applied
     const incoming=doc.data()||{};
@@ -672,7 +684,8 @@ function startCloudListener(){
 
 async function startAppForUser(user){
   currentUser=user;
-  dbRef=db.collection('dashboards').doc(user.uid);
+  const account=dbRef=db.collection('dashboards').doc(user.uid);
+  awaitingServer=true;
   if(unsubscribeSnapshot){unsubscribeSnapshot();unsubscribeSnapshot=null;}
 
   const overlay=document.getElementById('auth-overlay');
@@ -695,8 +708,13 @@ async function startAppForUser(user){
   setSyncStatus('syncing','Loading…');
   let snap=null;
   try{
-    snap=await dbRef.get();
+    snap=await account.get();
+    if(account!==dbRef)return;
+    awaitingServer=!!snap.metadata?.fromCache;
+    if(awaitingServer&&!snap.exists)throw new Error('Waiting for a server copy');
   }catch(e){
+    if(account!==dbRef)return;
+    awaitingServer=false;
     console.error('Cloud load failed, continuing with local data for now:',e);
     setSyncStatus('err','Load failed');
     startCloudListener();
@@ -740,16 +758,21 @@ async function startAppForUser(user){
       if(remote.prefs===undefined) cloudSyncField('prefs',prefs);
     }
     try{const at=snap.data()&&snap.data().updatedAt;if(at&&at.toMillis)lastRemoteAt=at.toMillis();}catch(e){}
+    if(account!==dbRef)return;
     setLocalOwner(user);
-    setSyncStatus('synced');
+    if(awaitingServer)refreshSyncChip();
+    else setSyncStatus('synced');
     // Anything queued while offline (or before sign-in) is flushed now.
     pendingCloudWrites={...loadPendingWrites(),...pendingCloudWrites};
     if(Object.keys(pendingCloudWrites).some(k=>k!=='updatedAt')) flushCloudWrites();
   }catch(e){
+    if(account!==dbRef)return;
+    awaitingServer=false;
     console.error('Cloud load failed, continuing with local data for now:',e);
     setSyncStatus('err','Load failed');
   }
 
+  if(account!==dbRef)return;
   startCloudListener();
   if(!appStarted){appStarted=true;init();}
   else{renderLegend();renderTabs();render();renderStreak();}
@@ -772,18 +795,15 @@ function signIn() {
 
     const provider = new firebase.auth.GoogleAuthProvider();
 
-    auth.signInWithPopup(provider)
-        .then((result) => {
-            console.log("✅ Sign-in successful:", result.user);
-            // No UI changes here.
-            // onAuthStateChanged() will automatically continue the app.
-        })
+    return auth.signInWithPopup(provider)
         .catch((e) => {
-            console.error("❌ Firebase Sign-in Error");
-            console.error("Code:", e.code);
-            console.error("Message:", e.message);
-            console.error("Full Error:", e);
-
+            console.warn('Google sign-in did not complete', e.code);
+            const help={
+              'auth/popup-blocked':'Allow pop-ups for Scheduler, then try again.',
+              'auth/popup-closed-by-user':'Sign-in was closed. Tap Sign in with Google to retry.',
+              'auth/network-request-failed':'Reconnect to the internet and try again.',
+              'auth/unauthorized-domain':'This site is not authorized in Firebase Authentication.'
+            };
             /* Round 20: e.message is text from the auth service — it used to be
                written into innerHTML, so any markup in it became live DOM. Build
                the panel from text nodes instead, and drop the blocking alert():
@@ -795,7 +815,7 @@ function signIn() {
                 const body = document.createElement('div');
                 body.style.marginTop = '8px';
                 body.style.whiteSpace = 'pre-line';
-                body.textContent = 'Error code: ' + (e && e.code ? e.code : 'unknown') +
+                body.textContent = help[e.code] || 'Error code: ' + (e && e.code ? e.code : 'unknown') +
                     '\nMessage: ' + (e && e.message ? e.message : 'no details were returned');
                 errEl.appendChild(head);
                 errEl.appendChild(body);
@@ -816,13 +836,13 @@ function signOutUser(){
   if(!auth){toast('Not signed in.');return;}
   const who=(currentUser&&(currentUser.email||currentUser.displayName))
     ?escapeHtml(currentUser.email||currentUser.displayName):'this account';
-  const queued=Object.keys(pendingCloudWrites).filter(k=>k!=='updatedAt').length;
+  const queued=Object.keys({...sendingFields,...pendingCloudWrites}).filter(k=>k!=='updatedAt').length;
   const html=`<div class="qa-note" style="font-size:12.5px;line-height:1.6;">
       Sign out of <b>${who}</b> on this device?
     </div>
     <div class="qa-note" style="font-size:12.5px;line-height:1.6;margin-top:8px;">
       Nothing is deleted: your schedule stays in your Google account, and a copy stays on this device for the next time you sign in.
-      ${queued?`<br><b>${queued} change${queued===1?'':'s'} will be sent before signing out.</b>`:''}
+      ${queued?`<br><b>${queued} change${queued===1?'':'s'} may still be pending. Sign back in on this device to retry.</b>`:''}
     </div>
     <div class="ed-backup-row" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
       <button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>
@@ -867,7 +887,9 @@ function initFirebaseAuth(){
     if(user){
       startAppForUser(user);
     }else{
-      currentUser=null;dbRef=null;
+      currentUser=null;dbRef=null;awaitingServer=false;
+      clearTimeout(cloudWriteTimer);cloudWriteTimer=null;
+      pendingCloudWrites={};
       if(unsubscribeSnapshot){unsubscribeSnapshot();unsubscribeSnapshot=null;}
       if(overlay) overlay.style.display='flex';
       const chip=document.getElementById('auth-user-chip');

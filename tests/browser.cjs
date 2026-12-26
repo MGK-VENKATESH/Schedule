@@ -132,6 +132,32 @@ async function test(){
 
 
     await a.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+    await ctx.grantPermissions(['notifications'],{origin:url});
+    assert.deepEqual(await a.evaluate(async()=>{
+      const registration=await navigator.serviceWorker.ready;
+      const accepted=await sendTestNotification();
+      const alerts=await registration.getNotifications({tag:'sched-test'});
+      alerts.forEach(alert=>alert.close());
+      return [accepted,alerts.length];
+    }),[true,1]);
+    await a.addStyleTag({content:'*{transition:none!important;animation:none!important}'});
+    for(const width of [320,375,1440]){
+      await a.setViewportSize({width,height:900});
+      assert.deepEqual(await a.evaluate(()=>{
+        const failures=[];
+        for(const t of APPEARANCE_THEMES){
+          for(const mode of t.light?['dark','light']:[t.mode]){
+            setAppearance({theme:t.id,mode},false);
+            const hero=document.querySelector('.plan-hero');
+            const primary=getComputedStyle(hero.querySelector('.primary'));
+            const hex=v=>'#'+v.match(/\d+/g).slice(0,3).map(n=>Number(n).toString(16).padStart(2,'0')).join('');
+            if(hero.scrollWidth>hero.clientWidth+1||hero.getBoundingClientRect().right>innerWidth+1||
+              contrastRatio(hex(primary.color),hex(primary.backgroundColor))<4.5)failures.push(t.id);
+          }
+        }
+        return failures;
+      }),[]);
+    }
     await ctx.setOffline(true);await a.reload({waitUntil:'domcontentloaded'});
     assert.equal(await a.evaluate(()=>habits.length),2);
     assert.deepEqual(errors,[]);

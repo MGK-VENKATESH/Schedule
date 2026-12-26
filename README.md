@@ -1,6 +1,6 @@
 # SCHEDULER — setup notes
 
-[Read the r48 release guide](RELEASES.md) for the planner, study tools, calendar import limits and browser tests.
+[Read the r49 release guide](RELEASES.md) for the planner, study tools, calendar import limits and browser tests.
 
 The app is a single static page plus a few small assets. Open `index.html` (or
 serve the folder) and it runs immediately in **local-only mode**: everything is

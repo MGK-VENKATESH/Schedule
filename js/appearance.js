@@ -502,6 +502,28 @@ document.addEventListener('appearancechange', function(){
   }catch(e){}
 });
 
+// Resolve translucent custom colours before choosing a readable foreground.
+function planColors(palette,transparent){
+  function flatten(color,base){
+    const hex=appearanceHex(color);
+    if(hex)return hex;
+    const parts=String(color).match(/[0-9.]+/g)?.map(Number);
+    if(!parts||parts.length<3)return base;
+    const alpha=parts[3]??1;
+    return '#'+parts.slice(0,3).map((v,i)=>{
+      const bg=parseInt(base.slice(i*2+1,i*2+3),16);
+      return Math.round(Math.min(255,v)*alpha+bg*(1-alpha)).toString(16).padStart(2,'0');
+    }).join('');
+  }
+  const bg=flatten(palette.bg,'#08152e');
+  const surface=transparent?bg:flatten(palette.surface,bg);
+  const accent=flatten(palette.accent,surface);
+  const ink=back=>contrastRatio('#ffffff',back)>contrastRatio('#000000',back)?'#ffffff':'#000000';
+  const readable=back=>contrastRatio(flatten(palette.text,back),back)>=4.5?palette.text:ink(back);
+  return {'--plan-ink':readable(surface),'--plan-control-ink':readable(flatten(palette.panel,surface)),
+    '--plan-accent':accent,'--plan-action-ink':ink(accent),
+    '--plan-meter':contrastRatio(accent,surface)>=3?accent:readable(surface)};
+}
 function applyAppearance(){
   if(typeof document==='undefined'||!document.body) return;
   const s=appearanceState();
@@ -510,6 +532,7 @@ function applyAppearance(){
   const body=document.body;
 
   const varMap={
+    ...planColors(palette,['minimal','outlined'].includes(s.card.preset)),
     '--app-bg':palette.bg, '--app-bg-2':palette.bg2, '--app-surface':palette.surface,
     '--app-surface-2':palette.surface2, '--app-panel':palette.panel, '--app-text':palette.text,
     '--app-dim':palette.dim, '--app-border':palette.border, '--app-accent':palette.accent,

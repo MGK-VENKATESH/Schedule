@@ -6,12 +6,12 @@
   padding:16px;margin:10px 0;border-radius:16px;background:var(--app-surface,#0c1c37);
   border:1px solid color-mix(in srgb,currentColor 16%,transparent)
 }
-.plan-hero{background:linear-gradient(115deg,#26ddbc14,transparent 75%),var(--app-surface,#0c1c37)}
+.plan-hero{background:var(--app-surface,#0c1c37)}
 .plan-ui h2{font:700 21px/1.25 system-ui;margin:5px 0}
 .plan-ui h3{font:650 16px/1.4 system-ui;margin:14px 0 5px}
 .plan-ui p{margin:5px 0 10px}
 .plan-ui small{display:block;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;margin-top:12px}
-.plan-ui progress{accent-color:#26bb9d;flex:1;min-width:50px;max-width:260px;height:10px}
+.plan-ui progress{accent-color:var(--plan-meter);flex:1;min-width:50px;max-width:260px;height:10px}
 .plan-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:8px 0}
 .plan-ui label{display:grid;gap:4px;flex:1;min-width:105px;max-width:100%}
 .plan-ui button,.plan-ui input,.plan-ui select,#phone-nav button{
@@ -21,9 +21,9 @@
 }
 .plan-ui input,.plan-ui select{width:100%;font-size:16px}
 .plan-ui button,#phone-nav button,.qa-more summary{cursor:pointer}
-.plan-ui button:hover,.plan-ui button[aria-pressed=true]{border-color:#33c9ae;box-shadow:inset 0 0 0 1px #33c9ae}
-.plan-ui .primary,#phone-nav .primary{color:#042321;background:#63e5c9;border-color:transparent}
-.plan-ui :focus-visible,#phone-nav :focus-visible{outline:3px solid #e6af48;outline-offset:2px}
+.plan-ui button:hover,.plan-ui button[aria-pressed=true]{border-color:var(--plan-accent);box-shadow:inset 0 0 0 1px var(--plan-accent)}
+.plan-ui .primary,#phone-nav .primary{color:var(--plan-action-ink);background:var(--plan-accent);border-color:transparent}
+.plan-ui :focus-visible,#phone-nav :focus-visible{outline:3px solid currentColor;outline-offset:2px}
 .qa-more summary{padding:10px 0}
 .qa-more .qa-field{margin:10px 0}
 body:not(.day-tools) #tabs,body:not(.day-tools) #cat-filter-bar,body:not(.day-tools) #legend{display:none!important}
@@ -55,7 +55,7 @@ body:not(.day-tools) #tabs,body:not(.day-tools) #cat-filter-bar,body:not(.day-to
   .plan-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,35%);gap:16px;align-items:center;padding:20px}
   .plan-hero small{margin-top:0}
   .plan-hero h2{font-size:24px}
-  .plan-hero .plan-stats{order:2;margin:0;padding:12px 16px;border-left:1px solid #8ba7c350}
+  .plan-hero .plan-stats{order:2;margin:0;padding:12px 16px;border-left:1px solid var(--app-border)}
 }
 @media(max-width:480px){
   .plan-ui label:has(#pl-date),.plan-ui label:has(#pl-due){flex-basis:100%}
@@ -65,4 +65,38 @@ body:not(.day-tools) #tabs,body:not(.day-tools) #cat-filter-bar,body:not(.day-to
   #datebar .dbar-date-wrap{width:36px;min-width:36px;overflow:hidden}
   #datebar #dbar-date{min-width:0;width:36px;padding:5px;color:transparent;position:relative}
   #datebar #dbar-date::-webkit-calendar-picker-indicator{position:absolute;inset:0;margin:auto;opacity:1;width:19px;height:19px}
+}
+/* Same content order at every density. Theme surfaces and presets live in themes.css. */
+#today-summary,.plan-ui,#phone-nav{
+  font-family:var(--app-font);font-size:1rem;font-weight:var(--app-weight);
+  line-height:var(--app-leading);letter-spacing:var(--app-tracking)
+}
+#today-summary .plan-hero{color:var(--plan-ink);min-width:0}
+body[data-appearance="themed"]:not([data-card-preset="compact"]) .plan-hero{
+  padding:var(--app-card-pad);gap:var(--app-card-gap)
+}
+.plan-hero>div,.plan-hero strong{min-width:0;overflow-wrap:anywhere}
+.plan-ui h2,.plan-ui h3,.plan-ui small{
+  font-family:var(--app-font-head);line-height:1.35
+}
+.plan-ui h2{font-size:calc(1.35em * var(--app-heading-scale))}
+.plan-ui small{font-size:.78em;letter-spacing:calc(1px + var(--app-tracking))}
+.plan-ui :is(button,input,select),#phone-nav button{
+  font-family:var(--app-font);border-radius:var(--app-radius-sm);border-color:var(--app-border);
+  color:var(--plan-control-ink);overflow-wrap:anywhere
+}
+.plan-ui button{font-size:.94em;letter-spacing:var(--app-tracking);white-space:normal}
+.plan-ui button.primary,#phone-nav button.primary{
+  background:var(--plan-accent);color:var(--plan-action-ink);border-color:transparent
+}
+.plan-ui button:hover,.plan-ui button[aria-pressed=true]{border-color:var(--plan-accent)}
+.plan-hero progress{
+  appearance:none;border:0;border-radius:999px;overflow:hidden;height:6px;
+  background:color-mix(in srgb,var(--plan-ink) 15%,transparent)
+}
+.plan-hero progress::-webkit-progress-bar{background:transparent}
+.plan-hero progress::-webkit-progress-value{background:var(--plan-meter);border-radius:999px}
+.plan-hero progress::-moz-progress-bar{background:var(--plan-meter);border-radius:999px}
+@media(min-width:900px){
+  .plan-hero{grid-template-columns:minmax(0,1fr) minmax(0,35%)}
 }

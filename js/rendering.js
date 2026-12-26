@@ -2316,16 +2316,11 @@ function toggleDashboardSection(id){
   const hidden=prefs.hiddenSections.includes(id);
   setPref({hiddenSections:hidden?prefs.hiddenSections.filter(x=>x!==id):prefs.hiddenSections.concat([id])});
 }
-function setRemindersMaster(on){
+async function setRemindersMaster(on){
+  if(on&&!await allowNotifications())return false;
   prefs.reminders=!!on;savePrefs();
-  if(on){
-    if(!('Notification' in window)){toast('This browser has no notification support. Reminders stay off.');prefs.reminders=false;savePrefs();}
-    else if(Notification.permission==='default'){
-      Notification.requestPermission().then(p=>{if(p!=='granted'){prefs.reminders=false;savePrefs();toast('Permission not granted — reminders stay off.');}else toast('Reminders on.');renderEditorSection();});
-    }else if(Notification.permission==='denied'){toast('Notifications are blocked for this site in the browser settings.');prefs.reminders=false;savePrefs();}
-    else toast('Reminders on.');
-  }else toast('Reminders off.');
-  renderEditorSection();
+  if(on)checkReminders();
+  return true;
 }
 function setQuiet(patch){
   prefs.quiet=Object.assign({},prefs.quiet,patch);

@@ -464,6 +464,7 @@ function normalizeDayTasks(raw){
       if(Array.isArray(t.dep)) task.dep=normalizeDepRefs(t.dep);
       if(t.priority && ['High','Normal','Low'].includes(t.priority)) task.priority=t.priority;
       if(isDayKey(t.deadline)) task.deadline=t.deadline;
+      if(typeof t.gcal==='string') task.gcal=t.gcal.slice(0,200);
       if(typeof t.icsId==="string") task.icsId=t.icsId.slice(0,650);
       /* Optional round-8 fields — validated, and never dropped on reload. */
       if(typeof t.notes==='string'&&t.notes.trim()) task.notes=t.notes.slice(0,2000);

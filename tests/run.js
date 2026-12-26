@@ -1994,7 +1994,7 @@ ok(/if\(typeof appStarted!=='undefined' && !appStarted\)\{ appStarted=true; init
 const RULES = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
 ok(/function knownFields\(\)/.test(RULES), 'the rules whitelist the fields the app actually syncs');
 ok(/affectedKeys\(\)\.hasOnly\(knownFields\(\)\)/.test(RULES), 'updates are validated as a diff, so legacy fields are not broken');
-ok(/request\.resource\.size < 900 \* 1024/.test(RULES), 'and a document cannot be written past a sane size');
+ok(RULES.includes("'createdAt'") && RULES.includes('validDashboard()') && !RULES.includes('request.resource.size'), 'the first write and update use supported rule fields');
 /* colour scheme */
 ok(/color-scheme" content="dark"/.test(fs.readFileSync(path.join(ROOT,'index.html'),'utf8')), 'the page declares a dark colour scheme to the browser');
 ok(/html\{scroll-behavior:smooth;color-scheme:dark;background:var\(--app-bg/.test(CSS_TEXT), 'and so does the stylesheet — on html as well as body');

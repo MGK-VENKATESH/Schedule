@@ -856,13 +856,13 @@ function stSetFocusSound(on){
 
 function stNotifications(){
   const sup = reminderSupport();
-  const waiting = Object.keys(reminders).filter(function(k){ return reminders[k] && !reminders[k].sent; }).length;
+  const waiting = Object.keys(reminders).filter(function(k){ return reminders[k] && !reminders[k].sent && !remindedHere(k,reminders[k]) && k.slice(0,10)>=todayK; }).length;
   return stGroup('Reminders',
       stSwitch('rem-on','Task reminders', prefs.reminders, 'stSetReminders',
-        'A reminder fires about five minutes before a task starts, only for tasks you turned it on for, through the browser\'s notification system. A task is never marked reminded unless the notification was actually created.')
+        'A reminder fires about five minutes before a task starts, only for tasks you turned it on for, through the browser\'s notification system. Keep Scheduler running. A suspended or closed app cannot schedule alerts. Allow notifications separately on each device.')
       + stRow('rem-permission','Browser permission', 'What the browser currently reports.',
         '<span class="st-static">' + stEsc(sup.text) + '</span>')
-      + stRow('rem-test','Send a test notification','The only honest way to know reminders will reach you on this device.',
+      + stRow('rem-test','Send a test notification','Check delivery on this device. On iPhone or iPad, open Scheduler from the Home Screen before enabling notifications.',
         '<button class="st-btn" type="button" onclick="sendTestNotification()">Send a test</button>')
       + stRow('rem-waiting','Waiting on tasks','Reminders scheduled but not yet fired.',
         '<span class="st-static">' + waiting + '</span>')
@@ -884,9 +884,10 @@ function stQuietSummary(){
   if(q.from === q.to) return 'No quiet window (from and to are the same)';
   return 'Quiet from ' + q.from + ' to ' + q.to + (q.from > q.to ? ' (crosses midnight)' : '');
 }
-function stSetReminders(on){
-  setRemindersMaster(!!on);
+async function stSetReminders(on){
+  const saved=await setRemindersMaster(!!on);
   if(document.getElementById('st-shell')) stRepaint();
+  if(!saved)return;
   notifySettings('notifications');
   stConfirm('Task reminders ' + (on ? 'on' : 'off') + '. Saved.');
 }

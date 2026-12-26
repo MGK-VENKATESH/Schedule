@@ -188,6 +188,7 @@ body[data-appearance="themed"] button {
     color var(--app-btn-dur) ease, transform var(--app-btn-dur-fast) ease;
 }
 body[data-appearance="themed"] .glass,
+body[data-appearance="themed"] .plan-hero,
 body[data-appearance="themed"] .bl,
 body[data-appearance="themed"] .stat,
 body[data-appearance="themed"] .insight-card {
@@ -222,6 +223,7 @@ body[data-appearance="themed"] .clock {
 
 /* ── surfaces ─────────────────────────────────────────────────────────── */
 body[data-appearance="themed"] .glass,
+body[data-appearance="themed"] .plan-hero,
 body[data-appearance="themed"] .bl,
 body[data-appearance="themed"] .stat,
 body[data-appearance="themed"] .tip,
@@ -412,6 +414,7 @@ body[data-appearance="themed"] .now-badge {
 /* ── blur is never resurrected on touch ───────────────────────────────── */
 @media (hover: hover) and (pointer: fine) {
   body[data-appearance="themed"][data-app-glass="on"] .glass,
+  body[data-appearance="themed"][data-app-glass="on"] .plan-hero,
   body[data-appearance="themed"][data-app-glass="on"] .bl,
   body[data-appearance="themed"][data-app-glass="on"] .stat,
   body[data-appearance="themed"][data-app-glass="on"] .header,
@@ -422,12 +425,14 @@ body[data-appearance="themed"] .now-badge {
 }
 
 /* ── card presets ─────────────────────────────────────────────────────── */
+body[data-appearance="themed"][data-card-preset="flat"] .plan-hero,
 body[data-appearance="themed"][data-card-preset="flat"] .bl,
 body[data-appearance="themed"][data-card-preset="flat"] .stat,
 body[data-appearance="themed"][data-card-preset="flat"] .insight-card {
   box-shadow: none !important;
 }
 
+body[data-appearance="themed"][data-card-preset="minimal"] .plan-hero,
 body[data-appearance="themed"][data-card-preset="minimal"] .bl,
 body[data-appearance="themed"][data-card-preset="minimal"] .stat,
 body[data-appearance="themed"][data-card-preset="minimal"] .insight-card {
@@ -438,6 +443,7 @@ body[data-appearance="themed"][data-card-preset="minimal"] .insight-card {
   box-shadow: none !important;
 }
 
+body[data-appearance="themed"][data-card-preset="outlined"] .plan-hero,
 body[data-appearance="themed"][data-card-preset="outlined"] .bl,
 body[data-appearance="themed"][data-card-preset="outlined"] .stat,
 body[data-appearance="themed"][data-card-preset="outlined"] .insight-card {
@@ -446,12 +452,14 @@ body[data-appearance="themed"][data-card-preset="outlined"] .insight-card {
   box-shadow: none !important;
 }
 
+body[data-appearance="themed"][data-card-preset="elevated"] .plan-hero,
 body[data-appearance="themed"][data-card-preset="elevated"] .bl,
 body[data-appearance="themed"][data-card-preset="elevated"] .stat,
 body[data-appearance="themed"][data-card-preset="elevated"] .insight-card {
   box-shadow: 0 10px 28px var(--app-shadow), 0 2px 6px var(--app-shadow) !important;
 }
 
+body[data-appearance="themed"][data-card-preset="neumorphic"] .plan-hero,
 body[data-appearance="themed"][data-card-preset="neumorphic"] .bl,
 body[data-appearance="themed"][data-card-preset="neumorphic"] .stat,
 body[data-appearance="themed"][data-card-preset="neumorphic"] .insight-card {
@@ -459,6 +467,7 @@ body[data-appearance="themed"][data-card-preset="neumorphic"] .insight-card {
               6px 6px 16px var(--app-shadow) !important;
 }
 
+body[data-appearance="themed"][data-card-preset="gradient"] .plan-hero,
 body[data-appearance="themed"][data-card-preset="gradient"] .bl,
 body[data-appearance="themed"][data-card-preset="gradient"] .stat,
 body[data-appearance="themed"][data-card-preset="gradient"] .insight-card {
@@ -467,6 +476,7 @@ body[data-appearance="themed"][data-card-preset="gradient"] .insight-card {
     color-mix(in srgb, var(--app-accent-2) 14%, var(--app-surface))) !important;
 }
 
+body[data-appearance="themed"][data-card-preset="compact"] .plan-hero { padding: 8px 10px; }
 body[data-appearance="themed"][data-card-preset="compact"] .bl { padding: 8px 10px; }
 body[data-appearance="themed"][data-card-preset="compact"] .stats,
 body[data-appearance="themed"][data-card-preset="compact"] .insight-grid { gap: 6px; }

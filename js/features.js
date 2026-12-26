@@ -78,7 +78,7 @@ function inQuietHours(){
   const toMin=v=>{const p=String(v||'').split(':');const h=+p[0],m=+p[1];return (isFinite(h)&&isFinite(m))?h*60+m:null;};
   const a=toMin(prefs.quiet.from), b=toMin(prefs.quiet.to);
   if(a===null||b===null) return false;
-  const n=now.getHours()*60+now.getMinutes();
+  const clock=new Date(),n=clock.getHours()*60+clock.getMinutes();
   return a<=b?(n>=a&&n<b):(n>=a||n<b);
 }
 function reminderSupport(){
@@ -100,44 +100,45 @@ function reminderSupport(){
 /* A reminder you cannot test is a reminder you cannot trust. This asks for
    permission if it has not been asked yet, then raises one real notification
    through the same path a task reminder uses. */
-function sendTestNotification(){
+async function allowNotifications(){
   const support=reminderSupport();
-  if(support.state==='unsupported'){
-    toast('This browser has no notification support.', null, null, {type:'warn'});
+  if(support.state==='granted') return true;
+  if(support.state==='ask'){
+    try{
+      if(await Notification.requestPermission()==='granted')return true;
+    }catch(e){console.warn('Permission request failed',e);}
+    toast('Notifications were not enabled. Check this browser’s site permissions.');
+  }else toast(support.text);
+  return false;
+}
+async function sendTestNotification(){
+  const enabled=await allowNotifications();
+  if(document.getElementById('st-shell')) stRepaint();
+  if(!enabled)return false;
+  try{
+    await showReminderNotification('Scheduler reminder test',{
+      body:'Test from Scheduler on this device.',tag:'sched-test',icon:'icon.svg',data:{url:'./index.html'}
+    });
+    toast('Browser accepted the test. Check your notification center.');
+    return true;
+  }catch(e){
+    toast('Test failed. Check notification settings and reload the app online.',null,null,{type:'warn'});
     return false;
   }
-  const fire=()=>{
-    const ok=notifyViaServiceWorker('Scheduler reminder test', {body:'If you can read this, reminders will reach you.', tag:'sched-test'});
-    toast(ok?'Test notification sent.':'The browser accepted the request but raised nothing — check that notifications are allowed for this site.',
-      null, null, {type: ok?'success':'warn'});
-    if(typeof renderSettingsPage==='function') renderSettingsPage();
-    return ok;
-  };
-  if(support.state==='ask' && 'Notification' in window){
-    Notification.requestPermission().then(function(p){
-      if(p==='granted') fire();
-      else toast('Permission not granted — reminders cannot fire.', null, null, {type:'warn'});
-      if(typeof renderSettingsPage==='function') renderSettingsPage();
-    });
-    return true;
-  }
-  return fire();
 }
 
-function notifyViaServiceWorker(title,opts){
-  return new Promise(function(resolve,reject){
-    try{
-      if(!('serviceWorker' in navigator)||!navigator.serviceWorker||!navigator.serviceWorker.ready){
-        reject(new Error('no service worker'));return;
-      }
-      const timer=setTimeout(function(){ reject(new Error('service worker not ready')); },2500);
-      navigator.serviceWorker.ready.then(function(reg){
-        clearTimeout(timer);
-        if(!reg||typeof reg.showNotification!=='function'){ reject(new Error('showNotification unavailable')); return; }
-        Promise.resolve(reg.showNotification(title,opts)).then(function(){ resolve('service-worker'); },function(e){ reject(e); });
-      },function(e){ clearTimeout(timer); reject(e); });
-    }catch(e){ reject(e); }
-  });
+async function notifyViaServiceWorker(title,opts){
+  if(!navigator.serviceWorker?.ready) throw new Error('no service worker');
+  let timer;
+  try{
+    const timeout=new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error('service worker not ready')),5000);
+    });
+    const reg=await Promise.race([navigator.serviceWorker.ready,timeout]);
+    if(!reg?.showNotification)throw new Error('showNotification unavailable');
+    await reg.showNotification(title,opts);
+    return 'service-worker';
+  }finally{clearTimeout(timer);}
 }
 function showReminderNotification(title,opts){
   return notifyViaServiceWorker(title,opts).catch(function(){
@@ -146,41 +147,44 @@ function showReminderNotification(title,opts){
     return 'window';
   });
 }
+// Delivery belongs to this installation. A successful desktop notification
+// must never dismiss the same reminder on a phone via Firestore.
+const reminderInFlight=new Set();
+function reminderLog(){
+  try{const rows=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');return Array.isArray(rows)?rows:[];}
+  catch(e){return [];}
+}
+function remindedHere(k,rec){
+  return reminderLog().some(x=>x?.k===k&&(x.armed||0)===(rec.armed||0));
+}
 function checkReminders(){
-  if(!prefs.reminders) return;
+  if(!prefs.reminders||inQuietHours()||document.getElementById('auth-overlay')?.style.display==='flex')return;
+  if(!window.Notification)return;
   if(typeof Notification==='undefined'||Notification.permission!=='granted') return;
-  if(inQuietHours()) return;
-  const g=baseGroupForDate(todayK);
-  getDayItems(todayK,g).forEach(it=>{
-    const k=reminderKey(todayK,it.key);
-    const rec=reminders[k];
-    if(!rec||rec.sent) return;
-    if((store[todayK]||{})[it.key]===true) return;
-    /* Round 46: NaN does not equal null — a malformed time used to pass this
-       check and made the reminder fire at any hour of the day. */
-    const start=toMinutes(it.b.s);
-    if(!isFinite(start)) return;
-    const n=now.getHours()*60+now.getMinutes();
-    if(n<start-5||n>start+45) return;
-    const title=it.b.ti;
-    const body='Starts '+fmtTime(it.b.s)+(it.b.d?' · '+it.b.d:'');
-    let done=false;
-    const settle=function(){
-      if(done) return;
-      done=true;
-      rec.sent=Date.now();saveReminders();
-      try{
-        const log=JSON.parse(localStorage.getItem(REMINDER_LOG_KEY)||'[]');
-        log.unshift({k,at:new Date().toISOString()});
-        lsSet(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,30)));
-      }catch(e){}
-    };
-    showReminderNotification(title,{body:body,tag:'sched-'+k,icon:'icon.svg',badge:'icon.svg',data:{url:'./index.html'}})
-      .then(settle)
-      .catch(function(e){ console.warn('notification failed',e); });
-  });
+  const clock=new Date(),day=todayKey(clock);
+  for(const date of [dayKeyShift(day,-1),day,dayKeyShift(day,1)]){
+    for(const it of getDayItems(date)){
+      const k=reminderKey(date,it.key),rec=reminders[k];
+      if(!rec||rec.sent||reminderInFlight.has(k)||remindedHere(k,rec))continue;
+      if(store[date]?.[it.key]===true||isSkipped(date,it.key)||!it.b.s)continue;
+      const start=startMomentFor(date,it.b),end=endMomentFor(date,it.b);
+      if(!start||!end||end<=clock||clock<+start-300000||clock>+start+2700000)continue;
+      const body='Starts '+fmtTime(it.b.s)+(it.b.d?' · '+it.b.d:'');
+      reminderInFlight.add(k);
+      showReminderNotification(it.b.ti,{body,tag:'sched-'+k,icon:'icon.svg',badge:'icon.svg',data:{url:'./index.html'}})
+        .then(()=>{
+          const log=reminderLog();
+          log.unshift({k,armed:rec.armed||0,at:new Date().toISOString()});
+          lsSet(REMINDER_LOG_KEY,JSON.stringify(log.slice(0,250)));
+        })
+        .catch(e=>console.warn('Notification failed',e))
+        .finally(()=>reminderInFlight.delete(k));
+    }
+  }
 }
 setInterval(checkReminders,30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkReminders();});
+window.addEventListener('pageshow',()=>setTimeout(checkReminders,1000));
 
 /* ── focus mode ──────────────────────────────────────────────── */
 let focusState=null;
@@ -876,6 +880,7 @@ function describeSync(){
   if(!navigator.onLine) return {state:'offline',label:n?('Offline · '+n+' queued'):'Offline · local only'};
   if(flushInFlight) return {state:"syncing",label:"Syncing…"};
   if(syncMeta.error) return {state:'err',label:'Sync issue — retry'};
+  if(dbRef&&awaitingServer)return {state:'offline',label:'Waiting for server'};
   if(!dbRef) return {state:'offline',label:n?('Local only · '+n+' queued'):'Local only'};
   if(n){
     /* “Syncing…” only while a write really is on its way (in flight or on the
@@ -902,8 +907,12 @@ function refreshSyncChip(){
 function retrySyncNow(){
   if(!dbRef){toast('Cloud sync is off — sign in first. Local data is safe.');return;}
   if(!navigator.onLine){toast('Still offline. Changes stay queued and save locally.');refreshSyncChip();return;}
+  if(flushInFlight)return;
+  if(currentUser&&syncMeta.error&&!Object.keys(pendingCloudWrites).length){
+    syncMeta.error=null;saveSyncMeta();
+    return startAppForUser(currentUser);
+  }
   syncMeta.error=null;saveSyncMeta();
-  if(flushInFlight) return;
   pendingCloudWrites={...loadPendingWrites(),...pendingCloudWrites};
   flushCloudWrites();
   toast('Retrying sync…');
@@ -2261,23 +2270,14 @@ let reminders=loadReminders();
 function saveReminders(){try{lsSet(REMINDERS_KEY,JSON.stringify(reminders));}catch(e){}cloudSyncField('reminders',reminders);}
 function reminderKey(dateKey,key){return dateKey+'#'+key;}
 function reminderOn(dateKey,key){return !!reminders[reminderKey(dateKey,key)];}
-function toggleReminder(dateKey,key){
-  if(!('Notification' in window)){
-    toast('This browser cannot show reminders. Everything else still works.');
-    return;
-  }
+async function toggleReminder(dateKey,key){
   const k=reminderKey(dateKey,key);
   if(reminders[k]){delete reminders[k];saveReminders();render();return;}
-  if(Notification.permission==='default'){
-    Notification.requestPermission().then(p=>{
-      if(p==='granted'){reminders[k]={on:true};saveReminders();render();toast('Reminder set for this task.');}
-      else{toast('Notifications were not allowed — the reminder was not saved.');}
-    }).catch(()=>toast('Notifications could not be enabled in this browser.'));
-    return;
-  }
-  if(Notification.permission==='denied'){toast('Notifications are blocked for this site. Enable them in the browser settings.');return;}
-  reminders[k]={on:true};saveReminders();render();
-  toast('Reminder set for this task.');
+  if(!await allowNotifications())return;
+  if(!prefs.reminders){prefs.reminders=true;savePrefs();}
+  reminders[k]={on:true,armed:Date.now()};saveReminders();render();
+  toast('Reminder set. Keep Scheduler running for alerts.');
+  checkReminders();
 }
 
 /* ── carry-forward for missed tasks ──────────────────────────── */

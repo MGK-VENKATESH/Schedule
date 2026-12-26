@@ -1,4 +1,16 @@
-# Scheduler r48
+# Scheduler r49
+
+## Sync, reminders and themes
+
+Day Overview uses the selected card style, fonts, texture and accent. Browser tests cover 28 presets including their additional light variants. The desktop layout retains progress on the right and stacks on narrow screens.
+
+In Settings → Notifications, use Send a test on each device. A successful response means the browser accepted the notification. OS alerts still depend on device settings. Task reminders run while Scheduler is active. This release has no background push service. On iPhone or iPad, launch from the Home Screen before requesting permission. Delivery history is local so a desktop alert does not dismiss a phone reminder.
+
+The app distinguishes cached data from server confirmation and restores calendar links during sync. The repository rules now accept the account creation fields and validate supported data types. Hosting updates do not publish Firestore rules.
+
+To test with a fresh isolated Firebase emulator, run `firebase emulators:exec --project demo-scheduler --only auth,firestore "npm run test:firebase"` after installing dependencies and a compatible Firebase CLI, Java and Chrome. The browser loads Firebase client scripts and uses test accounts on loopback ports only.
+
+## Scheduler r48
 
 This build includes the four releases on top of r47. Open index.html for a local preview, or serve the directory with `npm start` and open http://localhost:8000 to test the offline service worker. A local preview has its own storage. Before migrating, export your existing data from Settings → Data & Backup. Only restore a backup where you intend to replace the current schedule.
 

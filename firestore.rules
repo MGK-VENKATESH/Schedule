@@ -32,7 +32,7 @@ service cloud.firestore {
         'schedule', 'dayGroups', 'categories', 'dayTasks', 'completion',
         'quote', 'scoreArchive', 'streakRecords', 'freezes', 'historyMeta',
         'ticksPacked', 'pins', 'reminders', 'checkStates', 'skipped',
-        'lateMarks', 'templates', 'prefs', 'focusLog', 'syncMeta', 'updatedAt',
+        'calendarLinks', 'lateMarks', 'templates', 'prefs', 'focusLog', 'syncMeta', 'createdAt', 'updatedAt',
         // Milestone 3b — the habit tracker is its own store.
         'habits',
         // Milestone 4 — the daily journal.
@@ -40,10 +40,21 @@ service cloud.firestore {
       ];
     }
 
-    // Hard ceiling well under Firestore's 1 MiB document limit; the client
-    // throttles itself far below this (CLOUD_DOC_SOFT_MAX).
-    function smallEnough() {
-      return request.resource.size < 900 * 1024;
+    // Rules expose field values, not the serialized document size.
+    // Firestore enforces its document limit. The app also checks bytes before flushing.
+    function validDashboard() {
+      let data = request.resource.data;
+      return data.get('schedule', {}) is map
+        && data.get('dayTasks', {}) is map
+        && data.get('completion', {}) is map
+        && data.get('prefs', {}) is map
+        && data.get('journal', {}) is map
+        && data.get('calendarLinks', {}) is map
+        && data.get('habits', []) is list
+        && data.get('habits', []).size() <= 30
+        && data.get('reminders', {}) is map
+        && data.get('updatedAt', request.time) is timestamp
+        && data.get('createdAt', request.time) is timestamp;
     }
 
     match /dashboards/{userId} {
@@ -52,12 +63,12 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(knownFields())
-        && smallEnough();
+        && validDashboard();
 
       allow update: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(knownFields())
-        && smallEnough();
+        && validDashboard();
 
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
