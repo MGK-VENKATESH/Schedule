@@ -205,3 +205,50 @@
   .skip-link{ transition:none; }
   .nl-dot{ box-shadow:none; }
 }
+
+/* ── the day overview card, rebuilt after review (r50) ───────────────────────
+   Every block counts, so the bar can no longer say 50% above five rows. The
+   card is one row: what is happening now on the left, how the day is going on
+   the right, and at most three actions plus an overflow.
+   Scoped with #today-summary because planning.css loads after this file. */
+#today-summary .po-hero{display:block}
+#today-summary .po-main{min-width:0}
+#today-summary .po-label{display:flex;align-items:center;gap:7px;margin:2px 0 0;text-transform:uppercase;
+  letter-spacing:1.4px;font-weight:700;font-size:.75em;opacity:.85}
+#today-summary .po-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--po-cat,var(--plan-accent))}
+/* the h2 is the one big thing in the card; the old one was a count */
+#today-summary .po-main h2{margin:4px 0 2px;font-size:1.4em;line-height:1.22}
+#today-summary .po-sub{margin:3px 0 0;font-size:.92em;opacity:.85}
+#today-summary .po-tomorrow{margin-top:10px;padding-top:9px;border-top:1px dashed color-mix(in srgb,currentColor 22%,transparent);opacity:.75;font-size:.88em}
+#today-summary .po-actions{margin-top:12px}
+#today-summary .po-bar{height:8px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,currentColor 15%,transparent)}
+#today-summary .po-bar>span{display:block;height:100%;border-radius:999px;background:var(--plan-meter);transition:width .25s ease}
+#today-summary .po-bar[data-pace="ahead"]>span{background:#4fc98a}
+#today-summary .po-bar[data-pace="behind"]>span{background:#f0a13a}
+#today-summary .po-side{display:grid;gap:5px;margin:14px 0 0}
+#today-summary .po-side strong{font-weight:600}
+#today-summary .po-side strong b{font-size:1.3em;font-weight:700}
+#today-summary .po-side small{margin:0;text-transform:none;letter-spacing:0;font-weight:500;font-size:.8em;opacity:.8}
+#today-summary .po-side .po-pace{opacity:1;font-weight:600}
+#today-summary .po-more{position:relative}
+#today-summary .po-more>summary{list-style:none;cursor:pointer;min-height:40px;padding:9px 13px;display:grid;place-items:center;
+  border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:10px;background:var(--app-panel,#08152e)}
+#today-summary .po-more>summary::-webkit-details-marker{display:none}
+#today-summary .po-more>summary::marker{content:""}
+#today-summary .po-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;display:grid;gap:4px;min-width:196px;padding:6px;
+  border-radius:12px;background:var(--app-panel,#08152e);border:1px solid var(--app-border,#8ba7c355);
+  box-shadow:0 14px 34px #000a}
+#today-summary .po-menu button{width:100%;text-align:left;white-space:normal}
+@media(min-width:900px){
+  #today-summary .po-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,32%);gap:18px;align-items:center}
+  #today-summary .po-side{margin:0;padding-left:18px;border-left:1px solid color-mix(in srgb,currentColor 14%,transparent)}
+}
+@media(max-width:560px){
+  #today-summary .po-main h2{font-size:1.2em}
+  #today-summary .po-actions{gap:6px}
+  #today-summary .po-actions>button,#today-summary .po-actions>.po-more{flex:1 1 auto}
+  #today-summary .po-menu{right:auto;left:0;min-width:min(240px,86vw)}
+}
+@media(prefers-reduced-motion:reduce){
+  #today-summary .po-bar>span{transition:none}
+}

@@ -4395,6 +4395,68 @@ eq(ev(w, `document.getElementById('today-summary').hidden`), false, '“show all
 eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors');
 
 
+section('DF. The overview counts every block, and says whose clock it is on (r50)');
+mount();
+ev(w, `(function(){
+  dayTasks={};
+  dayGroups['Mon']=[0,1,2,3,4,5,6];
+  DAY_TYPE=buildDayTypeMap(dayGroups);
+  D['Mon'].blocks=[
+    {id:'o1',s:'08:00',e:'09:00',ti:'Tracked done',c:'study'},
+    {id:'o2',s:'09:00',e:'10:00',ti:'Tracked missed',c:'study'},
+    {id:'o3',s:'10:00',e:'11:00',ti:'Untracked now',c:'life'},
+    {id:'o4',s:'20:00',e:'21:00',ti:'Evening',c:'study'}
+  ];
+  setViewDate(todayK); setDashView('day'); nowMin=630; store[todayK]={}; render();
+  const items=getDayItems(todayK,'Mon');
+  store[todayK][String(items[0].key)]=true;
+  addTaskTime(todayK,String(items[2].key),45);
+  render();
+})()`);
+ok(ev(w, `document.querySelector('#today-summary .po-side strong').textContent.includes('1 of 4 done')`), 'every block counts, including the untracked one (it says 1 of 4, not 1 of 3 or 1 of 2)');
+eq(ev(w, `document.querySelector('#today-summary .po-side strong b').textContent`), '25%', 'and the percentage follows the same count');
+eq(ev(w, `document.querySelector('#today-summary .po-label').textContent.trim()`), 'Right now', 'the running block is labelled “Right now”');
+eq(ev(w, `document.querySelector('#today-summary h2').textContent`), 'Untracked now', 'and it is the headline, not a count');
+ok(ev(w, `document.querySelector('#today-summary .po-sub').textContent.includes('min left')`), 'with the time left in it');
+ok(ev(w, `document.querySelector('#today-summary .po-sub').textContent.includes('then') && document.querySelector('#today-summary .po-sub').textContent.includes('Evening')`), 'and the task after it, which the old card never showed while something was running');
+ok(ev(w, `document.querySelector('#today-summary .po-minutes').textContent.includes('45m logged')`), 'the minutes include the manual time log');
+eq(ev(w, `document.querySelector('#today-summary .po-pace').textContent`), '1 behind the clock', 'the card says whether the day is ahead of the clock or behind it');
+eq(ev(w, `document.querySelector('#today-summary .po-bar').dataset.pace`), 'behind', 'and the bar is coloured by that');
+ok(ev(w, `document.querySelector('#today-summary .po-dot')`), 'the featured task carries its category colour');
+eq(ev(w, `Array.from(document.querySelectorAll('#today-summary .po-actions > button')).map(b=>b.textContent.trim()).filter(t=>t==='Study'||t==='Review').length`), 0, 'Study and Review are no longer loose buttons in the card');
+eq(ev(w, `Array.from(document.querySelectorAll('#today-summary .po-menu button')).map(b=>b.textContent.trim()).filter(t=>t==='Study'||t==='Review').length`), 2, 'they live in the overflow instead');
+ok(ev(w, `document.querySelector('#today-summary .po-menu button').closest('details').className.includes('po-more')`), 'which is a details menu, so it needs no JavaScript to open');
+ok(ev(w, `document.querySelector('#today-summary .po-actions').textContent.includes('Plan day')`), 'Plan day is still one click away');
+ok(ev(w, `document.querySelector('#today-summary .po-actions').textContent.includes('Replan')`), 'and so is replanning the missed block');
+ok(ev(w, `document.querySelector('#today-summary .po-tracked').textContent.includes('of 3 in categories you track')`), 'when the tracked set differs it says so, instead of silently changing the maths');
+eq(ev(w, `document.querySelectorAll('#today-summary .plan-hero').length`), 1, 'still one hero, still one card');
+
+/* all done: a sentence, not a percentage */
+ev(w, `(function(){
+  getDayItems(todayK,'Mon').forEach(x=>{store[todayK][String(x.key)]=true;});
+  render();
+})()`);
+eq(ev(w, `document.querySelector('#today-summary h2').textContent`), 'All done for today', 'a finished day says so in words');
+eq(ev(w, `document.querySelector('#today-summary .po-label').textContent.trim()`), 'Today', 'and the label stops claiming “Right now”');
+ok(ev(w, `!!document.querySelector('#today-summary .po-tomorrow') && document.querySelector('#today-summary .po-tomorrow').textContent.includes('Next up · Tomorrow')`), 'only then does tomorrow appear, under a divider');
+
+/* empty state without jargon */
+ev(w, `(function(){ D['Mon'].blocks=[]; store[todayK]={}; render(); })()`);
+eq(ev(w, `document.querySelector('#today-summary h2').textContent`), 'Nothing scheduled for this day', 'an empty day is not called “No tracked tasks”');
+ok(ev(w, `document.querySelector('#today-summary .po-sub').textContent.length > 10`), 'and the card suggests what to do about it');
+eq(ev(w, `document.querySelector('#today-summary .po-side strong').textContent.includes('0 of 0 done')`), true, 'with an honest zero rather than a divide by zero');
+
+/* a future date has no pace, because the clock is not there yet */
+ev(w, `(function(){
+  D['Mon'].blocks=[{id:'f1',s:'09:00',e:'10:00',ti:'Later',c:'study'}];
+  setViewDate(dayKeyShift(todayK,2)); render();
+})()`);
+eq(ev(w, `!!document.querySelector('#today-summary .po-pace')`), false, 'a future day shows no pace line');
+eq(ev(w, `document.querySelector('#today-summary .po-label').textContent.trim()`), 'Up next', 'but still names what is next');
+eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors');
+ev(w, `nowMin=now.getHours()*60+now.getMinutes()`);
+
+
 report();
 })();
 
