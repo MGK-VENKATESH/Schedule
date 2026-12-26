@@ -234,6 +234,13 @@
 #today-summary .po-side strong b{font-size:1.3em;font-weight:700}
 #today-summary .po-side small{margin:0;text-transform:none;letter-spacing:0;font-weight:500;font-size:.8em;opacity:.8}
 #today-summary .po-side .po-pace{opacity:1;font-weight:600}
+/* The themed card presets put a backdrop-filter on .plan-hero, which makes it a
+   stacking context: the ⋯ menu then lived inside that context and every task row
+   (later in the document) painted over it. Lifting the card only while a menu is
+   open keeps everything else exactly where it was. */
+#today-summary{position:relative}
+#today-summary:has(.po-more[open]),
+#today-summary.po-open{z-index:40}
 #today-summary .po-more{position:relative}
 #today-summary .po-more>summary{list-style:none;cursor:pointer;min-height:40px;padding:9px 13px;display:grid;place-items:center;
   border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:10px;background:var(--app-panel,#08152e)}

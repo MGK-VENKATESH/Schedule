@@ -118,7 +118,7 @@ function renderTodaySummary(items){
   const overflow=[
     typeof openStudy==='function'?`<button type="button" onclick="openStudy()">Study</button>`:'',
     typeof planReview==='function'?`<button type="button" onclick="planReview()">Review</button>`:'',
-    `<button type="button" aria-pressed="${document.body.classList.contains('day-tools')}" onclick="document.body.classList.toggle('day-tools');render()">Day tabs &amp; filters</button>`,
+    `<button type="button" aria-pressed="${!!prefs.dayTools}" onclick="toggleDayTools()">Day tabs &amp; filters</button>`,
     `<button type="button" onclick="openCardPicker()">Customise cards</button>`
   ].filter(Boolean).join('');
 
@@ -144,4 +144,8 @@ function renderTodaySummary(items){
         ${trackedTasks.length!==tasks.length?`<small class="po-tracked">${trackedDone} of ${trackedTasks.length} in categories you track</small>`:''}
       </div>
     </div>`);
+  /* setHTML() leaves the card alone while its markup is unchanged, so an open
+     menu survives a tick; if the markup WAS replaced the details are closed
+     again, and the raised state has to go with it. */
+  host.classList.toggle('po-open',!!host.querySelector('details.po-more[open]'));
 }

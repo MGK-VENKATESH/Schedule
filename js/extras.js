@@ -1749,6 +1749,14 @@ function bindOverviewMenu(){
       if(!d.contains(e.target)) d.open = false;
     });
   });
+  /* :has() is what raises the card while the menu is open; this class is the
+     same thing for browsers without it. */
+  document.addEventListener('toggle', function(e){
+    const d = e.target;
+    if(!d || !d.classList || !d.classList.contains('po-more')) return;
+    const host = document.getElementById('today-summary');
+    if(host) host.classList.toggle('po-open', !!host.querySelector('details.po-more[open]'));
+  }, true);
   document.addEventListener('keydown', function(e){
     if(e.key !== 'Escape') return;
     const open = document.querySelector('#today-summary details.po-more[open]');

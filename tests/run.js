@@ -4457,6 +4457,39 @@ eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors');
 ev(w, `nowMin=now.getHours()*60+now.getMinutes()`);
 
 
+section('DG. The ⋯ menu paints above the rows, and day tabs are remembered (r50)');
+mount();
+/* the menu is inside .plan-hero, which themed presets turn into a stacking
+   context with backdrop-filter; the card lifts itself while a menu is open */
+ev(w, `(function(){ dayTasks={}; setViewDate(todayK); setDashView('day'); render(); })()`);
+eq(ev(w, `!!document.querySelector('#today-summary .po-more')`), true, 'the card has an overflow menu');
+eq(ev(w, `document.getElementById('today-summary').classList.contains('po-open')`), false, 'closed, the card is not lifted');
+eq(ev(w, `(function(){ const d=document.querySelector('#today-summary .po-more'); d.open=true; d.dispatchEvent(new window.Event('toggle')); return document.getElementById('today-summary').classList.contains('po-open'); })()`), true, 'opening it adds the class that raises the card above the task rows');
+eq(ev(w, `(function(){ const d=document.querySelector('#today-summary .po-more'); d.open=false; d.dispatchEvent(new window.Event('toggle')); return document.getElementById('today-summary').classList.contains('po-open'); })()`), false, 'closing it puts the card back');
+const EXTRAS_CSS = fs.readFileSync(path.join(ROOT, 'css/extras.css'), 'utf8');
+ok(EXTRAS_CSS.includes('#today-summary:has(.po-more[open])'), 'the CSS lifts it for :has() too, for the async case');
+ok(EXTRAS_CSS.includes('#today-summary.po-open'), 'and for browsers without :has()');
+
+/* day tabs + filter bar + category legend used to reset on every reload */
+eq(ev(w, `typeof toggleDayTools`), 'function', 'there is one owner for the day-tools toggle');
+eq(ev(w, `normalizePrefs({dayTools:true}).dayTools`), true, 'the preference survives normalisation');
+eq(ev(w, `normalizePrefs({dayTools:'yes'}).dayTools`), false, 'and only a real true counts');
+eq(ev(w, `prefs.dayTools`), false, 'off by default');
+eq(ev(w, `document.body.classList.contains('day-tools')`), false, 'so the tabs are hidden at boot');
+eq(ev(w, `toggleDayTools()`), true, 'turning them on');
+eq(ev(w, `document.body.classList.contains('day-tools')`), true, 'adds the class');
+eq(ev(w, `JSON.parse(localStorage.getItem('sched_prefs_v1')).dayTools`), true, 'and writes it with the rest of the layout');
+eq(ev(w, `document.querySelector('#today-summary .po-menu button[aria-pressed]').getAttribute('aria-pressed')`), 'true', 'the menu item says it is on');
+/* a fresh document booted from the saved preference is what a reload does */
+mount({seed:{sched_prefs_v1:{dayTools:true}}});
+eq(ev(w, `document.body.classList.contains('day-tools')`), true, 'after a reload the day tabs are still there');
+eq(ev(w, `prefs.dayTools`), true, 'the preference is read back');
+eq(ev(w, `toggleDayTools(false)`), false, 'and they can be turned off for good');
+mount({seed:{sched_prefs_v1:{dayTools:false}}});
+eq(ev(w, `document.body.classList.contains('day-tools')`), false, 'which also survives a reload');
+eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors');
+
+
 report();
 })();
 
