@@ -312,6 +312,7 @@ function batchApply(action){
   const date = viewK;
   const group = baseGroupForDate(date);
   const before = { D: exClone(D), dayGroups: exClone(dayGroups) };
+  const moveBefore=action==='move'?moveState():null;
   const snapshot = captureSnapshot('Before a batch change');
   const items = getDayItems(date, group);
   let touched = 0;
@@ -371,7 +372,8 @@ function batchApply(action){
   batchSel = Object.create(null);
   render();
   batchRenderBar();
-  exToast(touched + ' task' + (touched === 1 ? '' : 's') + ' updated' + (snapshot ? '.' : ' (no snapshot).'), {type:'success', id:'batch-apply'});
+  if(moveBefore&&touched)offerMoveUndo(moveBefore,date,touched+' moved');
+  else exToast(touched + ' task' + (touched === 1 ? '' : 's') + ' updated' + (snapshot ? '.' : ' (no snapshot).'), {type:'success', id:'batch-apply'});
   return touched > 0;
 }
 
@@ -608,7 +610,9 @@ function turnOffAltWeeks(){
    H. Move a task to another day (dragged from the week board, or by dialog).
    ═══════════════════════════════════════════════════════════════════════════ */
 let weekDragRef = '';
-function weekDragStart(ev, ref){
+let weekDragDate='';
+function weekDragStart(ev, ref, date=viewK){
+  weekDragDate=date;
   weekDragRef = String(ref || '');
   try{
     ev.dataTransfer.setData('text/plain', weekDragRef);
@@ -625,86 +629,159 @@ function weekDrop(ev, dateKey){
   const ref = weekDragRef || (function(){ try{ return ev.dataTransfer.getData('text/plain'); }catch(e){ return ''; } })();
   weekDragRef = '';
   if(!ref) return false;
-  return askMoveToDate(ref, dateKey);
+  const source=weekDragDate||viewK;
+  weekDragDate='';
+  return askMoveToDate(ref, dateKey,source);
 }
-function askMoveToDate(ref, dateKey){
-  if(!isDayKey(dateKey)) return false;
-  const node = findTaskByRef(ref);
-  if(!node) return false;
-  if(node.recur){
-    openModal('MOVE TO ' + fmtDateLabel(dateKey).toUpperCase(),
-      '<div class="ex-form">' +
-        '<p class="ex-lead">“' + escapeHtml(String(node.b.ti || 'Task')) + '” repeats. Choose how much of it moves.</p>' +
-        '<div class="ex-actions col">' +
-          '<button class="ed-reset-sched-btn" type="button" onclick="moveTaskToDate(' + escapeAttr(JSON.stringify(ref)) + ',' + escapeAttr(JSON.stringify(dateKey)) + ',false)">Just this date — leave the repeating task alone</button>' +
-          '<button class="st-btn" type="button" onclick="moveTaskToDate(' + escapeAttr(JSON.stringify(ref)) + ',' + escapeAttr(JSON.stringify(dateKey)) + ',true)">The whole series — move the repeating block</button>' +
-          '<button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>' +
-        '</div>' +
-      '</div>');
-    return true;
+function askMoveToDate(ref, dateKey, sourceDate=viewK){
+  const node=findTaskByRef(ref);
+  if(!node||!isDayKey(dateKey))return false;
+  const source=node.recur?sourceDate:node.date;
+  const original=JSON.stringify(node.b);
+  openModal('MOVE TASK',`<div class="plan-ui">
+    <h2>${escapeHtml(node.b.ti)}</h2>
+    <p>From ${escapeHtml(fmtDateLabel(source))} · ${fmtTime(node.b.s)} – ${fmtTime(node.b.e)}</p>
+    <label>Move to date<input type="date" id="move-date" required value="${dateKey}"></label>
+    <div class="plan-row">
+      <label>Start time<input type="time" id="move-start" required value="${escapeAttr(node.b.s)}"></label>
+      <label>End time<input type="time" id="move-end" required value="${escapeAttr(node.b.e)}"></label>
+    </div>
+    ${node.recur?'<label>Apply to<select id="move-scope"><option value="one">Only this occurrence</option><option value="all">Whole series</option></select></label>':''}
+    <p id="move-preview" role="status"></p>
+    <div class="plan-row"><button onclick="closeModal(true)">Cancel</button>
+      <button class="primary" id="move-confirm">Move task</button></div>
+  </div>`);
+  const day=planEl('move-date'),start=planEl('move-start'),end=planEl('move-end');
+  const button=planEl('move-confirm'),preview=planEl('move-preview');
+  let duration=blockDurationMin(node.b);
+  function validate(){
+    const date=day.value,s=start.value,e=end.value,all=planEl('move-scope')?.value==='all';
+    const current=findTaskByRef(ref);
+    let error='';
+    if(!current||JSON.stringify(current.b)!==original||current.key!==node.key||current.date!==node.date)
+      error='The task changed. Close this window and select it again.';
+    else if(!isDayKey(date)||!validClock(s)||!validClock(e)||s===e)
+      error='Choose a date and different start and end times.';
+    else if((date===source||(all&&baseGroupForDate(date)===node.group))&&s===node.b.s&&e===node.b.e)
+      error='Choose a different date, time or day group.';
+    else error=moveConflict({date,start:s,end:e},source,node.key,ref,all);
+    button.disabled=!!error;
+    preview.textContent=error||[fmtDateLabel(date),fmtTime(s)+' – '+fmtTime(e)+(e<s?' (next day)':''),
+      all?'All occurrences in the '+baseGroupForDate(date)+' group, including past dates. Only the selected date is checked for conflicts.':''].filter(Boolean).join(' · ');
+    return error?null:{date,s,e,all};
   }
-  return moveTaskToDate(ref, dateKey, true);
-}
-function moveTaskToDate(ref, dateKey, wholeSeries){
-  const node = findTaskByRef(ref);
-  if(!node || !isDayKey(dateKey)) return false;
-  const snapshot = captureSnapshot('Before moving a task to another day');
-  if(node.recur){
-    if(wholeSeries === false){
-      /* one day only: copy onto the target as a one-day task and skip the
-         original just there */
-      const targetGroup = baseGroupForDate(dateKey);
-      if(!D[targetGroup]) return false;
-      const copy = Object.assign({}, node.b, {id: exNewId('t')});
-      delete copy.rec;
-      const list = Array.isArray(dayTasks[dateKey]) ? dayTasks[dateKey].slice() : [];
-      list.push(copy);
-      dayTasks[dateKey] = list.sort(function(a, b){ return toMinutes(a.s) - toMinutes(b.s); });
-      saveDayTasks();
-      const sourceDate = (typeof viewK === 'string') ? viewK : todayK;
-      skipped[reminderKey(sourceDate, node.key)] = true;
-      saveSkipped();
-      closeModal(true);
-      render();
-      exToast('Moved to ' + fmtDateLabel(dateKey) + ' for that date only.');
-      return true;
-    }
-    const targetGroup = baseGroupForDate(dateKey);
-    const sourceGroup = node.group;
-    if(!D[targetGroup]){ exToast('There is no day group for that date.', {type:'error'}); return false; }
-    if(targetGroup === sourceGroup){ exToast('That date is already in this group.', {type:'info'}); return false; }
-    const source = D[sourceGroup];
-    const target = D[targetGroup] || (D[targetGroup] = {focus:'', tip:'', loopholes:[], subj:'', blocks:[]});
-    const idx = source.blocks.indexOf(node.b);
-    if(idx === -1) return false;
-    source.blocks.splice(idx, 1);
-    const moved = Object.assign({}, node.b);
-    if(!moved.id) moved.id = exNewId('b');
-    target.blocks = (Array.isArray(target.blocks) ? target.blocks : []).concat([moved])
-      .sort(function(a, b){ return toMinutes(a.s) - toMinutes(b.s); });
-    saveSchedule();
-    if(typeof remapTaskPositions === 'function'){
-      try{ remapTaskPositions(snapshot && snapshot.D, snapshot && snapshot.dayGroups); }catch(e){}
-    }
+  start.oninput=()=>{if(validClock(start.value))end.value=minutesToTime(toMinutes(start.value)+duration);};
+  end.oninput=()=>{if(validClock(start.value)&&validClock(end.value)&&start.value!==end.value)
+    duration=blockDurationMin({s:start.value,e:end.value});};
+  button.closest('.plan-ui').addEventListener('input',validate);
+  button.onclick=()=>{
+    const v=validate();
+    if(!v)return;
+    const before=moveState();
+    captureSnapshot('Before moving a task');
+    if(!moveTaskToDate(ref,v.date,v.all,source,v.s,v.e))return;
     closeModal(true);
-    render();
-    exToast('Moved “' + String(moved.ti || 'task') + '” to ' + targetGroup + '.');
-    return true;
-  }
-  /* a one-day task: move it, keeping its id so its subtasks come along */
-  const from = node.date;
-  if(!from || from === dateKey){ closeModal(true); return false; }
-  const fromList = Array.isArray(dayTasks[from]) ? dayTasks[from].filter(function(t){ return t !== node.b; }) : [];
-  if(fromList.length) dayTasks[from] = fromList; else delete dayTasks[from];
-  const list = Array.isArray(dayTasks[dateKey]) ? dayTasks[dateKey].slice() : [];
-  list.push(node.b);
-  dayTasks[dateKey] = list.sort(function(a, b){ return toMinutes(a.s) - toMinutes(b.s); });
-  saveDayTasks();
-  closeModal(true);
-  render();
-  exToast('Moved “' + String(node.b.ti || 'task') + '” to ' + fmtDateLabel(dateKey) + '.');
+    setViewDate(v.date);
+    renderStreak();
+    offerMoveUndo(before,source,'Moved to '+fmtDateLabel(v.date)+' · '+fmtTime(v.s));
+  };
+  validate();
   return true;
 }
+
+// Save only the changed records on undo. Do not roll back other edits or syncs.
+function moveState(){
+  return exClone({D,dayTasks,store,lateMarks,reminders,skipped,checkStates,timeLog});
+}
+function offerMoveUndo(before,source,message){
+  const after=moveState(),changes=[];
+  for(const name of Object.keys(before)){
+    for(const key of new Set([...Object.keys(before[name]),...Object.keys(after[name])])){
+      if(JSON.stringify(before[name][key])!==JSON.stringify(after[name][key]))changes.push([name,key]);
+    }
+  }
+  if(!changes.length)return;
+  let notice;
+  const restore=()=>{
+    closeToast(notice,true);
+    const maps={D,dayTasks,store,lateMarks,reminders,skipped,checkStates,timeLog};
+    if(changes.some(([n,k])=>JSON.stringify(maps[n][k])!==JSON.stringify(after[n][k]))){
+      toast('The affected records changed. The move was not undone.');return false;
+    }
+    for(const [n,k] of changes){
+      if(Object.hasOwn(before[n],k))maps[n][k]=before[n][k];
+      else delete maps[n][k];
+    }
+    const save={D:saveSchedule,dayTasks:saveDayTasks,store:()=>{saveStore(store);cloudSyncField('completion',store);},
+      lateMarks:saveLateMarks,reminders:saveReminders,skipped:saveSkipped,checkStates:saveCheckStates,timeLog:saveTimeLog};
+    for(const name of new Set(changes.map(([name])=>name)))save[name]();
+    setViewDate(source);renderStreak();
+  };
+  pushUndo('move task',restore);
+  notice=toast(message,'Undo',()=>{
+    sweepUndo();
+    if(undoStack.at(-1)?.fn===restore)undoLast();
+    else toast('Use the toolbar to undo more recent changes first.');
+  },{type:'success',duration:UNDO_TTL_MS,id:exNewId('move')});
+}
+
+function transferMoveState(from,key,to,newKey){
+  const old=reminderKey(from,key),next=reminderKey(to,newKey);
+  if(old===next)return;
+  if(store[from]&&Object.hasOwn(store[from],key)){
+    (store[to]||={})[newKey]=store[from][key];
+    delete store[from][key];
+    saveStore(store);cloudSyncField('completion',store);
+  }
+  for(const [map,save] of [[lateMarks,saveLateMarks],[reminders,saveReminders],
+    [skipped,saveSkipped],[checkStates,saveCheckStates],[timeLog,saveTimeLog]]){
+    let changed=false;
+    for(const k of Object.keys(map)){
+      if(k!==old&&!k.startsWith(old+'#'))continue;
+      map[next+k.slice(old.length)]=map[k];delete map[k];changed=true;
+    }
+    if(changed)save();
+  }
+}
+function moveTaskToDate(ref,dateKey,wholeSeries,sourceDate=viewK,start,end){
+  const node=findTaskByRef(ref);
+  if(!node||!isDayKey(dateKey))return false;
+  const b=deepClone(node.b);
+  b.s=start||b.s;b.e=end||b.e;
+  if(node.recur&&wholeSeries){
+    const target=baseGroupForDate(dateKey);
+    if(!D[target])return false;
+    if(target===node.group){
+      if(b.s===node.b.s&&b.e===node.b.e)return false;
+      D[target].blocks[node.key]=b;
+    }else{
+      const prior=deepClone(D);
+      D[node.group].blocks.splice(node.key,1);
+      if(Number.isInteger(b.weekday))b.weekday=parseLocalDate(dateKey).getDay();
+      D[target].blocks.push(b);
+      remapTaskPositions(prior,dayGroups);
+    }
+    saveSchedule();
+    return true;
+  }
+  if(node.recur){
+    b.id=newTempId();
+    for(const name of ['rec','from','until','weekday'])delete b[name];
+    transferMoveState(sourceDate,node.key,dateKey,b.id);
+    skipped[reminderKey(sourceDate,node.key)]=true;
+    saveSkipped();
+  }else{
+    if(node.date===dateKey&&node.b.s===b.s&&node.b.e===b.e)return false;
+    dayTasks[node.date]=dayTasks[node.date].filter(t=>t!==node.b);
+    transferMoveState(node.date,node.key,dateKey,b.id);
+  }
+  if(b.moved)Object.assign(b.moved,{to:dateKey,toS:b.s,toE:b.e});
+  (dayTasks[dateKey]||=[]).push(b);
+  dayTasks[dateKey].sort((a,b)=>toMinutes(a.s)-toMinutes(b.s));
+  saveDayTasks();
+  return true;
+}
+
 
 /* ═══════════════════════════════════════════════════════════════════════════
    I. Manual time log — time you spent without running the timer.
@@ -1707,7 +1784,7 @@ function openTaskMenu(dateKey, key){
         (it.recur ? '<button class="ed-mini-btn" type="button" onclick="closeModal(true);openRepeatEditor(' + q(dateKey) + ',' + q(it.key) + ')">Repeat' + (rec ? ' · every ' + rec.every + ' ' + rec.unit : '') + '</button>' : '') +
         '<button class="ed-mini-btn" type="button" onclick="closeModal(true);logTaskTime(' + q(dateKey) + ',' + q(it.key) + ')">Log time' + (minutes ? ' · ' + minutes + 'm' : '') + '</button>' +
         (rem ? '<button class="ed-mini-btn" type="button" onclick="closeModal(true);snoozeMenu(' + q(dateKey) + ',' + q(it.key) + ')">Snooze reminder</button>' : '') +
-        '<button class="ed-mini-btn" type="button" onclick="closeModal(true);askMoveToDate(' + q((typeof taskRefOf === 'function' ? taskRefOf(it) : '')) + ',' + q(dayKeyShift(dateKey, 1)) + ')">Move to…</button>' +
+        '<button class="ed-mini-btn" type="button" onclick="askMoveToDate(' + q((typeof taskRefOf === 'function' ? taskRefOf(it) : '')) + ',' + q(dateKey) + ',' + q(dateKey) + ')">Move to…</button>' +
         (it.recur ? '' : '<button class="ed-mini-btn" type="button" onclick="closeModal(true);openCopyDay()">Copy a day…</button>') +
       '</div>' +
       '<div class="ex-actions"><button class="ed-mini-btn" type="button" onclick="closeModal(true)">Close</button></div>' +

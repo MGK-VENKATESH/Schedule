@@ -1753,7 +1753,7 @@ function renderWeekView(){
       const cat=getCatByVal(it.b.c);
       /* r50: a task can be dragged from one column onto another day. */
       const wkRef=(typeof taskRefOf==='function')?taskRefOf(it):'';
-      return `<div class="wk-item ${cls}" draggable="true" data-ref="${escapeAttr(wkRef)}" ondragstart="weekDragStart(event,${jsArg(wkRef)})" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><span class="t">${fmtTime(it.b.s)} · ${escapeHtml(cat.label)}</span>${escapeHtml(it.b.ti)}</div>`;
+      return `<div class="wk-item ${cls}" draggable="true" data-ref="${escapeAttr(wkRef)}" ondragstart="weekDragStart(event,${jsArg(wkRef)},${jsArg(k)})" style="--accent:${safeColor(cat.color,'#3a7ecf')}"><span class="t">${fmtTime(it.b.s)} · ${escapeHtml(cat.label)}</span>${escapeHtml(it.b.ti)}</div>`;
     }).join('')+(shown.length>12?`<button class="wk-more" type="button" onclick="setViewDate('${k}')">+${shown.length-12} more</button>`:'')):`<div class="wk-empty">${items.length?'No matches':'Nothing planned'}</div>`;
     return `<div class="wk-col${isToday?' is-today':''}" ondragover="weekDragOver(event)" ondrop="weekDrop(event,${jsArg(k)})">
       <button class="wk-head" type="button" onclick="setViewDate('${k}')" aria-label="Open ${escapeAttr(fmtDateLabel(k))}">

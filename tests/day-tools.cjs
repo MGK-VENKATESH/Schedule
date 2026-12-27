@@ -27,6 +27,58 @@ module.exports=async function checkDayTools(browser,url){
     savePlanner({inbox:[{id:'short',title:'Review flashcards',cat:'study',minutes:15,priority:'High'}]});
     render();
   });
+  // Exercise the actual task menu, both undo entry points, and occurrence scope.
+  await run(()=>{
+    dayTasks[todayK]=[{id:'once53',ti:'Review notes',s:'17:00',e:'17:45',c:'study',notes:'Keep this'}];
+    checkStates[todayK+'#once53#0']=true;
+    saveDayTasks();render();
+  });
+  const moveSnapshot=()=>run(()=>JSON.stringify(moveState()));
+  const baseline=await moveSnapshot();
+  const picker=async selector=>{
+    await click(selector+' .more-tool');
+    await page.getByText('Move to…',{exact:true}).click();
+    await page.waitForSelector('#move-date');
+  };
+  await picker('.oneoff');
+  assert.equal(await page.inputValue('#move-date'),'2026-12-27');
+  assert.equal(await moveSnapshot(),baseline);
+  await page.fill('#move-start','12:45');
+  assert.match(await page.innerText('#move-preview'),/Lunch/);
+  assert.equal(await page.isDisabled('#move-confirm'),true);
+  await page.getByText('Cancel',{exact:true}).click();
+  assert.equal(await moveSnapshot(),baseline);
+  await page.setViewportSize({width:375,height:812});
+  await picker('.oneoff');
+  await page.fill('#move-date','2026-12-30');
+  await page.fill('#move-start','18:15');
+  assert.equal(await page.inputValue('#move-end'),'19:00');
+  await page.fill('#move-end','19:10');
+  assert.equal(await moveSnapshot(),baseline);
+  await click('#move-confirm');
+  assert.deepEqual(await run(()=>[viewK,dayTasks[viewK][0].s,dayTasks[viewK][0].e,
+    dayTasks[viewK][0].notes,checkStates[viewK+'#once53#0']]),['2026-12-30','18:15','19:10','Keep this',true]);
+  await click('.toast-act');
+  assert.equal(await moveSnapshot(),baseline);
+  await page.setViewportSize({width:1440,height:900});
+  await picker('.oneoff');
+  await page.fill('#move-start','18:00');
+  await click('#move-confirm');
+  assert.equal(await run(()=>dayTasks[todayK][0].s),'18:00');
+  await click('#undo-btn');
+  assert.equal(await moveSnapshot(),baseline);
+  for(const scope of ['one','all']){
+    await picker('.tracked-missed');
+    await page.selectOption('#move-scope',scope);
+    await page.fill('#move-date','2026-12-28');
+    await page.fill('#move-start','19:30');
+    await click('#move-confirm');
+    assert.equal(await run(()=>getDayItems(viewK).some(it=>it.b.ti==='Morning practice'&&it.b.s==='19:30')),true);
+    await click('#undo-btn');
+    assert.equal(await moveSnapshot(),baseline);
+  }
+  await run(()=>{delete dayTasks[todayK];delete checkStates[todayK+'#once53#0'];saveCheckStates();saveDayTasks();render();});
+  console.log('Move picker, cancel, conflicts, date, times, recurrence and both undo actions passed');
   const snapshot=()=>run(()=>JSON.stringify([D,categories,dayTasks,store,prefs,loadPlanner()]));
   const original=await snapshot();
   assert.equal(await page.locator('.early-action').count(),0);

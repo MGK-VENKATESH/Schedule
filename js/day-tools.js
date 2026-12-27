@@ -27,11 +27,12 @@ function suggestCategory(title){
 }
 
 // A one-day move removes its source. A repeating occurrence stays on the calendar.
-function moveConflict(v,source,key){
+function moveConflict(v,source,key,ref,wholeSeries=false){
   const start=toMinutes(v.start),end=blockEndMin({s:v.start,e:v.end});
   for(const offset of [-1,0,1]){
     const day=dayKeyShift(v.date,offset);
     for(const it of getDayItems(day)){
+      if(ref&&taskRefOf(it)===ref&&(day===source||wholeSeries))continue;
       if(day===source&&!it.recur&&String(it.key)===String(key))continue;
       if(toMinutes(it.b.s)+offset*1440<end&&blockEndMin(it.b)+offset*1440>start)
         return 'Overlaps '+it.b.ti+' · '+fmtTime(it.b.s)+' – '+fmtTime(it.b.e)+'. Choose another slot.';
