@@ -9,6 +9,7 @@ function normalizePlanner(raw={}){
   const start=validClock(raw.start)?raw.start:'07:00';
   const end=validClock(raw.end)?raw.end:'22:00';
   const data={
+    early:raw.early===true,
     start:start<end?start:'07:00',end:start<end?end:'22:00',
     peak:['Morning','Afternoon','Evening'].includes(raw.peak)?raw.peak:'Any',
     inbox:list(raw.inbox).map(x=>({
@@ -62,30 +63,52 @@ function planCandidates(data){
   const tracked=getTrackedCats();
   const missed=getDayItems(todayK).filter(x=>tracked.has(x.b.c)&&!x.b.icsId&&
     !isSkipped(todayK,x.key)&&!taskDepState(x).blocked&&rescheduleAllowed(x,todayK)&&
-    statusFor(todayK,x.key,x.b,x.group).startsWith('missed')&&blockDurationMin(x.b)>0);
+    statusFor(todayK,x.key,x.b,x.group).startsWith('missed')&&remainingWork(todayK,x)>0);
   return [...data.inbox,...missed.map(it=>({
-    id:'missed-'+it.key,title:it.b.ti,minutes:blockDurationMin(it.b),it,
+    id:'missed-'+it.key,title:it.b.ti,minutes:remainingWork(todayK,it),it,
     cat:it.b.c,priority:it.b.priority||'Normal',deadline:it.b.deadline||''
   }))];
 }
-function allocatePlan(tasks,windows,peak){
+// Reserve a complete task atomically. Partial proposals never remove a draft.
+function allocatePlan(tasks,windows,peak,options={}){
   const ranges={Morning:[0,720],Afternoon:[720,1020],Evening:[1020,1440]};
-  const pool=windows.map(x=>({...x}));
+  let pool=windows.map(x=>({...x}));
   const order=[...tasks].sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||
     priorityOrder.indexOf(a.priority)-priorityOrder.indexOf(b.priority));
-  return order.map(task=>{
-    const possible=pool.filter(w=>w.e-w.s>=task.minutes&&(!task.deadline||w.day<=task.deadline));
-    if(!possible.length) return {task};
-    let slot=possible[0],s=slot.s;
-    if(task.priority==='High'&&ranges[peak]){
-      const [lo,hi]=ranges[peak];
-      const preferred=possible.find(w=>w.day===slot.day&&Math.min(w.e,hi)-Math.max(w.s,lo)>=task.minutes);
-      if(preferred){slot=preferred;s=Math.max(lo,slot.s);}
+  const result=[];
+  for(const task of order){
+    const backup=pool.map(x=>({...x}));
+    const parts=[];
+    let left=task.minutes;
+    while(left>0){
+      const eligible=pool.filter(w=>!task.deadline||w.day<=task.deadline);
+      const available=new Map();
+      if(options.balance){
+        for(const w of eligible)available.set(w.day,(available.get(w.day)||0)+w.e-w.s);
+        eligible.sort((a,b)=>available.get(b.day)-available.get(a.day)||a.day.localeCompare(b.day));
+      }
+      let possible=eligible.filter(w=>w.e-w.s>=left);
+      if(!possible.length&&options.split){
+        possible=eligible.filter(w=>w.e-w.s>=15&&left>=30);
+      }
+      if(!possible.length)break;
+      let slot=possible[0],s=slot.s;
+      const length=slot.e-s>=left?left:Math.min(slot.e-s,left-15);
+      if(task.priority==='High'&&ranges[peak]){
+        const [lo,hi]=ranges[peak];
+        const preferred=possible.find(w=>w.day===slot.day&&Math.min(w.e,hi)-Math.max(w.s,lo)>=length);
+        if(preferred){slot=preferred;s=Math.max(lo,slot.s);}
+      }
+      const e=s+length,day=slot.day;
+      pool.splice(pool.indexOf(slot),1,...[{day,s:slot.s,e:s},{day,s:e,e:slot.e}].filter(w=>w.e>w.s));
+      parts.push({task,day,s,e});
+      left-=length;
     }
-    const e=s+task.minutes,day=slot.day;
-    pool.splice(pool.indexOf(slot),1,...[{day,s:slot.s,e:s},{day,s:e,e:slot.e}].filter(w=>w.e>w.s));
-    return {task,day,s,e};
-  });
+    if(left||!parts.length){pool=backup;result.push({task});continue;}
+    parts.sort((a,b)=>a.day.localeCompare(b.day)||a.s-b.s);
+    parts.forEach((p,i)=>result.push(parts.length>1?{...p,part:i+1,parts:parts.length}:p));
+  }
+  return result;
 }
 let planDraft=null;
 function planRange(x){return fmtTime(minutesToTime(x.s))+' – '+fmtTime(minutesToTime(x.e));}
@@ -100,6 +123,8 @@ function openPlanner(date=viewK<todayK?todayK:viewK,replan=false){
       <label>Finish<input id="pl-end" type="time" value="${data.end}"></label></div>
     <div class="plan-row"><label>Best energy for high priority<select id="pl-peak">${['Any','Morning','Afternoon','Evening'].map(p=>`<option ${p===data.peak?'selected':''}>${p}</option>`).join('')}</select></label>
       <button onclick="updateWindows()">Update times</button></div>
+    <label class="plan-check"><input id="pl-early" type="checkbox" ${data.early?'checked':''}>Allow early completion today and on future days in this browser</label>
+    <p>Update times saves this preference and your planning hours.</p>
     <p>${escapeHtml(fmtDateLabel(date))} · ${windows.reduce((m,w)=>m+w.e-w.s,0)} min free</p>
     <div class="plan-row">${windows.map(w=>`<button onclick="fillWindow('${date}',${w.s},${w.e})">${planRange(w)}</button>`).join('')}</div>
     <h2>Inbox</h2><p>Drafts stay in this browser and are included in backups.</p>
@@ -113,14 +138,21 @@ function openPlanner(date=viewK<todayK?todayK:viewK,replan=false){
     </form>
     <h3>Schedule inbox &amp; missed tasks</h3>
     <p>Select what to fit into the next 7 days. Existing appointments stay in place.</p>
+    <label class="plan-check"><input type="checkbox" id="pl-balance">Prefer days with more free time</label>
+    <label class="plan-check"><input type="checkbox" id="pl-split">Split tasks only if necessary (15 min minimum per part)</label>
     ${items.map(x=>`<div class="plan-row plan-card"><label class="plan-check"><input class="pl-choice" type="checkbox" value="${escapeAttr(x.id)}" ${!!x.it===replan?'checked':''}><span>${x.it?'Missed · ':''}${escapeHtml(x.title)}<br>${x.minutes}m · ${escapeHtml(x.priority)} ${x.deadline?' · due '+escapeHtml(x.deadline):''}</span></label>
       ${x.it?'':`<button onclick="editInbox(${jsArg(x.id)})">Edit</button><button onclick="removeInbox(${jsArg(x.id)})">Remove</button>`}</div>`).join('')||'<p>No tasks waiting.</p>'}
     ${items.length?'<button class="primary" onclick="previewPlan()">Preview schedule</button>':''}
     <div id="pl-preview" role="status"></div></div>`);
+  planEl('pl-preview').closest('.plan-ui').addEventListener('input',()=>{
+    const box=planEl('pl-preview');
+    if(box){delete box.dataset.immediate;box.textContent='';planDraft=null;}
+  });
   if(replan)previewPlan();
 }
 function planningSettings(){
   const data=loadPlanner(),date=planEl('pl-date').value;
+  data.early=planEl('pl-early').checked;
   data.start=planEl('pl-start').value;data.end=planEl('pl-end').value;data.peak=planEl('pl-peak').value;
   if(!isDayKey(date)||date<todayK||!data.start||!data.end||data.start>=data.end){
     toast('Choose today or later and a finish after the start.');return;
@@ -128,7 +160,7 @@ function planningSettings(){
   return {data,date};
 }
 function updateWindows(){
-  const v=planningSettings();if(v&&savePlanner(v.data)) openPlanner(v.date);
+  const v=planningSettings();if(v&&savePlanner(v.data)){render();openPlanner(v.date);}
 }
 function fillWindow(day,s,e){
   openQuickAdd();
@@ -167,14 +199,18 @@ function makePlan(){
   const selected=planCandidates(v.data).filter(x=>ids.has(x.id));
   if(!selected.length)return toast('Select at least one task.');
   const gaps=Array.from({length:7},(_,i)=>freeWindows(dayKeyShift(v.date,i),v.data)).flat();
-  const rows=allocatePlan(selected,gaps,v.data.peak);
+  const immediate=planEl('pl-preview').dataset.immediate==='1';
+  const end=nowMin+gapNow(todayK,v.data);
+  const rows=allocatePlan(selected,immediate?gaps.filter(w=>w.day===todayK&&w.e===end):gaps,v.data.peak,{
+    balance:planEl('pl-balance').checked,split:planEl('pl-split').checked
+  });
   return {...v,rows};
 }
 function previewPlan(){
   planDraft=makePlan();if(!planDraft)return;
   const box=planEl('pl-preview');
-  box.innerHTML=planDraft.rows.map(x=>`<div class="plan-card"><strong>${escapeHtml(x.task.title)}</strong><br>
-    ${x.day?escapeHtml(fmtDateLabel(x.day))+' · '+planRange(x):'No full slot before the deadline or within seven days. Left unchanged.'}</div>`).join('')+
+  box.innerHTML=planDraft.rows.map(x=>`<div class="plan-card"><strong>${escapeHtml(x.task.title)}${x.part?" · "+x.part+"/"+x.parts:""}</strong><br>
+    ${x.day?escapeHtml(fmtDateLabel(x.day))+' · '+planRange(x):'Not enough suitable time before the deadline or within seven days. Left unchanged.'}</div>`).join('')+
     (planDraft.rows.some(x=>x.day)?'<button class="primary" onclick="applyPlan()">Accept schedule</button>':'');
   box.scrollIntoView({block:'nearest'});
 }
@@ -186,15 +222,16 @@ function applyPlan(){
   if(rows.some(x=>!getTrackedCats().has(x.task.cat)))return toast('Edit the task category first.');
   const before=deepClone(dayTasks),old=loadPlanner(),updated=deepClone(dayTasks);
   captureSnapshot('Before auto-scheduling');
-  for(const {task,day,s,e} of rows){
+  for(const {task,day,s,e,part,parts} of rows){
     const it=task.it;
     const b=it?deepClone(it.b):{ti:task.title,c:task.cat,d:'',priority:task.priority,deadline:task.deadline};
     if(it){
       b.moved={from:todayK,fromId:b.id||'',fromKey:String(it.key),fromS:b.s,fromE:b.e,to:day,
         toS:minutesToTime(s),toE:minutesToTime(e),at:new Date().toISOString()};
-      if(!it.recur) updated[todayK]=updated[todayK].filter(t=>t.id!==b.id);
+      if(!it.recur&&(!part||part===1)) updated[todayK]=updated[todayK].filter(t=>t.id!==b.id);
     }
-    if(!it||it.recur)b.id=newTempId();
+    if(!it||it.recur||part||recordedWork(todayK,it)>0)b.id=newTempId();
+    if(part)b.ti=b.ti.slice(0,106)+' · '+part+'/'+parts;
     b.s=minutesToTime(s);b.e=minutesToTime(e);
     (updated[day]||=[]).push(b);
   }
@@ -208,7 +245,7 @@ function applyPlan(){
     dayTasks=before;saveDayTasks();savePlanner(old);render();renderTabs();renderStreak();renderInsights();
   });
   planDraft=null;closeModal(true);setViewDate(rows[0].day);clearTaskFilters();
-  toast('Scheduled '+rows.length+' task(s).');
+  toast('Scheduled '+rows.length+' block(s).');
 }
 function planReview(){
   const rows=getDayItems(viewK).filter(x=>getTrackedCats().has(x.b.c));

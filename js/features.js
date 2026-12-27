@@ -447,7 +447,7 @@ function weekMetrics(dates){
       plannedMin+=m;
       if(day[it.key]===true){doneMin+=m;}
     });
-    const sc=getDayScore(k);
+    const sc=completionScore(k);
     done+=sc.done;total+=sc.total;
     if(sc.total>0){activeDays++;if(sc.ratio>=0.8) goodDays++;}
   });
@@ -1696,17 +1696,17 @@ function announceSearch(q){
   const n=searchRepeatMatches(q).length+searchOnceMatches(q).length;
   live.textContent=n?n+' result'+(n===1?'':'s')+' for '+taskSearch.trim():'No results for '+taskSearch.trim();
 }
-function filterDayItems(items,dateKey,groupName){
+function filterDayItems(items,dateKey,groupName,filter=statusFilter){
   let out=items;
   if(catFilter) out=out.filter(it=>it.b.c===catFilter);
   const q=taskSearch.trim().toLowerCase();
   if(q) out=out.filter(it=>taskMatchesSearch(it,q));
-  if(statusFilter!=='all'){
+  if(filter!=='all'){
     out=out.filter(it=>{
       const st=statusFor(dateKey,it.key,it.b,groupName);
-      if(statusFilter==='done') return st==='done'||st==='done-late'||st==='done-locked';
-      if(statusFilter==='missed') return st==='missed'||st==='missed-late';
-      return st==='open'||st==='locked'||st==='untracked';
+      if(filter==='done') return st==='done'||st==='done-late'||st==='done-locked';
+      if(filter==='missed') return st==='missed'||st==='missed-late';
+      return st==='open'||st==='locked';
     });
   }
   return out;
@@ -1745,7 +1745,7 @@ function renderWeekView(){
     const g=baseGroupForDate(k);
     const items=getDayItems(k,g);
     const shown=taskSearch.trim()?items.filter(it=>taskMatchesSearch(it,taskSearch.trim().toLowerCase())):items;
-    const sc=getDayScore(k);
+    const sc=completionScore(k);
     const isToday=k===todayK;
     const rows=shown.length?(shown.slice(0,12).map(it=>{
       const st=statusFor(k,it.key,it.b,g);
@@ -1776,7 +1776,7 @@ function renderCalendarView(){
     const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i);
     const k=todayKey(d);
     const inMonth=d.getMonth()===m;
-    const sc=inMonth?getDayScore(k):{done:0,total:0,ratio:0};
+    const sc=inMonth?completionScore(k):{done:0,total:0,ratio:0};
     const pct=sc.total?Math.round(sc.ratio*100):null;
     const cls='cal-cell'+(inMonth?'':' out')+(k===todayK?' today':'');
     const pctCls=pct===null?'none':(pct>=80?'':(pct>=40?'mid':'low'));
@@ -1822,7 +1822,8 @@ function quickAddTime(offsetMin){
 }
 function openQuickAdd(){
   const groups=getKeys();
-  const cats=categories.map(c=>`<option value="${escapeAttr(c.v)}">${escapeHtml(c.label)}</option>`).join('');
+  const preferred=categories.find(c=>catCountsForStreak(c)&&!/^breaks?$/i.test(c.label.trim()));
+  const cats=(preferred?'':'<option value="">Choose category</option>')+categories.map(c=>`<option value="${escapeAttr(c.v)}" ${preferred===c?'selected':''}>${escapeHtml(c.label)}</option>`).join('');
   const groupOpts=groups.map(g=>`<option value="${escapeAttr(g)}">${escapeHtml(g)}</option>`).join('');
   const html=`<div class="qa-panel">
     <div class="ed-list-title" style="margin-bottom:6px;">Add a task</div>
@@ -1838,7 +1839,7 @@ function openQuickAdd(){
       <div class="qa-field" id="qa-group-field" style="display:none;"><label for="qa-group">Day group</label>
         <select id="qa-group">${groupOpts}</select></div>
       <div class="qa-field qa-full"><label for="qa-title">Task</label>
-        <input type="text" id="qa-title" maxlength="120" placeholder="What will you do?" autocomplete="off"></div>
+        <input type="text" id="qa-title" oninput="suggestCategory(this.value)" maxlength="120" placeholder="What will you do?" autocomplete="off"></div>
       <div class="qa-full plan-ui"><button type="button" onclick="readTaskText()">Fill from task text</button>
       <p id="qa-parse" role="status">Try “Algebra tomorrow at 6 pm for 45 minutes”</p></div>
       <div class="qa-field"><label for="qa-start">Start</label>
@@ -1847,7 +1848,7 @@ function openQuickAdd(){
         <input type="time" id="qa-end" value="${escapeAttr(quickAddTime(60))}" oninput="quickAddSyncFields()"></div>
       <div class="qa-field qa-full"><div class="qa-hint" id="qa-overnight-note" role="status" aria-live="polite"></div></div>
       <div class="qa-field qa-full"><label for="qa-cat">Category</label>
-        <select id="qa-cat">${cats||'<option value="">No categories yet</option>'}</select></div>
+        <select id="qa-cat" onchange="this.dataset.manual=1">${cats||'<option value="">No categories yet</option>'}</select></div>
       <div class="plan-ui qa-full plan-row" aria-label="Duration">
         ${[15,30,45,60,120].map(n=>`<button type="button" onclick="quickDuration(${n})">${n<60?n+'m':n/60+'h'}</button>`).join('')}
       </div>
@@ -2346,16 +2347,6 @@ function reschedTodayKey(){return todayK;}
 function reschedStamp(dateKey,timeStr){
   return fmtDateLabel(dateKey)+(timeStr?', '+fmtTime(timeStr):'');
 }
-/* Suggested slot: keep the original times when they are still ahead, otherwise
-   offer the next clean slot today so the first click is never "already passed". */
-function reschedSuggest(b){
-  const start=toMinutes(b.s), end=blockEndMin(b);
-  const n=now.getHours()*60+now.getMinutes();
-  if(isFinite(start)&&start>n+5) return {start:b.s,end:b.e};
-  const dur=Math.max(15,Math.min(240,(end>start?end-start:60)));
-  const s2=Math.ceil((n+30)/15)*15%1440;
-  return {start:minutesToTime(s2),end:minutesToTime((s2+dur)%1440)};
-}
 function reschedUseOriginal(dateKey,key){
   const g=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,g).find(x=>String(x.key)===String(key));
@@ -2401,7 +2392,8 @@ function openCarryForward(dateKey,key){
   }
   const b=it.b;
   const isOnce=!it.recur;
-  const sug=reschedSuggest(b);
+  const slots=moveSlots(dateKey,it);
+  const sug=slots[0]||{day:todayK,start:'',end:''};
   const html=`<div class="ed-edit-panel" style="max-width:440px;">
     <div class="ed-list-title" style="margin-bottom:6px;">${escapeHtml(b.ti)}</div>
     <div class="ed-list-sub" style="margin-bottom:14px;">
@@ -2409,10 +2401,11 @@ function openCarryForward(dateKey,key){
       Choose a new day and time — only future moments are accepted.
       ${isOnce?'This one-day task is moved to the new slot.':'This task repeats, so it is copied; the missed day keeps its record.'}
     </div>
+    ${recordedWork(dateKey,it)?`<p class="ed-list-sub">${recordedWork(dateKey,it)}m recorded · ${remainingWork(dateKey,it)}m remaining. Recorded time stays on the original date.</p>`:""}
     <div class="resched-form">
       <div>
         <label for="resched-date">New date</label>
-        <input type="date" id="resched-date" min="${escapeAttr(reschedTodayKey())}" value="${escapeAttr(todayK)}" onchange="reschedPreview()" oninput="reschedPreview()">
+        <input type="date" id="resched-date" min="${escapeAttr(reschedTodayKey())}" data-source="${escapeAttr(dateKey)}" data-key="${escapeAttr(key)}" value="${escapeAttr(sug.day)}" onchange="reschedPreview()" oninput="reschedPreview()">
       </div>
       <div class="row2">
         <div><label for="resched-start">New start</label><input type="time" id="resched-start" value="${escapeAttr(sug.start)}" onchange="reschedPreview()" oninput="reschedPreview()"></div>
@@ -2424,7 +2417,8 @@ function openCarryForward(dateKey,key){
         <button class="mini-tool" type="button" onclick="reschedQuick(7)">In a week</button>
         <button class="mini-tool" type="button" onclick="reschedUseOriginal(${jsArg(dateKey)},${jsArg(key)})" title="Fill in the times this task originally had">Original times</button>
       </div>
-      <div class="resched-error" id="resched-error" role="status" aria-live="polite"></div>
+      <div class="resched-quick">${slots.map(x=>`<button type="button" class="mini-tool" onclick="selectMove('${x.day}','${x.start}','${x.end}')">${escapeHtml(fmtDateLabel(x.day))} · ${fmtTime(x.start)} – ${fmtTime(x.end)}</button>`).join('')||'No clear slot within seven working days. Choose a time manually.'}</div>
+      <div class="resched-error" id="resched-error"  role="status" aria-live="polite"></div>
       <div class="ed-backup-row">
         <button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>
         <button class="ed-save-btn" type="button" onclick="applyReschedule(${jsArg(dateKey)},${jsArg(key)})">Reschedule</button>
@@ -2442,17 +2436,10 @@ function reschedQuick(offsetDays){
   d.setDate(d.getDate()+offsetDays);
   const key=todayKey(d);
   const date=document.getElementById('resched-date');
-  const start=document.getElementById('resched-start');
-  const end=document.getElementById('resched-end');
-  if(date) date.value=key;
-  if(offsetDays===0&&start){
-    // today: suggest the next clean slot rather than a time that already passed
-    const from=now.getHours()*60+now.getMinutes()+30;
-    const rounded=Math.ceil(from/15)*15;
-    start.value=minutesToTime(rounded%1440);
-    if(end) end.value=minutesToTime((rounded+60)%1440);
-  }
-  reschedPreview();
+  const it=getDayItems(date.dataset.source).find(x=>String(x.key)===date.dataset.key);
+  if(!it)return;
+  const slot=moveSlots(date.dataset.source,it,key)[0];
+  selectMove(key,slot?.start||'',slot?.end||'');
 }
 function reschedValues(){
   const get=id=>{const el=document.getElementById(id);return el?String(el.value||''):'';};
@@ -2460,7 +2447,7 @@ function reschedValues(){
 }
 /* Returns '' when the target is valid, otherwise a message for the user. */
 function reschedValidate(v){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 'Pick a valid date.';
+  if(!isDayKey(v.date)) return 'Pick a valid date.';
   if(!/^\d{1,2}:\d{2}$/.test(v.start)||!/^\d{1,2}:\d{2}$/.test(v.end)) return 'Use a 24-hour time such as 18:30.';
   if(v.date<todayK) return 'Past days cannot be used — choose today or a later date.';
   const startMin=toMinutes(v.start), endMin=toMinutes(v.end);
@@ -2474,7 +2461,8 @@ function reschedPreview(){
   const el=document.getElementById('resched-error');
   if(!el) return;
   const v=reschedValues();
-  const msg=reschedValidate(v);
+  const source=document.getElementById('resched-date').dataset;
+  const msg=reschedValidate(v)||moveConflict(v,source.source,source.key);
   if(msg){el.textContent=msg;el.style.color='#ff8fa6';}
   else{el.textContent='Moves to '+reschedStamp(v.date,v.start)+'.';el.style.color='#2adc9e';}
 }
@@ -2482,8 +2470,9 @@ function applyReschedule(dateKey,key){
   const group=baseGroupForDate(dateKey);
   const it=getDayItems(dateKey,group).find(x=>String(x.key)===String(key));
   if(!it) return;
+  if(store[dateKey]?.[it.key]===true)return toast('Already completed. Reopen the schedule to review.');
   const v=reschedValues();
-  const err=reschedValidate(v);
+  const err=reschedValidate(v)||moveConflict(v,dateKey,key);
   if(err){
     const el=document.getElementById('resched-error');
     if(el){el.textContent=err;el.style.color='#ff8fa6';}
@@ -2494,12 +2483,13 @@ function applyReschedule(dateKey,key){
     toast('This task was already rescheduled once. Delete that copy on the new day to reschedule it again.');
     return;
   }
-  const task={id:newTempId(),s:v.start,e:v.end,ti:b.ti,d:b.d||'',c:b.c,
+  const task={...deepClone(b),id:newTempId(),s:v.start,e:v.end,ti:b.ti,d:b.d||'',c:b.c,
     moved:{from:dateKey,fromS:b.s,fromE:b.e,to:targetKey,toS:v.start,toE:v.end,at:new Date().toISOString(),fromId:String(b.id||''),fromKey:String(key)}};
   if(Array.isArray(b.links)) task.links=JSON.parse(JSON.stringify(b.links));
   if(Array.isArray(b.checklist)) task.checklist=JSON.parse(JSON.stringify(b.checklist));
   if(b.notes) task.notes=b.notes;
 
+  for(const field of ["weekday","from","until","rec"]) delete task[field];
   const targetBucket=Array.isArray(dayTasks[targetKey])?dayTasks[targetKey]:(dayTasks[targetKey]=[]);
   targetBucket.push(task);
 

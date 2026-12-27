@@ -100,7 +100,7 @@ function renderDateBar(){
     return;
   }
   const isPast=viewK<todayK;
-  const sc=getDayScore(viewK);
+  const sc=completionScore(viewK);
   const items=getDayItems(viewK,grp);
   const onceCount=tempTasksFor(viewK).length;
   const pct=Math.round(sc.ratio*100);
@@ -180,7 +180,7 @@ function statKeyDown(e,v){if(e.key==='Enter'||e.key===' '){e.preventDefault();to
 
 function statusFor(dateKey,key,block,groupName){
   const trackedCats=getTrackedCats();
-  if(!trackedCats.has(block.c)) return 'untracked';
+  if(!trackedCats.has(block.c)&&!block.moved) return 'untracked';
   const day=store[dateKey]||{};
   const isDone=day[key]===true;
   const startMin=toMinutes(block.s),endMin=blockEndMin(block);
@@ -220,7 +220,8 @@ function toggleTask(key){
   const status=statusFor(dateKey,it.key,block,group);
   const markLate=arguments[1]===true;     // "Mark done late" button
   const undoBefore=undoStoreSnapshot(dateKey);
-  if(status==='open'){
+  const early=status==='locked'&&dateKey===todayK&&arguments[3]===true&&allowEarly()&&!taskDepState(it).blocked&&!isSkipped(dateKey,key);
+  if(status==='open'||early){
     if(!store[dateKey]) store[dateKey]={};store[dateKey][it.key]=true;clearDoneLate(dateKey,it.key);
   }else if(status==='missed-late'){
     if(!store[dateKey]) store[dateKey]={};store[dateKey][it.key]=true;
@@ -228,14 +229,14 @@ function toggleTask(key){
   }else if(status==='done'||status==='done-late'||(status==='done-locked'&&canMarkLate(dateKey,block))){
     const startMin=toMinutes(block.s),endMin=blockEndMin(block);
     const insideToday=(dateKey===todayK&&nowMin>=startMin&&nowMin<=endMin);
-    if(insideToday||status==='done-late'){if(store[dateKey]) delete store[dateKey][it.key];clearDoneLate(dateKey,it.key);}
+    if(insideToday||(dateKey===todayK&&nowMin<startMin)||status==='done-late'){if(store[dateKey]) delete store[dateKey][it.key];clearDoneLate(dateKey,it.key);}
     else {toast('That task is locked — its time window has passed.');return;}
   }else return;
   saveStore(store);
   // Sync the whole completion map (not a dotted per-day path — see note above
   // loadStore()) so Firestore's set({...},{merge:true}) actually nests it.
   cloudSyncField('completion',store);
-  const wasDone=(status==='open'||status==='missed-late')?false:true;
+  const wasDone=(early||status==='open'||status==='missed-late')?false:true;
   pushUndo(wasDone?'un-complete task':'complete task',undoBefore);
   render();renderStreakCounter();renderDateBar();renderInsights();
   // A tick can create (or restore) a record — update it incrementally.
@@ -262,6 +263,7 @@ function render(){
   renderTodaySummary(allItems);
   if(catFilter&&!categories.some(c=>c.v===catFilter)) catFilter=null;
   const items=filterDayItems(allItems,viewK,groupName);
+  renderDayTools(allItems);
   const filtersOn=!!catFilter||!!taskSearch.trim()||statusFilter!=='all';
   const doneKeys=store[viewK]||{};
 
@@ -306,7 +308,7 @@ function render(){
     if(packedBits&&/^\d+$/.test(String(it.key))){
       status=packedBitAt(packedBits,Number(it.key))?'done-locked':'missed';
     }
-    const isTracked=trackedCats.has(b.c);
+    const isTracked=trackedCats.has(b.c)||!!b.moved;
     const cat=getCatByVal(b.c);
     const accentStyle=`style="--accent:${safeColor(cat.color,'#3a7ecf')}"`;
     /* NOW: the task whose real window contains this moment. An overnight task
@@ -347,7 +349,7 @@ function render(){
     }
     const dragRef=(typeof taskRefOf==='function')?taskRefOf(it):'';
     const grips=dragRef?`<span class="bl-grip" role="button" tabindex="0" aria-label="Drag ${escapeAttr(b.ti)} onto another task to move it" title="Drag onto another task to move this one">⋮⋮</span>`:'';
-    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${b.priority&&b.priority!=='Normal'?'<span class="bdg">'+escapeHtml(b.priority)+'</span>':''}${b.deadline?'<span class="bdg">Due '+escapeHtml(b.deadline)+'</span>':''}${(typeof taskTagsHTML==='function')?taskTagsHTML(b):''}${(typeof blockRec==='function'&&blockRec(b))?'<span class="bdg rec-bdg" title="Repeats on a custom rule">&#8635; '+blockRec(b).every+' '+blockRec(b).unit+(blockRec(b).every===1?'':'s')+'</span>':''}${(typeof loggedMinutes==='function'&&loggedMinutes(viewK,it.key))?'<span class="bdg time-bdg" title="Time logged on this task">&#9201; '+loggedMinutes(viewK,it.key)+'m</span>':''}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
+    return`<div class="bl glass ${blCls}" ${accentStyle} data-ref="${escapeAttr(dragRef)}">${grips}${isTracked?`<div class="check ${checkCls}" onclick="${toggleCall}" role="button" tabindex="${canToggle?'0':'-1'}" aria-label="${escapeAttr(b.ti)} status: ${escapeAttr(status)}"${canToggle?` onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleTask(${jsArg(it.key)})}"`:''}>${ringHTML}</div>`:`<div class="placeholder"></div>`}<div class="btime">${fmtTime(b.s)}<br>${fmtTime(b.e)}${overnight?' <span class="nd" title="Ends the next day">+1</span>':''}</div><div class="bcontent"><div class="bt">${escapeHtml(b.ti)}${pinBadge}${onceBadge}${b.priority&&b.priority!=='Normal'?'<span class="bdg">'+escapeHtml(b.priority)+'</span>':''}${b.deadline?'<span class="bdg">Due '+escapeHtml(b.deadline)+'</span>':''}${(typeof taskTagsHTML==='function')?taskTagsHTML(b):''}${(typeof blockRec==='function'&&blockRec(b))?'<span class="bdg rec-bdg" title="Repeats on a custom rule">&#8635; '+blockRec(b).every+' '+blockRec(b).unit+(blockRec(b).every===1?'':'s')+'</span>':''}${(typeof loggedMinutes==='function'&&loggedMinutes(viewK,it.key))?'<span class="bdg time-bdg" title="Time logged on this task">&#9201; '+loggedMinutes(viewK,it.key)+'m</span>':''}${ndBadge}${nowBadge}${lateBadge}<span class="bdg" style="border-color:${safeColor(cat.color,'#3a7ecf')};color:${safeColor(cat.color,'#3a7ecf')}">${escapeHtml(cat.label)}</span></div>${b.d?`<div class="bd">${escapeHtml(b.d)}</div>`:''}${movedNoteHTML(b)}${nowLine}${lateBtn}${lateNote}${taskExtraHTML(it,viewK)}${progressTools(it,status)}${rowToolsHTML(it,viewK,groupName,status,!!packedBits)}</div>${nowBar}</div>`;
   }).join(''):(allItems.length&&filtersOn?`<div class="empty-day glass"><div class="empty-title">No tasks match</div><div class="empty-sub">${escapeHtml([taskSearch.trim()?'search "'+taskSearch.trim()+'"':'',catFilter?'category filter':'',statusFilter!=='all'?statusFilter+' only':''].filter(Boolean).join(' · '))}. <button class="mini-tool" type="button" onclick="clearTaskFilters()">Clear filters</button></div></div>`:emptyDayHTML(viewingToday));
   /* GLOBAL SEARCH: two or more characters TOP the day list with results drawn
      from EVERY repeating block and EVERY one-day task (not just the day on
@@ -771,7 +773,7 @@ function insightsLabel(mode,dates){
 }
 function periodTotals(dates){
   let done=0,total=0;
-  dates.forEach(k=>{const sc=getDayScore(k);done+=sc.done;total+=sc.total;});
+  dates.forEach(k=>{const sc=completionScore(k);done+=sc.done;total+=sc.total;});
   return{done,total,ratio:total?done/total:0};
 }
 /* planned minutes per category over a set of dates */
@@ -966,7 +968,7 @@ function periodSeries(mode,dates){
   if(mode==='daily') return [];
   if(mode==='weekly'){
     return dates.map(k=>{
-      const sc=getDayScore(k);
+      const sc=completionScore(k);
       const dt=parseLocalDate(k);
       return{label:WEEKDAY_NAMES[dt.getDay()],sub:fmtDateShort(k),done:sc.done,total:sc.total,ratio:sc.ratio};
     });
@@ -979,7 +981,7 @@ function periodSeries(mode,dates){
   });
   return [...buckets.entries()].map(([ws,ks])=>{
     let done=0,total=0;
-    ks.forEach(k=>{const sc=getDayScore(k);done+=sc.done;total+=sc.total;});
+    ks.forEach(k=>{const sc=completionScore(k);done+=sc.done;total+=sc.total;});
     return{label:fmtDateShort(ks[0]),sub:fmtDateShort(ks[ks.length-1]),done,total,ratio:total?done/total:0};
   });
 }
@@ -989,7 +991,7 @@ function weekdayPerformance(){
   const cursor=new Date(now.getFullYear(),now.getMonth(),now.getDate());
   let scoredDays=0;
   for(let i=0;i<56;i++){
-    const k=todayKey(cursor),sc=getDayScore(k);
+    const k=todayKey(cursor),sc=completionScore(k);
     if(sc.total>0){const wd=cursor.getDay();acc[wd].done+=sc.done;acc[wd].total+=sc.total;acc[wd].days++;scoredDays++;}
     cursor.setDate(cursor.getDate()-1);
   }
@@ -1029,14 +1031,14 @@ function renderInsights(){
 
   /* Chart */
   let chart;
-  const sc_=getDayScore(viewK);
+  const sc_=completionScore(viewK);
   if(mode==='daily'){
     const sc=sc_;
     const items=getDayItems(viewK,baseGroupForDate(viewK));
     chart=`<div class="insight-card" data-ins="chart"><h3>Tasks today</h3>${
       items.length
         ? `<div class="insight-kpi">${sc.done} <small>done of ${sc.total} counted</small></div>
-           <div class="insight-sub">${items.length} task${items.length===1?'':'s'} on the schedule · ${Math.round(sc.ratio*100)}% of the day's tracked work.</div>`
+           <div class="insight-sub">${items.length} task${items.length===1?'':'s'} on the schedule · ${Math.round(sc.ratio*100)}% of tracked tasks complete. Untracked blocks stay on the schedule.</div>`
         : `<div class="insight-empty">No tasks scheduled for ${escapeHtml(fmtDateLabel(viewK))}.</div>`}</div>`;
   }else{
     const aria=(mode==='weekly'?'Completion by day: ':'Completion by week: ')+series.map(s=>`${s.label} ${s.total?Math.round(s.ratio*100)+'%':'no data'}`).join(', ');
@@ -1658,7 +1660,7 @@ function renderCategoryEditPanel(i){
           <input type="checkbox" id="cat-track-chk"${catCountsForStreak(cat)?' checked':''} onchange="catMgrSetTrack(${i},this.checked)">
           <label class="cat-track-txt" for="cat-track-chk">
             <strong>Count this category in the streak &amp; streak map</strong>
-            <small>On — its tasks count toward daily completion, the streak and the heatmap.<br>Off — its tasks still show and can be ticked, but are neutral: they add to both the done and the total of that day, so they can never lower its percentage (breaks, sleep, personal time).</small>
+            <small>On — its tasks count toward daily completion, the streak and the heatmap.<br>Off — these blocks stay visible but are excluded from task completion. Streaks and the heatmap retain neutral credit after your first completed task.</small>
           </label>
         </div>
       </div>

@@ -278,7 +278,7 @@ function batchCheckboxHTML(it, dateKey){
   const on = !!batchSel[ref];
   return '<input class="batch-box" type="checkbox" ' + (on ? 'checked ' : '') +
     'aria-label="Select ' + escapeAttr(String(it.b.ti || 'task')) + ' for a batch action" ' +
-    'onchange="batchToggle(' + escapeAttr(JSON.stringify(ref).replace(/"/g, '&quot;')) + ')">';
+    'onchange="batchToggle(' + escapeAttr(JSON.stringify(ref)) + ')">';
 }
 function batchRenderBar(){
   let bar = document.getElementById('batch-bar');
@@ -399,7 +399,7 @@ function taskTagsHTML(b){
   const tags = normalizeTags(b && b.tags);
   if(!tags.length) return '';
   return tags.map(function(t){
-    return '<button class="bdg tag-bdg" type="button" onclick="filterByTag(' + escapeAttr(JSON.stringify(t).replace(/"/g, '&quot;')) + ')" ' +
+    return '<button class="bdg tag-bdg" type="button" onclick="filterByTag(' + escapeAttr(JSON.stringify(t)) + ')" ' +
       'aria-label="Show every task tagged ' + escapeAttr(t) + '">#' + escapeHtml(t) + '</button>';
   }).join('');
 }
@@ -432,10 +432,10 @@ function openTaskTags(dateKey, key){
       '<label class="ex-field"><span>Tags (comma separated, up to ' + TAG_LIMIT + ')</span>' +
         '<input type="text" id="tg-input" value="' + escapeAttr(existing) + '" maxlength="' + (TAG_LIMIT * (TAG_LEN + 2)) + '" placeholder="deep-work, reading" autocomplete="off"></label>' +
       (known.length ? '<div class="ex-chips">' + known.map(function(t){
-        return '<button class="ex-chip" type="button" onclick="tagAddFromChip(' + escapeAttr(JSON.stringify(ref).replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(t).replace(/"/g, '&quot;')) + ')">#' + escapeHtml(t) + '</button>';
+        return '<button class="ex-chip" type="button" onclick="tagAddFromChip(' + escapeAttr(JSON.stringify(ref)) + ',' + escapeAttr(JSON.stringify(t)) + ')">#' + escapeHtml(t) + '</button>';
       }).join('') + '</div>' : '') +
       '<div class="ex-actions"><button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>' +
-      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSaveTags(' + escapeAttr(JSON.stringify(ref).replace(/"/g, '&quot;')) + ')">Save tags</button></div>' +
+      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSaveTags(' + escapeAttr(JSON.stringify(ref)) + ')">Save tags</button></div>' +
     '</div>');
   return true;
 }
@@ -492,8 +492,8 @@ function openRepeatEditor(dateKey, key){
       '<label class="ex-field"><span>Or stop after N occurrences (0 = no limit)</span><input type="number" id="rp-count" min="0" max="999" step="1" value="' + escapeAttr(rec.count || 0) + '"></label>' +
       '<p class="ex-hint">Examples: every 2 weeks from this Sunday · every 3 days until the exam · 20 sessions in total.</p>' +
       '<div class="ex-actions">' +
-        '<button class="ed-mini-btn" type="button" onclick="clearTaskRecurrence(' + escapeAttr(JSON.stringify(it.b.id || '').replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(it.recur ? group : '').replace(/"/g, '&quot;')) + ')">Back to every week</button>' +
-        '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSaveRecurrence(' + escapeAttr(JSON.stringify(it.b.id || '').replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(it.recur ? group : '').replace(/"/g, '&quot;')) + ')">Save rule</button>' +
+        '<button class="ed-mini-btn" type="button" onclick="clearTaskRecurrence(' + escapeAttr(JSON.stringify(it.b.id || '')) + ',' + escapeAttr(JSON.stringify(it.recur ? group : '')) + ')">Back to every week</button>' +
+        '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSaveRecurrence(' + escapeAttr(JSON.stringify(it.b.id || '')) + ',' + escapeAttr(JSON.stringify(it.recur ? group : '')) + ')">Save rule</button>' +
       '</div>' +
     '</div>');
   return true;
@@ -636,8 +636,8 @@ function askMoveToDate(ref, dateKey){
       '<div class="ex-form">' +
         '<p class="ex-lead">“' + escapeHtml(String(node.b.ti || 'Task')) + '” repeats. Choose how much of it moves.</p>' +
         '<div class="ex-actions col">' +
-          '<button class="ed-reset-sched-btn" type="button" onclick="moveTaskToDate(' + escapeAttr(JSON.stringify(ref).replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(dateKey).replace(/"/g, '&quot;')) + ',false)">Just this date — leave the repeating task alone</button>' +
-          '<button class="st-btn" type="button" onclick="moveTaskToDate(' + escapeAttr(JSON.stringify(ref).replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(dateKey).replace(/"/g, '&quot;')) + ',true)">The whole series — move the repeating block</button>' +
+          '<button class="ed-reset-sched-btn" type="button" onclick="moveTaskToDate(' + escapeAttr(JSON.stringify(ref)) + ',' + escapeAttr(JSON.stringify(dateKey)) + ',false)">Just this date — leave the repeating task alone</button>' +
+          '<button class="st-btn" type="button" onclick="moveTaskToDate(' + escapeAttr(JSON.stringify(ref)) + ',' + escapeAttr(JSON.stringify(dateKey)) + ',true)">The whole series — move the repeating block</button>' +
           '<button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>' +
         '</div>' +
       '</div>');
@@ -766,7 +766,7 @@ function logTaskTime(dateKey, key){
       (already ? '<p class="ex-hint">Already logged: ' + already + ' min.</p>' : '') +
       '<label class="ex-field"><span>Minutes to add</span><input type="number" id="tl-mins" min="1" max="600" step="5" value="15"></label>' +
       '<div class="ex-actions"><button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>' +
-      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runLogTime(' + escapeAttr(JSON.stringify(dateKey).replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(key).replace(/"/g, '&quot;')) + ')">Add time</button></div>' +
+      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runLogTime(' + escapeAttr(JSON.stringify(dateKey)) + ',' + escapeAttr(JSON.stringify(key)) + ')">Add time</button></div>' +
     '</div>');
   return true;
 }
@@ -840,7 +840,7 @@ function openHabitNote(id, dateKey){
       '<p class="ex-lead">A short note for ' + fmtDateLabel(key) + ' — “ran 8k”, “read 40 pages”.</p>' +
       '<label class="ex-field"><span>Note</span><input type="text" id="hn-text" maxlength="120" value="' + escapeAttr(habitNoteFor(id, key)) + '" placeholder="What did you do?"></label>' +
       '<div class="ex-actions"><button class="ed-mini-btn" type="button" onclick="closeModal(true)">Cancel</button>' +
-      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSaveHabitNote(' + escapeAttr(JSON.stringify(id).replace(/"/g, '&quot;')) + ',' + escapeAttr(JSON.stringify(key).replace(/"/g, '&quot;')) + ')">Save note</button></div>' +
+      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSaveHabitNote(' + escapeAttr(JSON.stringify(id)) + ',' + escapeAttr(JSON.stringify(key)) + ')">Save note</button></div>' +
     '</div>');
   return true;
 }
@@ -904,8 +904,8 @@ function openHabitReminder(id){
     '<div class="ex-form">' +
       '<p class="ex-lead">A reminder at a fixed time on the days this habit is due. It uses the same notification permission and quiet hours as task reminders.</p>' +
       '<label class="ex-field"><span>Time</span><input type="time" id="hr-time" value="' + escapeAttr(m.remind || '20:00') + '"></label>' +
-      '<div class="ex-actions"><button class="ed-mini-btn" type="button" onclick="runSetHabitReminder(' + escapeAttr(JSON.stringify(id).replace(/"/g, '&quot;')) + ',\'\')">Clear</button>' +
-      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSetHabitReminder(' + escapeAttr(JSON.stringify(id).replace(/"/g, '&quot;')) + ')">Save reminder</button></div>' +
+      '<div class="ex-actions"><button class="ed-mini-btn" type="button" onclick="runSetHabitReminder(' + escapeAttr(JSON.stringify(id)) + ',\'\')">Clear</button>' +
+      '<button class="ed-reset-sched-btn" style="flex:1" type="button" onclick="runSetHabitReminder(' + escapeAttr(JSON.stringify(id)) + ')">Save reminder</button></div>' +
     '</div>');
   return true;
 }
@@ -958,7 +958,7 @@ function renderJournalSearch(q){
   const hits = journalSearchMatches(needle);
   out.innerHTML = hits.length
     ? hits.map(function(h){
-        return '<button class="jr-hit" type="button" onclick="setJournalDate(' + escapeAttr(JSON.stringify(h.key).replace(/"/g, '&quot;')) + ')">' +
+        return '<button class="jr-hit" type="button" onclick="setJournalDate(' + escapeAttr(JSON.stringify(h.key)) + ')">' +
           '<span class="jr-hit-d">' + escapeHtml(h.key) + '</span>' +
           '<span class="jr-hit-s">' + escapeHtml(h.snippet) + '</span></button>';
       }).join('')
@@ -1197,8 +1197,8 @@ function snoozeMenu(dateKey, key){
       '<div class="ex-actions">' +
         [5, 10, 30, 60].map(function(m){
           return '<button class="ed-mini-btn" type="button" onclick="snoozeReminder(' +
-            escapeAttr(JSON.stringify(dateKey).replace(/"/g, '&quot;')) + ',' +
-            escapeAttr(JSON.stringify(key).replace(/"/g, '&quot;')) + ',' + m + ');closeModal(true)">' + m + ' min</button>';
+            escapeAttr(JSON.stringify(dateKey)) + ',' +
+            escapeAttr(JSON.stringify(key)) + ',' + m + ');closeModal(true)">' + m + ' min</button>';
         }).join('') +
       '</div></div>');
   return true;
@@ -1274,17 +1274,21 @@ async function writeReminderPlan(){
   }catch(e){ return false; }
 }
 async function enableBackgroundReminders(){
-  if(!('serviceWorker' in navigator) || !('periodicSync' in (await navigator.serviceWorker.ready))){
+  if(!prefs.reminders||reminderSupport().state!=='granted'){
+    exToast('Turn on reminders and allow notifications with Send a test first.',{type:'warn'});
+    return false;
+  }
+  const reg=await navigator.serviceWorker?.getRegistration().catch(()=>null);
+  if(!reg?.periodicSync){
     exToast('This browser has no background sync. Reminders still work while Scheduler is open.', {type:'warn'});
     return false;
   }
   try{
-    const reg = await navigator.serviceWorker.ready;
     const status = await navigator.permissions.query({name:'periodic-background-sync'});
     if(status.state !== 'granted'){ exToast('Background reminders were not allowed by the browser.', {type:'warn'}); return false; }
     await reg.periodicSync.register('sched-reminders', {minInterval:15 * 60 * 1000});
     await writeReminderPlan();
-    exToast('Background reminders on. The browser wakes the app roughly every 15 minutes.', {type:'success'});
+    exToast('Background checks registered. Delivery times depend on your browser.', {type:'success'});
     return true;
   }catch(e){
     exToast('Background reminders could not be enabled here.', {type:'warn'});
@@ -1396,7 +1400,7 @@ function weekPlanText(anchorKey){
   for(let i = 0; i < 7; i++){
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
     const k = todayKey(d);
-    const sc = getDayScore(k);
+    const sc = completionScore(k);
     lines.push('**' + WEEKDAY_NAMES[d.getDay()] + ' ' + d.getDate() + '** — ' +
       (sc.total ? Math.round(sc.ratio * 100) + '% (' + sc.done + '/' + sc.total + ')' : 'nothing planned'));
   }
@@ -1688,7 +1692,7 @@ function openTaskMenu(dateKey, key){
   const rem = reminderOn(dateKey, it.key);
   const minutes = loggedMinutes(dateKey, it.key);
   const title = 'TASK — ' + String(b.ti || '').slice(0, 30);
-  const q = function(v){ return escapeAttr(JSON.stringify(v).replace(/"/g, '&quot;')); };
+  const q = function(v){ return escapeAttr(JSON.stringify(v)); };
   openModal(title,
     '<div class="ex-form">' +
       '<div class="ex-summary">' +

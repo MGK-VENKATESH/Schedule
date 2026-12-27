@@ -16,7 +16,7 @@ const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 /* The app ships as separate module files. jsdom would have to fetch them over
    HTTP (no network in CI), so the local scripts and stylesheet are inlined here.
    Everything else — markup, load order, code — is exactly what ships. */
-const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/rrule.min.js', 'js/calendar-import.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/today.js', 'js/planner.js', 'js/study.js', 'js/extras.js', 'js/main.js'];
+const MODULES = ['js/storage-sync.js', 'js/schedule-logic.js', 'js/appearance.js', 'js/rendering.js', 'js/rrule.min.js', 'js/calendar-import.js', 'js/features.js', 'js/workspace.js', 'js/scheduling.js', 'js/productivity.js', 'js/reports.js', 'js/integrations.js', 'js/ambience.js', 'js/effects.js', 'js/settings.js', 'js/today.js', 'js/planner.js', 'js/study.js', 'js/extras.js', 'js/day-tools.js', 'js/main.js'];
 function buildDoc() {
   let html = HTML.replace(/<script src="https:\/\/www\.gstatic\.com[^"]*"><\/script>\s*/g, '');
   /* The shipped tags carry a cache-busting query (?v=r10) so a deploy is never
@@ -483,7 +483,7 @@ const onceKey = ev(w, "String(getDayItems('2026-12-07',baseGroupForDate('2026-12
 ev(w, `openCarryForward('2026-12-07',${JSON.stringify(recKey)})`);
 ok(!!doc.getElementById('resched-date'), 'reschedule opens a date picker');
 ok(!!doc.getElementById('resched-start') && doc.getElementById('resched-start').value.length === 5, 'a concrete new start time is suggested, not the old one blindly');
-ok(ev(w, "reschedValidate({date:todayK,start:document.getElementById('resched-start').value,end:document.getElementById('resched-end').value})") === '', 'the suggested slot is already valid (future)');
+ok(ev(w, "reschedValidate({date:document.getElementById('resched-date').value,start:document.getElementById('resched-start').value,end:document.getElementById('resched-end').value})") === '', 'the suggested slot is already valid (future)');
 eq(doc.getElementById('resched-date').getAttribute('min'), ev(w, 'todayK'), 'past dates are blocked in the picker');
 ok(!!doc.getElementById('resched-start') && !!doc.getElementById('resched-end'), 'reschedule opens start and end time fields');
 ok(ev(w, "reschedValidate({date:'2020-01-01',start:'09:00',end:'10:00'})").length > 0, 'a past date is rejected');
@@ -500,12 +500,12 @@ ok(doc.getElementById('resched-error').textContent.length > 0, 'the form explain
 
 // a valid target: +7 days (same weekday/group as today, so it is scored)
 doc.getElementById('resched-date').value = futureK;
-doc.getElementById('resched-start').value = '10:00';
-doc.getElementById('resched-end').value = '11:00';
+doc.getElementById('resched-start').value = '12:00';
+doc.getElementById('resched-end').value = '13:00';
 ev(w, `applyReschedule('2026-12-07',${JSON.stringify(recKey)})`);
 ok(ev(w, `(dayTasks[${JSON.stringify(futureK)}]||[]).length`) === 1, 'the task is created on the chosen day');
-eq(ev(w, `dayTasks[${JSON.stringify(futureK)}][0].s`), '10:00', 'the chosen start time is used, not the old one');
-eq(ev(w, `dayTasks[${JSON.stringify(futureK)}][0].e`), '11:00', 'the chosen end time is used');
+eq(ev(w, `dayTasks[${JSON.stringify(futureK)}][0].s`), '12:00', 'the chosen start time is used, not the old one');
+eq(ev(w, `dayTasks[${JSON.stringify(futureK)}][0].e`), '13:00', 'the chosen end time is used');
 ok(!!ev(w, `dayTasks[${JSON.stringify(futureK)}][0].moved`), 'the move is recorded on the task');
 ok(ev(w, `getDayScore(${JSON.stringify(futureK)}).total`) >= 1, 'the rescheduled task counts in that day\'s total');
 ev(w, `store[${JSON.stringify(futureK)}]={[dayTasks[${JSON.stringify(futureK)}][0].id]:true};saveStore(store);`);
@@ -1346,8 +1346,8 @@ ok(missedRow() && !missedRow().querySelector('.pin-tool'), 'un-pinning it hides 
 // rescheduling it brings the Pin action back on the new card
 ev(w, `openCarryForward('${pastK}','0')`);
 doc.getElementById('resched-date').value = nextK;
-doc.getElementById('resched-start').value = '10:00';
-doc.getElementById('resched-end').value = '10:30';
+doc.getElementById('resched-start').value = '12:00';
+doc.getElementById('resched-end').value = '12:30';
 ev(w, `applyReschedule('${pastK}','0')`);
 ev(w, `setViewDate('${nextK}');render();`);
 /* the moved card is the one carrying the reschedule note (the recurring block
@@ -1609,8 +1609,8 @@ ok(moveRow() && /Reschedule/.test(moveRow().textContent), 'a missed task offers 
 ev(w, `openCarryForward('${afPastK}','0')`);
 ok(!!doc.getElementById('resched-date'), 'the picker opens');
 doc.getElementById('resched-date').value = afNextK;
-doc.getElementById('resched-start').value = '10:00';
-doc.getElementById('resched-end').value = '11:00';
+doc.getElementById('resched-start').value = '12:00';
+doc.getElementById('resched-end').value = '13:00';
 ev(w, `applyReschedule('${afPastK}','0')`);
 eq(ev(w, `(dayTasks['${afNextK}']||[]).filter(t=>t.moved&&t.ti==='Move me').length`), 1, 'the copy lands on the new day');
 ok(ev(w, `String((dayTasks['${afNextK}']||[]).filter(t=>t.moved)[0].moved.fromId||'').length>0`), 'the copy remembers the task it came from');
@@ -4395,7 +4395,7 @@ eq(ev(w, `document.getElementById('today-summary').hidden`), false, '“show all
 eq(ev(w, `JSON.stringify(window.__errs)`), '[]', 'no page errors');
 
 
-section('DF. The overview counts every block, and says whose clock it is on (r50)');
+section('DF. The overview counts tracked tasks, and says whose clock it is on (r50)');
 mount();
 ev(w, `(function(){
   dayTasks={};
@@ -4413,8 +4413,8 @@ ev(w, `(function(){
   addTaskTime(todayK,String(items[2].key),45);
   render();
 })()`);
-ok(ev(w, `document.querySelector('#today-summary .po-side strong').textContent.includes('1 of 4 done')`), 'every block counts, including the untracked one (it says 1 of 4, not 1 of 3 or 1 of 2)');
-eq(ev(w, `document.querySelector('#today-summary .po-side strong b').textContent`), '25%', 'and the percentage follows the same count');
+ok(ev(w, `document.querySelector('#today-summary .po-side strong').textContent.includes('1 of 3 done')`), 'untracked breaks do not earn completions');
+eq(ev(w, `document.querySelector('#today-summary .po-side strong b').textContent`), '33%', 'and the percentage follows the same count');
 eq(ev(w, `document.querySelector('#today-summary .po-label').textContent.trim()`), 'Right now', 'the running block is labelled “Right now”');
 eq(ev(w, `document.querySelector('#today-summary h2').textContent`), 'Untracked now', 'and it is the headline, not a count');
 ok(ev(w, `document.querySelector('#today-summary .po-sub').textContent.includes('min left')`), 'with the time left in it');

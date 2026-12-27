@@ -41,11 +41,7 @@ function startWith(choice){
   saveSchedule();
   closeModal(true);renderTabs();render();renderStreak();renderInsights();
 }
-/* r50: the card was rebuilt after a review. Three things it now refuses to do:
-   count only tracked categories while the list below shows every block, print
-   "0m focused" while the time log says otherwise, and offer five buttons of
-   three different kinds. Every block counts, minutes are focus + logged, and
-   the actions are the two that belong to this moment plus an overflow. */
+/* The timeline includes breaks, while progress only counts actionable work. */
 function renderTodaySummary(items){
   const host=document.getElementById('today-summary');
   /* r50: the overview is a card, so Customise cards can switch it off. It was
@@ -54,12 +50,12 @@ function renderTodaySummary(items){
   const hiddenCard=typeof isCardHidden==='function'&&isCardHidden('overview');
   host.hidden=dashView!=='day'||hiddenCard;
   if(host.hidden){ if(hiddenCard) setHTML(host,''); return; }
-  const tracked=getTrackedCats(),done=store[viewK]||{};
+  const done=store[viewK]||{};
   const tasks=items.filter(x=>!isSkipped(viewK,x.key)).sort((a,b)=>toMinutes(a.b.s)-toMinutes(b.b.s));
   const isDone=x=>done[x.key]===true;
-  const count=tasks.filter(isDone).length;
-  const pending=tasks.filter(x=>!isDone(x));
-  const trackedTasks=tasks.filter(x=>tracked.has(x.b.c));
+
+  const pending=tasks.filter(x=>!isDone(x)&&(viewK!==todayK||isActionable(x)||blockEndMin(x.b)>nowMin));
+  const trackedTasks=items.filter(isActionable);
   const trackedDone=trackedTasks.filter(isDone).length;
   const minute=viewK===todayK?nowMin:viewK>todayK?-1:Infinity;
   const current=pending.find(x=>toMinutes(x.b.s)<=minute&&blockEndMin(x.b)>minute);
@@ -74,13 +70,13 @@ function renderTodaySummary(items){
     .sort((a,b)=>toMinutes(a.b.s)-toMinutes(b.b.s))[0]:null;
   const focus=Math.round(focusLog.filter(x=>x.dateKey===viewK&&x.kind==='focus').reduce((n,x)=>n+x.activeMs,0)/60000);
   const logged=(typeof timeLogMinutesForDate==='function')?timeLogMinutesForDate(viewK):0;
-  const percent=tasks.length?Math.round(count*100/tasks.length):0;
+  const score=completionScore(viewK),percent=Math.round(score.ratio*100);
   /* pace: done vs what the clock says should be done — a flat bar cannot tell
      you whether 50% at 10 pm is good or bad. */
   let pace='',paceKey='pace';
   if(viewK===todayK&&tasks.length){
-    const expected=tasks.filter(x=>blockEndMin(x.b)<=minute).length;
-    const diff=count-expected;
+    const expected=trackedTasks.filter(x=>blockEndMin(x.b)<=minute).length;
+    const diff=trackedDone-expected;
     paceKey=diff>0?'ahead':diff<0?'behind':'pace';
     pace=diff===0?'On pace':Math.abs(diff)+' '+(diff>0?'ahead of':'behind')+' the clock';
   }
@@ -96,9 +92,9 @@ function renderTodaySummary(items){
     else bits.push('in '+Math.max(0,toMinutes(main.b.s)-minute)+' min');
     if(after) bits.push('then '+fmtTime(after.b.s)+' '+escapeHtml(after.b.ti||'Task'));
     sub=bits.join(' · ');
-  } else if(tasks.length&&count===tasks.length){
+  } else if(tasks.length&&!pending.length){
     label='Today'; title='All done for today';
-    sub=tasks.length+' of '+tasks.length+' complete'+(missed?' · '+missed+' to replan':'');
+    sub=score.done+' of '+score.total+' tracked tasks complete'+(missed?' · '+missed+' to replan':'');
   } else if(tasks.length){
     label='Today'; title=pending.length+' unfinished';
     sub='No more blocks today'+(missed?' · '+missed+' to replan':'');
@@ -107,8 +103,8 @@ function renderTodaySummary(items){
     sub='Add a task, or plan the day from your inbox.';
   }
 
-  const askFocusOf=main?`<button class="primary" onclick="openFocus(${jsArg((current||main).key)})">Start focus</button>`:'';
-  const completeBtn=current?`<button onclick="toggleTask(${jsArg(current.key)})">Complete</button>`:'';
+  const askFocusOf=main&&isActionable(main)?`<button class="primary" onclick="openFocus(${jsArg((current||main).key)})">Start focus</button>`:'';
+  const completeBtn=current&&isActionable(current)?`<button onclick="toggleTask(${jsArg(current.key)})">Complete</button>`:'';
   const replanBtn=missed?`<button onclick="openPlanner(todayK,true)">Replan ${missed}</button>`:'';
   /* Plan day only — Study and Review moved into the overflow, and
      plannerButtons() would have brought Study back with it. */
@@ -137,7 +133,7 @@ function renderTodaySummary(items){
         </div>
       </div>
       <div class="plan-stats po-side">
-        <strong><b>${percent}%</b> · ${count} of ${tasks.length} done</strong>
+        <strong><b>${percent}%</b> · ${score.done} of ${score.total} done</strong>
         <div class="po-bar" data-pace="${paceKey}" role="img" aria-label="${percent}% complete, ${pace?escapeAttr(pace):'no tasks'}"><span style="width:${percent}%"></span></div>
         <small class="po-minutes">${focus}m focused${logged?' · '+logged+'m logged':''}</small>
         ${pace?`<small class="po-pace">${pace}</small>`:''}

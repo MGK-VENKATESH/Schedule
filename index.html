@@ -18,20 +18,20 @@
 <meta name="apple-mobile-web-app-title" content="Scheduler">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="css/styles.css?v=r51">
+<link rel="stylesheet" href="css/styles.css?v=r52">
 <!-- Milestone 1 — the appearance layer. Inert until body[data-appearance="themed"]. -->
-<link rel="stylesheet" href="css/themes.css?v=r51">
-<link rel="stylesheet" href="css/textures.css?v=r51">
-<link rel="stylesheet" href="css/appearance-studio.css?v=r51">
-<link rel="stylesheet" href="css/workspace.css?v=r51">
-<link rel="stylesheet" href="css/scheduling.css?v=r51">
-<link rel="stylesheet" href="css/productivity.css?v=r51">
-<link rel="stylesheet" href="css/reports.css?v=r51">
-<link rel="stylesheet" href="css/integrations.css?v=r51">
+<link rel="stylesheet" href="css/themes.css?v=r52">
+<link rel="stylesheet" href="css/textures.css?v=r52">
+<link rel="stylesheet" href="css/appearance-studio.css?v=r52">
+<link rel="stylesheet" href="css/workspace.css?v=r52">
+<link rel="stylesheet" href="css/scheduling.css?v=r52">
+<link rel="stylesheet" href="css/productivity.css?v=r52">
+<link rel="stylesheet" href="css/reports.css?v=r52">
+<link rel="stylesheet" href="css/integrations.css?v=r52">
 <!-- r40 — the Settings page (its own surface, its own rail, mobile list→detail). -->
-<link rel="stylesheet" href="css/settings.css?v=r51">
-<link rel="stylesheet" href="css/ambience.css?v=r51">
-<link rel="stylesheet" href="css/extras.css?v=r51">
+<link rel="stylesheet" href="css/settings.css?v=r52">
+<link rel="stylesheet" href="css/ambience.css?v=r52">
+<link rel="stylesheet" href="css/extras.css?v=r52">
 
 <!-- ══ FIREBASE (Cloud Sync) ══
      Fill in YOUR_FIREBASE_CONFIG below with the values from
@@ -43,7 +43,7 @@
      blank until they timed out. The app runs fully without them — cloud sync simply
      switches on when they arrive. Add `integrity`/`crossorigin` here if you pin the
      SDK through your own build. -->
-<link rel="stylesheet" href="css/planning.css?v=r51">
+<link rel="stylesheet" href="css/planning.css?v=r52">
 </head>
 <body>
 
@@ -173,6 +173,7 @@
   </div>
   <div class="sr-only" id="search-live" role="status" aria-live="polite" aria-atomic="true"></div>
 
+  <section id="day-tools" class="plan-ui" aria-label="Time and workload"></section>
   <div class="week-view" id="week-view" style="display:none;"></div>
   <div class="cal-view" id="calendar-view" style="display:none;"></div>
 
@@ -218,8 +219,8 @@
 </div>
 
 <nav id="phone-nav" aria-label="Shortcuts">
-  <button onclick="goToday();setDashView('day');clearTaskFilters();window.scrollTo(0,0)">Today</button>
-  <button onclick="setDashView('calendar');window.scrollTo(0,0)">Calendar</button>
+  <button data-tab="day" onclick="goToday();setDashView('day');clearTaskFilters();window.scrollTo(0,0)">Today</button>
+  <button data-tab="calendar" onclick="setDashView('calendar');window.scrollTo(0,0)">Calendar</button>
   <button class="primary" onclick="openQuickAdd()">＋ Add</button>
   <button onclick="openHabitTracker()">Habits</button>
   <button onclick="openAnalyticsPage()">Insights</button>
@@ -244,25 +245,26 @@
   </div>
 </div>
 
-<script src="js/storage-sync.js?v=r51"></script>
-<script src="js/schedule-logic.js?v=r51"></script>
-<script src="js/appearance.js?v=r51"></script>
-<script src="js/rendering.js?v=r51"></script>
-<script src="js/rrule.min.js?v=r51"></script>
-<script src="js/calendar-import.js?v=r51"></script>
-<script src="js/features.js?v=r51"></script>
-<script src="js/workspace.js?v=r51"></script>
-<script src="js/scheduling.js?v=r51"></script>
-<script src="js/productivity.js?v=r51"></script>
-<script src="js/reports.js?v=r51"></script>
-<script src="js/integrations.js?v=r51"></script>
-<script src="js/ambience.js?v=r51"></script>
-<script src="js/settings.js?v=r51"></script>
-<script src="js/effects.js?v=r51"></script>
-<script src="js/today.js?v=r51"></script>
-<script src="js/planner.js?v=r51"></script>
-<script src="js/study.js?v=r51"></script>
-<script src="js/extras.js?v=r51"></script>
-<script src="js/main.js?v=r51"></script>
+<script src="js/storage-sync.js?v=r52"></script>
+<script src="js/schedule-logic.js?v=r52"></script>
+<script src="js/appearance.js?v=r52"></script>
+<script src="js/rendering.js?v=r52"></script>
+<script src="js/rrule.min.js?v=r52"></script>
+<script src="js/calendar-import.js?v=r52"></script>
+<script src="js/features.js?v=r52"></script>
+<script src="js/workspace.js?v=r52"></script>
+<script src="js/scheduling.js?v=r52"></script>
+<script src="js/productivity.js?v=r52"></script>
+<script src="js/reports.js?v=r52"></script>
+<script src="js/integrations.js?v=r52"></script>
+<script src="js/ambience.js?v=r52"></script>
+<script src="js/settings.js?v=r52"></script>
+<script src="js/effects.js?v=r52"></script>
+<script src="js/today.js?v=r52"></script>
+<script src="js/planner.js?v=r52"></script>
+<script src="js/study.js?v=r52"></script>
+<script src="js/extras.js?v=r52"></script>
+<script src="js/day-tools.js?v=r52"></script>
+<script src="js/main.js?v=r52"></script>
 </body>
 </html>

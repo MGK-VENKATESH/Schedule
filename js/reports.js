@@ -45,7 +45,7 @@ function analyticsSummary(rangeId){
     const day = store[d] || {};
     let dayDone = 0, dayTotal = 0;
     items.forEach(it => {
-      const tracked = getTrackedCats().has(it.b.c);
+      const tracked = isActionable(it);
       if(!tracked) return;
       const mins = blockDurationMin(it.b);
       if(analyticsCategory !== 'all' && it.b.c !== analyticsCategory) return;
@@ -439,7 +439,7 @@ function reportDaily(key){
   const g = baseGroupForDate(key);
   const items = getDayItems(key, g);
   const day = store[key] || {};
-  const sc = getDayScore(key);
+  const sc = completionScore(key);
   const rows = items.map(it => [it.b.s || '', it.b.e || '', it.b.ti || '',
     (getCatByVal(it.b.c) || {}).label || '',
     (day[keyForStore(it.key)] === true || day[it.key] === true) ? 'done' : statusFor(key, it.key, it.b, g)]);
@@ -449,7 +449,7 @@ function reportDaily(key){
 function reportRange(days){
   const dates = analyticsDates(days === 7 ? '7d' : '30d');
   const rows = dates.map(d => {
-    const sc = getDayScore(d);
+    const sc = completionScore(d);
     return [d, String(sc.done), String(sc.total), String(Math.round(sc.ratio * 100)) + '%'];
   });
   return reportHeader(days + '-day review', dates[0] + ' → ' + dates[dates.length - 1]) +

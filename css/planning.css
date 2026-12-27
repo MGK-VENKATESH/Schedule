@@ -100,3 +100,107 @@ body[data-appearance="themed"]:not([data-card-preset="compact"]) .plan-hero{
 @media(min-width:900px){
   .plan-hero{grid-template-columns:minmax(0,1fr) minmax(0,35%)}
 }
+
+/* Fit the existing widgets to the available space. Explicit layouts keep their order. */
+.wrap > .header{padding-block:9px;margin-bottom:10px}
+.wrap > .topbar,.wrap > .datebar,.wrap > .tabs,.wrap > .toolbar{margin-bottom:9px}
+#toolbar{gap:8px;flex-wrap:wrap}
+#toolbar .search-wrap{min-width:min(175px,100%)}
+#toolbar .chip{padding-inline:9px;letter-spacing:normal}
+#toolbar .chip::after{content:" " attr(data-count);font-variant-numeric:tabular-nums}
+#toolbar .chip.on{font-weight:700}
+#blocks{min-width:0;container-type:inline-size}
+#blocks .bl{border-radius:var(--app-radius,13px);gap:10px}
+#blocks .btime,#blocks .bd,#blocks .mini-tool:not(.on),#toolbar .chip:not(.on){
+  color:color-mix(in srgb,var(--app-text,#e5eeff) 84%,transparent)}
+#blocks .btime{font-size:11px;font-variant-numeric:tabular-nums;min-width:76px}
+#blocks .bt,#blocks .bd,#blocks .row-tools{overflow-wrap:anywhere;min-width:0}
+#blocks .tracked-missed .bt::before{content:"Missed";font:600 12px system-ui;color:inherit}
+#blocks .bl:not(.now){padding-block:10px}
+#blocks .mini-tool{min-height:29px}
+#blocks .tracked-done .bt{font-weight:500}
+#day-tools[hidden]{display:none}
+.load-strip,.work-progress,.plan-ui .work-day{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.load-strip{margin:0 0 12px;padding:8px 12px;border-radius:var(--app-radius,14px);
+  background:var(--app-surface,#0c1c37);border:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+.load-strip>div{flex:1;min-width:145px}
+.load-strip strong{color:var(--plan-ink);margin-right:14px}
+.load-strip span,.load-strip b,.work-progress{font:500 13px/1.45 system-ui}
+.work-progress{margin-block:5px}
+.work-progress progress,.plan-ui .work-day progress{max-width:120px;height:8px;accent-color:var(--plan-meter,#40cdbc)}
+.plan-ui .work-day{width:100%;justify-content:space-between;margin:5px 0;text-align:left}
+.plan-ui .work-day span{flex:1;min-width:110px}
+.plan-ui .work-day span:last-child{text-align:right}
+@container (min-width:670px){
+  .bl .bcontent:has(>.row-tools){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px}
+  .bl .bcontent>*{grid-column:1}
+  .bl .bcontent>.row-tools{grid-column:2;grid-row:1 / span 2;margin:0;justify-content:end;max-width:265px}
+}
+@media(min-width:1150px){
+  body[data-ws-layout="balanced"] > .wrap{max-width:min(1440px,96vw)}
+  body[data-ws-layout="balanced"] #day-view:has(#stats:not(:empty)){
+    display:grid;grid-template-columns:minmax(0,1fr) clamp(220px,20vw,300px);gap:18px;align-items:start}
+  body[data-ws-layout="balanced"] #blocks{grid-column:1;grid-row:1}
+  body[data-ws-layout="balanced"] #stats{grid-column:2;grid-row:1;grid-template-columns:1fr;min-width:0;gap:8px}
+  body[data-ws-layout="balanced"] #stats .stat{padding:12px 14px;overflow-wrap:anywhere}
+}
+@media(max-height:800px) and (min-width:761px){
+  .wrap > .header{padding-block:5px;margin-bottom:6px}
+  .wrap .tabs,.wrap .toolbar,.wrap .datebar,.wrap .topbar{margin-bottom:6px}
+  #today-summary .plan-hero{padding-block:10px}
+  #blocks .bl:not(.now){padding-block:7px}
+}
+@media(max-width:760px){
+  .wrap > .header{position:relative;padding-block:7px}
+  #toolbar .status-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  #toolbar .chip{font:600 12px system-ui;padding:4px;min-height:44px;white-space:normal}
+  #blocks .mini-tool,#toolbar .vs-btn,#toolbar .undo-btn,#phone-nav button{min-height:44px}
+  #blocks .bl{align-items:flex-start;flex-wrap:wrap;padding:10px;gap:7px}
+  #blocks .btime{min-width:0;line-height:1.6}
+  #blocks .bcontent{flex:1 1 145px}
+  #blocks .row-tools{gap:4px}
+  #blocks .mini-tool{font-size:12px}
+  #day-tools .load-strip{padding:7px;gap:5px}
+  #day-tools .load-strip span{display:block;font-size:12px}
+  #day-tools .load-strip button{padding:6px;font-size:13px}
+  #today-summary .po-hero{padding:12px;gap:8px}
+  #phone-nav button{font-family:system-ui,sans-serif;letter-spacing:0}
+  #phone-nav button[aria-current="page"]{box-shadow:inset 0 -3px var(--plan-accent,#47cacf)}
+  .plan-ui .work-day progress{display:none}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .wrap > .header{position:relative}
+  #phone-nav{padding-block:2px}
+}
+@media(min-width:1150px){
+  body[data-ws-layout="balanced"] #day-view > :is(#insights,#extra){grid-column:1 / -1;min-width:0}
+  body[data-ws-layout="balanced"] #day-view:has(#stats[style*="display: none"]){grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:430px){
+  .wrap > .header{gap:4px}
+  .wrap > .header .clock{padding:6px 8px}
+  .wrap > .header .title{font-size:16px;gap:5px;letter-spacing:1px}
+  #day-tools .load-strip{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+  #day-tools .load-strip b{grid-row:2;grid-column:1/-1}
+  #day-tools .load-strip strong{font-size:14px;margin-right:0}
+  #day-tools .load-strip span{line-height:1.35}
+  #day-tools .load-strip button{font-size:12px}
+}
+@media(max-width:359px){
+  .wrap > .header .title{font-size:14px}
+  .wrap > .header .clock{padding:5px}
+  .wrap > .header #analog-clock{display:none}
+  #blocks .bcontent{flex-basis:120px}
+}
+@media(max-width:760px){
+  .wrap .home-actions .ha-btn,.wrap .ha-signout{min-height:44px;min-width:44px;justify-content:center}
+  .wrap .topbar-actions,.wrap .home-actions{flex-wrap:wrap}
+  .wrap .home-actions .ha-label{transition:none}
+  .wrap .clock-date{display:none}
+  #blocks .check{position:relative}
+  #blocks .check::after{content:"";position:absolute;inset:-6px}
+}
+@media(max-width:359px){
+  .wrap .home-actions .ha-label{display:none}
+}

@@ -868,15 +868,16 @@ function stSetFocusSound(on){
 }
 
 function stNotifications(){
+  queueMicrotask(refreshReminderReadiness);
   const sup = reminderSupport();
   const waiting = Object.keys(reminders).filter(function(k){ return reminders[k] && !reminders[k].sent && !remindedHere(k,reminders[k]) && k.slice(0,10)>=todayK; }).length;
   return stGroup('Reminders',
       stSwitch('rem-on','Task reminders', prefs.reminders, 'stSetReminders',
-        'A reminder fires about five minutes before a task starts, only for tasks you turned it on for, through the browser\'s notification system. Keep Scheduler running. A suspended or closed app cannot schedule alerts. Allow notifications separately on each device.')
+        'A reminder fires about five minutes before a task starts, only for tasks you turned it on for, through the browser\'s notification system. Keep Scheduler open for timely alerts. Background checks are optional and may be delayed. Allow notifications separately on each device.')
       + stRow('rem-permission','Browser permission', 'What the browser currently reports.',
         '<span class="st-static">' + stEsc(sup.text) + '</span>')
       + stRow('rem-test','Send a test notification','Check delivery on this device. On iPhone or iPad, open Scheduler from the Home Screen before enabling notifications.',
-        '<button class="st-btn" type="button" onclick="sendTestNotification()">Send a test</button>')
+        '<button class="st-btn" type="button" onclick="sendTestNotification().finally(refreshReminderReadiness)">Send a test</button>')
       + stRow('rem-waiting','Waiting on tasks','Reminders scheduled but not yet fired.',
         '<span class="st-static">' + waiting + '</span>')
       + stRow('rem-history','Reminder history','Every reminder raised on this device, newest first. Delivery is per device, so each one keeps its own list.',
@@ -884,11 +885,11 @@ function stNotifications(){
         {keywords:'history log notifications sent delivered'})
     )
     + stGroup('Alerts while the app is closed',
-      stRow('rem-background','Background reminders','The browser can wake the app every 15 minutes to raise a due reminder. Support is Chromium-only; where it is missing, reminders keep firing while Scheduler is open, and this row says so instead of pretending.',
-        '<button class="st-btn" type="button" onclick="enableBackgroundReminders()">Try to enable</button>',
+      stRow('rem-background','Background reminders','Request periodic checks at least 15 minutes apart. Your browser decides when to run them. Closed-app alerts may be late or missed.',
+        '<button class="st-btn" type="button" onclick="enableBackgroundReminders().finally(refreshReminderReadiness)">Try to enable</button>',
         {keywords:'background periodic sync closed app push reminder'})
-      + stRow('rem-background-state','Background support','What this browser reports right now.',
-        '<span class="st-static">' + stEsc(backgroundReminderStatus()) + '</span>')
+      + stRow('rem-background-state','Reminder readiness','Permission and registration on this device.',
+        '<span class="st-static" id="reminder-ready">Checking this device…</span>')
     )
     + stGroup('Quiet hours',
       stSwitch('quiet-on','Quiet hours', prefs.quiet.on, 'stSetQuietOn',

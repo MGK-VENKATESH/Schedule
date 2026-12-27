@@ -11,8 +11,21 @@ const server=http.createServer((req,res)=>{
   fs.createReadStream(path.join(root,file)).pipe(res);
 });
 async function test(){
-  const browser=await chromium.launch({channel:'chrome'});
+  const browser=await chromium.launch(process.env.BRAVE_PATH?{executablePath:process.env.BRAVE_PATH}:{channel:'chrome'});
   try{
+    if(process.env.LOCAL_PREVIEW){
+      const demo=await browser.newPage();
+      const errors=[];
+      demo.on('pageerror',e=>errors.push(e.message));
+      await demo.goto(require('node:url').pathToFileURL(path.resolve(process.env.LOCAL_PREVIEW)).href);
+      await demo.waitForSelector('#day-tools button',{timeout:5000});
+      await demo.locator('#day-tools button').first().click();
+      await demo.waitForSelector('.work-day',{timeout:5000});
+      assert.deepEqual(errors,[]);
+      await demo.close();
+      console.log('Standalone preview passed');
+    }
+    await require('./day-tools.cjs')(browser,'http://127.0.0.1:'+server.address().port);
     const ctx=await browser.newContext({timezoneId:'Asia/Kolkata',viewport:{width:375,height:812},isMobile:true,hasTouch:true});
     const url='http://127.0.0.1:'+server.address().port;
     await ctx.route('**/*',r=>r.request().url().startsWith(url)?r.continue():r.abort());
@@ -174,7 +187,7 @@ async function test(){
     await ctx.setOffline(true);await a.reload({waitUntil:'domcontentloaded'});
     assert.equal(await a.evaluate(()=>habits.length),2);
     assert.deepEqual(errors,[]);
-    console.log('Chrome workflows passed');
+    console.log(process.env.BRAVE_PATH?'Brave workflows passed':'Chrome workflows passed');
   }finally{await browser.close()}
 }
 server.listen(0,'127.0.0.1',()=>test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close()));

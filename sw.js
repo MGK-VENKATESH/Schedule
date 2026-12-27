@@ -21,7 +21,7 @@
        are gone.
      • notificationclick focuses the open app (or opens it) — reminders raised by
        the worker need somewhere to go. */
-const BUILD = 'r51';
+const BUILD = 'r52';
 const CACHE = 'scheduler-shell-' + BUILD;
 const Q = '?v=' + BUILD;
 const SHELL = [
@@ -39,7 +39,7 @@ const SHELL = [
   './js/effects.js' + Q, './js/settings.js' + Q, './js/today.js' + Q, './js/planner.js' + Q, './js/study.js' + Q,
   /* r50 — the round that added the update banner, the now line, batch actions,
      journal tools and background reminders. Cached like everything else. */
-  './css/extras.css' + Q, './js/extras.js' + Q,
+  './css/extras.css' + Q, './js/extras.js' + Q, './js/day-tools.js' + Q,
   './js/main.js' + Q
 ];
 const NETWORK_TIMEOUT = 5000;
